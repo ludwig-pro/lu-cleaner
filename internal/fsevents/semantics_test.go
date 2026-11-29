@@ -158,3 +158,27 @@ func TestHistoryOpenFileWrites(t *testing.T) {
 		t.Errorf("the close of a written file must be reported: %v", got)
 	}
 }
+
+// A stream reports what happens to its root itself, and nothing recorded on
+// a directory above it: fsx proves by other means that the directories above
+// the roots of a narrowed replay did not move.
+func TestHistoryOfTheRootItself(t *testing.T) {
+	requireSupported(t)
+	dir := realTempDir(t)
+	root := filepath.Join(dir, "W")
+	below := filepath.Join(root, "x")
+	os.MkdirAll(below, 0o755)
+	since := syncID(t)
+	os.Chmod(root, 0o700)
+	if err := os.Rename(root, root+"2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(root+"2", root); err != nil {
+		t.Fatal(err)
+	}
+	if got := replayed(t, root, since); got[root]&FlagItemRenamed == 0 {
+		t.Errorf("rename of the watched directory itself not reported: %v", got)
+	}
+	// Logged, not asserted: a system reporting it would only be safer.
+	t.Logf("watching a directory below the renamed one: %v", replayed(t, below, since))
+}

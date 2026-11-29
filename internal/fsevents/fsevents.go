@@ -8,10 +8,16 @@
 // another OS, Supported is false and every replay reports ok=false, so
 // callers fall back to a full walk.
 //
-// Cost: fseventsd reads its whole log since the requested id, whatever the
-// watched roots (about 1-2 million event ids per second): the replay time
-// grows with the activity of the machine since `since`, not with the number
-// of changes below the roots.
+// Cost (measured on macOS 26, Apple silicon): fseventsd serves each stream on
+// its own thread and reads its whole log since the requested id. A record
+// below no watched root costs it about 0.3 µs, plus about 5 ns per watched
+// root (the roots are tried one by one: a list of hundreds of roots is slower
+// than one root above them all); a record below a watched root costs about
+// 20 µs, so a replay delivers 20 000 to 50 000 events per second whatever the
+// client does. Nothing but the list of roots filters early: exclusion paths
+// (FSEventStreamSetExclusionPaths) and directory-level streams take the same
+// time as the full stream. Streams running at the same time do not slow each
+// other down.
 package fsevents
 
 import (
@@ -79,13 +85,23 @@ func CurrentEventID() uint64 { return currentEventID() }
 // while its UUID stays the same: it changes when the history is reset.
 func VolumeUUID(path string) string { return volumeUUID(path) }
 
-// Replay delivers every event recorded below roots after the event id
-// since, in the order of the history, then returns true (also when fn
-// stopped it early by returning false). It returns false when FSEvents is
-// unavailable, the replay timed out (timeout <= 0 means DefaultTimeout), ctx
-// was cancelled or there were too many events to hold. roots must be real
-// paths (symlinks resolved and the on-disk case, e.g. /private/var, not
-// /var): FSEvents matches them literally. Live events are never delivered.
+// Replay delivers every event recorded below roots (or on a root itself)
+// after the event id since, then returns true (also when fn stopped it early
+// by returning false). Events reach fn while the history is being read, in
+// the order fseventsd sends them, which is not the order of their ids (the
+// log comes page by page, each sorted by path; pages overlap under load):
+// only a replay that ran to its end is complete, and the id of the last event
+// received is not a point to replay from. Nothing recorded on a directory
+// above a root is delivered (a rename of that directory, a MustScanSubDirs
+// set on it). When fseventsd dropped events on the way the history is read
+// again from since: an event may be delivered more than once.
+//
+// It returns false when FSEvents is unavailable, the replay timed out
+// (timeout <= 0 means DefaultTimeout) or ctx was cancelled. Its memory does
+// not grow with the number of events. roots must be real paths (symlinks
+// resolved and the on-disk case, e.g. /private/var, not /var): FSEvents
+// matches them literally. Live events are never delivered. Replays may run
+// at the same time.
 //
 // fseventsd receives events from the kernel with a small delay (tens of
 // milliseconds): the history may miss the very last changes. Changes waits
