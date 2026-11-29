@@ -76,6 +76,8 @@ Some worktrees are listed but cannot be selected:
 - **Outside your home folder**, for example in `/tmp`. The safety guard only deletes inside your home folder and your per-user temp folder. The item shows the exact `git -C … worktree remove …` command to run yourself.
 - **Your current directory.** Run lu-cleaner from another folder.
 
+A worktree in a folder synced with iCloud Drive (Desktop, Documents) or another cloud storage provider may hold files that only exist in the cloud. A scan never downloads them: `git status` would fetch every file it has to compare, wait on the network and fill your disk. Such a worktree has the status `unknown` with the warning `holds files not downloaded from the cloud`, and stays selectable: when you remove it, git verifies it itself, and macOS downloads what that check needs.
+
 ## Worktree statuses
 
 Each worktree gets one status. When several could apply, the one highest in this table wins:
@@ -88,7 +90,7 @@ Each worktree gets one status. When several could apply, the one highest in this
 | `unpushed` | Has commits that no remote contains: ahead of its upstream, or no upstream at all | <span class="risk moderate">moderate</span> on a branch, <span class="risk caution">caution</span> on a detached HEAD | On a branch, yes: the branch keeps the commits. On a detached HEAD, only if another branch, a tag or a remote-tracking branch contains them. |
 | `merged` | Everything is already in the default branch (`origin/HEAD`, `origin/main`, `origin/master`, `main` or `master`), including commits that were rebased or cherry-picked onto it | <span class="risk moderate">moderate</span> | Yes |
 | `clean` | No local changes and everything is pushed, but not merged yet | <span class="risk moderate">moderate</span> | Yes |
-| `unknown` | `git status` failed or timed out; the worktree is on another volume; its git data or main repository cannot be read; its main repository is on an unmounted volume or was moved | <span class="risk caution">caution</span> or report-only | Only if git can read it at clean time |
+| `unknown` | `git status` failed or timed out; the worktree holds files that are not downloaded from the cloud; the worktree is on another volume; its git data or main repository cannot be read; its main repository is on an unmounted volume or was moved | <span class="risk caution">caution</span> or report-only | Only if git can read it at clean time |
 
 Some notes on these statuses:
 

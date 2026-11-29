@@ -153,6 +153,7 @@ type cand struct {
 	tracked       int8 // -1 unknown, 0 no, 1 yes
 	trackedSample string
 	ignored       int8 // -1 unknown, 0 no, 1 yes
+	cloudIgnore   bool // ignored is unknown: an ignore file above is a cloud-only placeholder
 
 	project, pkg string
 	placeholder  bool
@@ -506,6 +507,9 @@ func (s *scan) considerIgnored(g *gitRoot, rel string) {
 	if !fsx.Within(p, g.root.path) || p == g.root.path || s.env.Excluded(p) || s.env.IsProtectedContext(s.ctx, p) {
 		return
 	}
+	if s.cloudIgnore(g, rel) {
+		return // git could not read every ignore rule: this folder may not be ignored
+	}
 	var st unix.Stat_t
 	if scanctl.DoIO(s.ctx, func() error { return unix.Lstat(p, &st) }) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || uint64(st.Dev) != g.root.dev {
 		return
@@ -583,6 +587,9 @@ func (s *scan) decideAll() []*sizeJob {
 		if c.git != nil && c.git.checked {
 			if r := c.git.rel(c.path); r != "" {
 				c.ignored = c.git.isIgnored(r)
+				if c.ignored == 1 && c.rule.Generic && s.cloudIgnore(c.git, r) {
+					c.ignored, c.cloudIgnore = -1, true
+				}
 			}
 		}
 		ok, why := s.decide(c)
@@ -649,6 +656,9 @@ func (s *scan) decide(c *cand) (bool, string) {
 		}
 		if r.ContentBeatsIgnore && c.contentOK {
 			return true, ""
+		}
+		if c.cloudIgnore {
+			return false, "ignore rules not downloaded from the cloud"
 		}
 		return false, "not ignored by git"
 	}

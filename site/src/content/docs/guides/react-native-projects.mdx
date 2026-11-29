@@ -231,7 +231,7 @@ Open it with `o` (reveal in Finder) before you decide.
 
 Roots given on the command line (the arguments of `lu-cleaner artifacts`, or `--root`) replace all three sources for one run: only those folders are scanned, and artifacts outside them are dropped. `/` is refused as a root. They narrow the artifacts scan only: the other scanners keep your configured roots to learn which Node, Gradle or NDK versions your projects use.
 
-The walk goes down to `max_depth` levels, 8 by default, below each root. Each linked worktree it meets gets the full depth again. Artifacts inside iCloud-synced Desktop and Documents get a note, because deleting them also removes them from iCloud.
+The walk goes down to `max_depth` levels, 8 by default, below each root. Each linked worktree it meets gets the full depth again. Artifacts inside iCloud-synced Desktop and Documents get a note, because deleting them also removes them from iCloud. Files there that only exist in the cloud are never downloaded by a scan: a generic output folder (`build`, `dist`…) whose `.gitignore` is not downloaded is not proposed, since git cannot tell whether it is ignored.
 
 To add your own artifact names, use `extra_artifacts` in the config. Inside a git repository, these folders must be git-ignored:
 

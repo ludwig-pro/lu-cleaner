@@ -55,7 +55,14 @@ providers ──emit(*Item) upsert──▶ engine.Run (chan Event) ──▶ TU
   inventories, only on scan paths (including `analyze`, the picker and
   `doctor --no-scan`, which measures the Trash). `eco` sets `GOMAXPROCS` to the smaller of its
   current value and 2 and requests macOS background priority; `fast` keeps inherited runtime
-  and OS priorities. A priority failure is a warning: resource quotas still apply. The CLI
+  and OS priorities. Both profiles keep cloud-only ("dataless") files from downloading while
+  scanning: the process asks the kernel not to materialize them
+  (`IOPOL_MATERIALIZE_DATALESS_FILES_OFF`), so reading a placeholder evicted by iCloud Drive or
+  another File Provider fails at once with `EDEADLK`, here and in the commands a scan starts
+  (they inherit the policy), instead of fetching it over the network onto the disk being
+  cleaned. `clean.Run` suspends the policy (`scanctl.AllowMaterialization`): removing a
+  dataless folder, or letting git verify a worktree, needs the data. A policy inherited from
+  the parent process is never changed. A priority failure is a warning: resource quotas still apply. The CLI
   restores the previous runtime and priority at the end of `App.Run`, after TUI sizing workers,
   directory listings, repository checks and provider streams have stopped. Rescans cancel and
   join the previous sizing pool, cancel replaced listings and ignore obsolete results while
@@ -153,6 +160,25 @@ providers ──emit(*Item) upsert──▶ engine.Run (chan Event) ──▶ TU
   current directory. Items may also require a marker file next to them (`RequireSibling`, e.g.
   `package.json` next to `node_modules`) and may refuse to run while a process is alive
   (`ProcessGuard`, e.g. Xcode, Simulator).
+* Cloud-only files (`fsx.Dataless`, `SF_DATALESS`): a size walk counts what a placeholder
+  holds on this disk and never enters a dataless folder. A worktree whose folder holds
+  placeholders gets no `git status` (git would report every file it cannot read as modified):
+  its state is unknown ("holds files not downloaded from the cloud"), like after a timeout. Its
+  `.git` file may be a placeholder too: the worktree is then resolved through the registry of the
+  main repository that lists it. A generic artifact (`build`, `dist`…) is not proposed when an
+  ignore file deciding its state (`.gitignore` of the work tree root or of a folder above it,
+  `info/exclude`) is a placeholder: git reads it as missing, and a negation it holds would be lost.
+* Persistent size cache (`fsx.SizeStore`): an entry is dropped when the FSEvents history shows
+  a change at or below its root, or an event on a directory above it other than a change of
+  that directory's attributes (created, removed, renamed: the root may have travelled with it;
+  the home directory gets attribute events constantly, and they move nothing). What deleting a
+  tree frees also depends on the other copies of its data, so the entries sharing data with
+  other files (`Reclaim < Bytes`) are all dropped when a change in one of them may have taken
+  shared data away. A change cannot when it lies in a zone of that tree (an entry directly
+  below its root) where the walk met no file sharing data, or when the event only says its
+  path was created or cloned: that tree alone is then measured again. A known shared root
+  that a run could not save again is kept as a sentinel (watched, never answered) while its
+  folder exists.
 * Other apps' data (`fsx.AppDataProtected`): on macOS 14+, the first access to another app's
   container (`~/Library/Containers/<app>`, `~/Library/Group Containers/<group>`) from a process
   without Full Disk Access opens a system permission prompt and blocks the `open()`/`stat()` call

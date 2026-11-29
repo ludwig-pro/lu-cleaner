@@ -378,3 +378,23 @@ func TestAnalyzerRenderSizes(t *testing.T) {
 		})
 	}
 }
+
+// A cloud-only placeholder is announced as such, files as well as folders:
+// its size on this disk is nothing, and a scan never downloads it.
+func TestAnnotateCloudOnlyEntries(t *testing.T) {
+	for _, e := range []*anEntry{
+		{name: "report.pdf", cloud: true},
+		{name: "node_modules", isDir: true, cloud: true}, // (the placeholder, whatever it is named)
+	} {
+		if got := annotate(e); !strings.Contains(got, "in the cloud") {
+			t.Errorf("annotate(%s) = %q", e.name, got)
+		}
+	}
+	if got := annotate(&anEntry{name: "node_modules", isDir: true}); strings.Contains(got, "cloud") {
+		t.Errorf("a local folder is not in the cloud: %q", got)
+	}
+	// git data stays git data: the analyzer never deletes it either way.
+	if got := annotate(&anEntry{name: "index", cloud: true, inGit: "inside a git directory"}); got != "git data" {
+		t.Errorf("git data placeholder = %q", got)
+	}
+}

@@ -76,6 +76,8 @@ Certains worktrees sont listés mais ne peuvent pas être sélectionnés :
 - **En dehors de votre dossier personnel**, par exemple dans `/tmp`. Le garde-fou de sécurité ne supprime que dans votre dossier personnel et dans votre dossier temporaire utilisateur. L'élément affiche la commande `git -C … worktree remove …` exacte à lancer vous-même.
 - **Votre répertoire courant.** Lancez lu-cleaner depuis un autre dossier.
 
+Un worktree placé dans un dossier synchronisé avec iCloud Drive (Bureau, Documents) ou un autre service de stockage en ligne peut contenir des fichiers qui n'existent que dans le cloud. Un scan ne les télécharge jamais : `git status` irait chercher chaque fichier à comparer, attendrait le réseau et remplirait votre disque. Un tel worktree a le statut `unknown` avec l'avertissement `holds files not downloaded from the cloud`, et reste sélectionnable : à la suppression, git le vérifie lui-même, et macOS télécharge ce que cette vérification exige.
+
 ## Statuts des worktrees
 
 Chaque worktree reçoit un seul statut. Lorsque plusieurs statuts s'appliquent, celui qui figure le plus haut dans ce tableau l'emporte :
@@ -88,7 +90,7 @@ Chaque worktree reçoit un seul statut. Lorsque plusieurs statuts s'appliquent, 
 | `unpushed` | Contient des commits qu'aucun remote ne contient : en avance sur sa branche amont, ou sans branche amont | <span class="risk moderate">moderate</span> sur une branche, <span class="risk caution">caution</span> sur une HEAD détachée | Sur une branche, oui : la branche conserve les commits. Sur une HEAD détachée, seulement si une autre branche, un tag ou une branche de suivi distante les contient. |
 | `merged` | Tout est déjà dans la branche par défaut (`origin/HEAD`, `origin/main`, `origin/master`, `main` ou `master`), y compris les commits rebasés ou cherry-pickés dessus | <span class="risk moderate">moderate</span> | Oui |
 | `clean` | Aucune modification locale et tout est poussé, mais pas encore fusionné | <span class="risk moderate">moderate</span> | Oui |
-| `unknown` | `git status` a échoué ou expiré ; le worktree se trouve sur un autre volume ; ses données git ou son dépôt principal sont illisibles ; son dépôt principal est sur un volume non monté ou a été déplacé | <span class="risk caution">caution</span> ou rapport seul | Seulement si git peut le lire au moment du nettoyage |
+| `unknown` | `git status` a échoué ou expiré ; le worktree contient des fichiers non téléchargés depuis le cloud ; le worktree se trouve sur un autre volume ; ses données git ou son dépôt principal sont illisibles ; son dépôt principal est sur un volume non monté ou a été déplacé | <span class="risk caution">caution</span> ou rapport seul | Seulement si git peut le lire au moment du nettoyage |
 
 Quelques précisions sur ces statuts :
 

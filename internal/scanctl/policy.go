@@ -2,6 +2,7 @@ package scanctl
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"sync"
 )
@@ -42,9 +43,12 @@ func WithOwnedBackground(ctx context.Context, f func() ([]byte, error)) ([]byte,
 
 // Activate changes only this process, until the command returns. Keeping
 // process policy outside Controller makes library scans and tests pure.
+// Both profiles keep cloud-only files from downloading (see dataless.go);
+// eco also lowers the runtime parallelism and the OS priority.
 func Activate(l Limits) (func() error, WorktreePermit, error) {
+	restoreDataless, datalessErr := materialization.scan()
 	if l.Mode != Eco {
-		return func() error { return nil }, WorktreePermit{}, nil
+		return restoreDataless, WorktreePermit{}, datalessErr
 	}
 	previous := runtime.GOMAXPROCS(0)
 	runtime.GOMAXPROCS(min(previous, 2))
@@ -61,9 +65,9 @@ func Activate(l Limits) (func() error, WorktreePermit, error) {
 			lease.mu.Lock()
 			defer lease.mu.Unlock()
 			lease.active = false
-			restoreErr = restorePriority()
+			restoreErr = errors.Join(restorePriority(), restoreDataless())
 			runtime.GOMAXPROCS(previous)
 		})
 		return restoreErr
-	}, permit, err
+	}, permit, errors.Join(err, datalessErr)
 }
