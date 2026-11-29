@@ -179,6 +179,23 @@ providers ──emit(*Item) upsert──▶ engine.Run (chan Event) ──▶ TU
   path was created or cloned: that tree alone is then measured again. A known shared root
   that a run could not save again is kept as a sentinel (watched, never answered) while its
   folder exists.
+* Replay under a burst (`internal/fsx/store_narrow.go`): fseventsd delivers 20 000 to 50 000
+  events per second and only the list of watched directories filters early (exclusion paths
+  and directory-level streams take as long as the full stream; parallel streams do not slow
+  each other down). Once the home-wide replay has delivered 20 000 events, the history is
+  read again, without the few directories holding most of them, by up to four streams over
+  the directories holding the other roots; the first replay to read its history to the end
+  decides. The events of a replay reach the store while the history is read, through a
+  bounded queue, and never in the order of their ids: a replay that did not end proves
+  nothing about the roots it has not reported. The narrowed replay trusts less than the
+  home-wide one. A root it does not read (in a left-out directory, holding one, or in a
+  stream that did not end) is invalid, and every entry sharing data with it when it shares
+  data. A stream gets no event for the directories above the ones it watches, so a root is
+  only trusted when each of them, up to the home directory, looks as it did when the
+  previous run saved its inode and ctime, or when its parent does (renaming a directory
+  changes both, and a ctime cannot be set back), and that look is no younger than the event
+  the root's state is known from. A verdict that gave entries up waits until size lookups
+  stop waiting for the replay (3 s), in case the home-wide replay ends before.
 * Other apps' data (`fsx.AppDataProtected`): on macOS 14+, the first access to another app's
   container (`~/Library/Containers/<app>`, `~/Library/Group Containers/<group>`) from a process
   without Full Disk Access opens a system permission prompt and blocks the `open()`/`stat()` call

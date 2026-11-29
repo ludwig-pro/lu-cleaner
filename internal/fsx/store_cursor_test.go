@@ -39,7 +39,9 @@ func cursorStore(t *testing.T, home, file string, runID uint64) *SizeStore {
 		loaded: map[string]*storedSize{}, valid: map[*storedSize]bool{}, fresh: map[string]*storedSize{},
 		ready: make(chan struct{}), cancel: func() {}, patience: time.Now().Add(lookupPatience),
 	}
-	s.load(context.Background(), time.Now())
+	if f, ok := s.restore(context.Background()); ok {
+		s.load(context.Background(), f, time.Now())
+	}
 	if len(s.entries) == 0 && s.newest <= s.runID {
 		s.state = replayOK
 		close(s.ready)

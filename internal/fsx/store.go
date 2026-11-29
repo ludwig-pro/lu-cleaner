@@ -110,6 +110,17 @@ import (
 // inode on the home volume, same mtime and ctime (a rename updates the
 // ctime), same resolved path.
 //
+// A burst of events below a few directories (a node_modules removed or
+// installed by another tool: hundreds of thousands of events) would make the
+// home-wide replay time out for every entry. A second replay then reads the
+// history again without those directories, and decides when it is the first
+// to end (store_narrow.go). It reads less and trusts less: the roots it does
+// not read are invalid, with every shared entry when one of them shares
+// data; and since it gets no event for the directories above the ones it
+// watches, a root is only trusted below directories that provably did not
+// move since the previous run (their inode and ctime, saved by every run).
+// Events dropped still fail the whole replay, whichever stream reports them.
+//
 // Only complete walks are stored: not cancelled, no unreadable entry (they
 // depend on permissions that change without events), root on the home
 // volume. Roots outside the home directory are replayed from their parent
@@ -153,10 +164,12 @@ const (
 	replayMaxWindow = 16_000_000
 	replayTimeout   = 8 * time.Second
 	syncTimeout     = time.Second
-	// lookupPatience: how long after the store was opened Size calls wait for
-	// the replay; past it they walk (the replay goes on for the later calls).
-	lookupPatience = 3 * time.Second
 )
+
+// lookupPatience: how long after the store was opened Size calls wait for
+// the replay; past it they walk (the replay goes on for the later calls). A
+// variable for tests.
+var lookupPatience = 3 * time.Second
 
 // storedSize is one entry of the cache file.
 type storedSize struct {
@@ -185,6 +198,9 @@ type storeFile struct {
 	Boot      string // boot session (kern.bootsessionuuid) of the run that saved it
 	Entries   []storedSize
 	Sentinels []sentinel
+	// Dirs is what the directories above the roots looked like (canonical
+	// path): what proves, without their events, that they did not move.
+	Dirs map[string]dirID
 }
 
 // sentinel is a tree known to share data whose size is not cached any more:
@@ -229,6 +245,10 @@ type SizeStore struct {
 	runID  uint64             // FSEvents id taken when the store was opened, before any walk
 	cancel context.CancelFunc // stops the replay (Close)
 
+	dirsMu   sync.Mutex
+	dirsNow  map[string]dirID // the directories above the roots, as first seen by this run
+	dirsWere map[string]dirID // … as the previous runs saved them (immutable after open)
+
 	loaded   map[string]*storedSize // from disk (immutable after open)
 	entries  []*storedSize          // same, in file order
 	watched  []sentinel             // shared roots only watched, from disk
@@ -237,6 +257,7 @@ type SizeStore struct {
 	newest   uint64                 // newest one
 	patience time.Time              // lookups stop waiting for the replay then
 
+	replaying    sync.Mutex // held while the replay runs (it may go on after it decided)
 	mu           sync.Mutex
 	valid        map[*storedSize]bool
 	fresh        map[string]*storedSize // measured during this run
@@ -251,6 +272,7 @@ type SizeStore struct {
 	lostWhy      string                // why shared entries were dropped (tracing)
 	// what the replay invalidated (tracing)
 	invalidations string
+	narrowed      string // how the replay was narrowed, if it was (tracing)
 
 	hits, hitFiles, misses, impatient atomic.Int64
 	walks0, files0                    int64
@@ -323,22 +345,16 @@ func OpenSizeStore(ctx context.Context) *SizeStore {
 	if boot == "" || scanctl.DoIO(ctx, func() error { return unix.Stat(home, &hst) }) != nil {
 		return nil
 	}
-	// The id comes before any walk: every change after it is replayed next
-	// time. Sync makes it include the changes made just before the run
-	// (fseventsd records them with a small delay), which would otherwise
-	// invalidate the trees measured now at the next run.
-	runID, _ := fsevents.Sync(ctx, syncTimeout)
 	var volume string
 	if err := scanctl.DoIO(ctx, func() error {
 		volume = fsevents.VolumeUUID(home)
 		return nil
-	}); err != nil || ctx.Err() != nil {
+	}); err != nil || ctx.Err() != nil || volume == "" {
 		return nil
 	}
 	s := &SizeStore{
 		file: file, home: home, dev: hst.Dev,
 		boot:   boot,
-		runID:  runID,
 		volume: volume,
 		loaded: map[string]*storedSize{},
 		valid:  map[*storedSize]bool{},
@@ -347,11 +363,22 @@ func OpenSizeStore(ctx context.Context) *SizeStore {
 		// lookups wait for the replay until then
 		patience: time.Now().Add(lookupPatience),
 	}
-	if s.runID == 0 || s.volume == "" {
+	// The directories above the cached roots are looked at before the id is
+	// taken: what they look like then is known from an event no later than
+	// the one the entries validated by this run are known from.
+	f, loaded := s.restore(ctx)
+	// The id comes before any walk: every change after it is replayed next
+	// time. Sync makes it include the changes made just before the run
+	// (fseventsd records them with a small delay), which would otherwise
+	// invalidate the trees measured now at the next run.
+	s.runID, _ = fsevents.Sync(ctx, syncTimeout)
+	if s.runID == 0 || ctx.Err() != nil {
 		return nil
 	}
 	s.walks0, s.files0 = Walked()
-	s.load(ctx, time.Now())
+	if loaded {
+		s.load(ctx, f, time.Now())
+	}
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -408,8 +435,8 @@ func (e *storedSize) expired(now time.Time) bool {
 	return e.Measured < now.Add(-age).UnixNano()
 }
 
-// load reads the cache file; anything unexpected starts from scratch.
-func (s *SizeStore) load(ctx context.Context, now time.Time) {
+// read reads the cache file; anything unexpected starts from scratch.
+func (s *SizeStore) read(ctx context.Context) (storeFile, bool) {
 	var fi os.FileInfo
 	err := scanctl.DoIO(ctx, func() error {
 		var err error
@@ -417,7 +444,7 @@ func (s *SizeStore) load(ctx context.Context, now time.Time) {
 		return err
 	})
 	if err != nil || fi.Size() > storeMaxBytes {
-		return
+		return storeFile{}, false
 	}
 	var data []byte
 	err = scanctl.DoIO(ctx, func() error {
@@ -426,12 +453,34 @@ func (s *SizeStore) load(ctx context.Context, now time.Time) {
 		return err
 	})
 	if err != nil || ctx.Err() != nil {
-		return
+		return storeFile{}, false
 	}
 	f, ok := decodeStore(data)
 	if !ok || f.Version != storeVersion || f.Volume != s.volume || f.Boot != s.boot {
-		return
+		return storeFile{}, false
 	}
+	return f, true
+}
+
+// restore reads the cache file and looks at the directories above its
+// roots. Call it before taking the run's event id, and load afterwards.
+func (s *SizeStore) restore(ctx context.Context) (storeFile, bool) {
+	f, ok := s.read(ctx)
+	if !ok {
+		return f, false
+	}
+	s.dirsWere = f.Dirs
+	for i := range f.Entries {
+		s.noteDirs(ctx, f.Entries[i].Dir)
+	}
+	for i := range f.Sentinels {
+		s.noteDirs(ctx, f.Sentinels[i].Dir)
+	}
+	return f, ctx.Err() == nil
+}
+
+// load keeps the entries of the cache file that can still be replayed.
+func (s *SizeStore) load(ctx context.Context, f storeFile, now time.Time) {
 	for i := range f.Entries {
 		if ctx.Err() != nil {
 			return
@@ -528,7 +577,11 @@ func (s *SizeStore) rememberRoot(root sharedRoot, since uint64) {
 // validate replays the history since the oldest entry and keeps the entries
 // no event touched.
 func (s *SizeStore) validate(ctx context.Context) {
-	defer close(s.ready)
+	s.replaying.Lock()
+	defer s.replaying.Unlock()
+	var once sync.Once
+	decided := func() { once.Do(func() { close(s.ready) }) }
+	defer decided()
 	defer func() {
 		if recover() != nil {
 			diagnostics.Capture(ctx, diagnostics.NewFault("fsx"))
@@ -552,6 +605,44 @@ func (s *SizeStore) validate(ctx context.Context) {
 	if ctx.Err() == nil {
 		writers, writersOK, writerErr = listWriters(ctx)
 	}
+	// settle applies what a replay does not see and returns the entries
+	// still valid (nil when the run was cancelled on the way).
+	settle := func(ix *storeIndex) map[*storedSize]bool {
+		for _, w := range writers {
+			if ctx.Err() != nil {
+				return nil
+			}
+			ix.applyWriter(w)
+		}
+		ix.finish()
+		valid := map[*storedSize]bool{}
+		for _, e := range s.entries {
+			if ctx.Err() != nil {
+				return nil
+			}
+			if !ix.invalid[e] {
+				valid[e] = true
+			}
+		}
+		return valid
+	}
+	publish := func(ix *storeIndex, state replayState, reason, narrowed string, valid map[*storedSize]bool) {
+		invalidations := ix.summary()
+		s.mu.Lock()
+		s.state, s.reason, s.replay, s.events = state, reason, time.Since(start), ix.events
+		s.invalidations, s.narrowed = invalidations, narrowed
+		if state == replayOK {
+			s.valid = valid
+		}
+		n := len(s.valid)
+		s.mu.Unlock()
+		if traceOn {
+			fmt.Fprintf(os.Stderr, "[trace] cache validation %s: entries=%d valid=%d events=%d took=%s%s%s\n",
+				stateName(state), len(s.entries), n, ix.events, time.Since(start).Round(time.Millisecond), reasonSuffix(reason), reasonSuffix(narrowed))
+		}
+	}
+	served := false // a narrowed replay already decided
+	narrowed := ""
 	switch {
 	case ctx.Err() != nil:
 		state, reason = replayCancelled, "cancelled"
@@ -562,62 +653,42 @@ func (s *SizeStore) validate(ctx context.Context) {
 	case s.runID-s.since > replayMaxWindow:
 		state, reason = replayFailed, fmt.Sprintf("history too long to replay (%d event ids)", s.runID-s.since)
 	default:
-		rescan := ""
-		ok := replayChanges(ctx, s.watchRoots(), s.since, replayTimeout, func(e fsevents.Event) bool {
-			if ctx.Err() != nil {
-				return false
+		var ok bool
+		var rescan string
+		wide := ix
+		ix, ok, rescan, narrowed = s.replayHistory(ctx, ix, func(nx *storeIndex, narrowed string) {
+			if valid := settle(nx); valid != nil {
+				publish(nx, replayOK, "", narrowed+", the home-wide replay still reading", valid)
+				served = true
+				decided()
 			}
-			if e.Flags&fsevents.FlagsRescanAll != 0 {
-				rescan = fmt.Sprintf("events were dropped: %s flags %#x", e.Path, e.Flags)
-				return false
-			}
-			ix.apply(e)
-			return true
 		})
-		for _, w := range writers {
-			if ctx.Err() != nil {
-				break
-			}
-			ix.applyWriter(w)
-		}
-		if ctx.Err() == nil {
-			ix.finish()
-		}
 		switch {
-		case ctx.Err() != nil:
+		case rescan != "":
+			state, reason = replayFailed, rescan
+		case served && ix != wide:
+			// The home-wide replay learned nothing more (timeout, run over):
+			// what the narrowed one found stands.
+			s.mu.Lock()
+			s.narrowed = narrowed
+			s.mu.Unlock()
+			return
+		case ctx.Err() != nil && ix == wide:
 			state, reason = replayCancelled, "cancelled"
 		case !ok:
 			state, reason = replayFailed, "history unavailable or replay timed out"
-		case rescan != "":
-			state, reason = replayFailed, rescan
 		}
 	}
-	valid := map[*storedSize]bool{}
+	var valid map[*storedSize]bool
 	if state == replayOK {
-		for _, e := range s.entries {
-			if ctx.Err() != nil {
-				break
+		if valid = settle(ix); valid == nil {
+			if served {
+				return // cancelled while settling: the narrowed verdict stands
 			}
-			if !ix.invalid[e] {
-				valid[e] = true
-			}
+			state, reason = replayCancelled, "cancelled"
 		}
 	}
-	invalidations := ix.summary()
-	s.mu.Lock()
-	if ctx.Err() != nil {
-		state, reason = replayCancelled, "cancelled"
-	}
-	s.state, s.reason, s.replay, s.events = state, reason, time.Since(start), ix.events
-	s.invalidations = invalidations
-	if state == replayOK {
-		s.valid = valid
-	}
-	s.mu.Unlock()
-	if traceOn {
-		fmt.Fprintf(os.Stderr, "[trace] cache validation %s: entries=%d valid=%d events=%d took=%s%s\n",
-			stateName(s.state), len(s.entries), len(s.valid), s.events, s.replay.Round(time.Millisecond), reasonSuffix(s.reason))
-	}
+	publish(ix, state, reason, narrowed, valid)
 }
 
 // watchRoots returns the roots to replay: the home directory, plus the
@@ -705,6 +776,8 @@ func (s *SizeStore) beginWalk(ctx context.Context, path string) (walkStart, bool
 	if s == nil || ctx.Err() != nil {
 		return walkStart{}, false
 	}
+	// (before the id: see noteDirs)
+	s.noteDirsAbove(ctx, path)
 	since := currentEventID()
 	if since == 0 || since < s.runID || ctx.Err() != nil {
 		return walkStart{}, false
@@ -772,9 +845,12 @@ func (s *SizeStore) Close() {
 		return
 	}
 	// A replay still running is not needed any more (this run is over):
-	// stop it, the loaded entries are then kept as they were.
+	// stop it, the loaded entries are then kept as they were (or as a
+	// narrowed replay that ended found them).
 	s.cancel()
 	<-s.ready
+	s.replaying.Lock() // (taken before the replay decides)
+	s.replaying.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
@@ -853,7 +929,14 @@ func (s *SizeStore) Close() {
 	}
 	sort.Slice(sentinels, func(i, j int) bool { return sentinels[i].Path < sentinels[j].Path })
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	err := writeStore(s.file, storeFile{Version: storeVersion, Volume: s.volume, Boot: s.boot, Entries: out, Sentinels: sentinels})
+	dirs := map[string]dirID{}
+	for i := range out {
+		s.saveDirs(dirs, out[i].Dir)
+	}
+	for i := range sentinels {
+		s.saveDirs(dirs, sentinels[i].Dir)
+	}
+	err := writeStore(s.file, storeFile{Version: storeVersion, Volume: s.volume, Boot: s.boot, Entries: out, Sentinels: sentinels, Dirs: dirs})
 	if traceOn {
 		kept := 0
 		for _, e := range out {
@@ -862,9 +945,9 @@ func (s *SizeStore) Close() {
 			}
 		}
 		trees, files := Walked()
-		msg := fmt.Sprintf("hits %d (%d files not walked), misses %d (%d before the replay ended); walked %d trees, %d files; replay %s: %d events in %v%s; saved %d entries (%d kept, %d new)",
+		msg := fmt.Sprintf("hits %d (%d files not walked), misses %d (%d before the replay ended); walked %d trees, %d files; replay %s: %d events in %v%s%s; saved %d entries (%d kept, %d new)",
 			s.hits.Load(), s.hitFiles.Load(), s.misses.Load(), s.impatient.Load(), trees-s.walks0, files-s.files0,
-			stateName(s.state), s.events, s.replay.Round(time.Millisecond), reasonSuffix(s.reason), len(out), kept, len(out)-kept)
+			stateName(s.state), s.events, s.replay.Round(time.Millisecond), reasonSuffix(s.reason), reasonSuffix(s.narrowed), len(out), kept, len(out)-kept)
 		if s.invalidations != "" {
 			msg += "; " + s.invalidations
 		}
@@ -1079,6 +1162,8 @@ type storeIndex struct {
 	byContent     int    // entries invalidated by events on or above them
 	byShared      int    // … because sharedChanged
 	byWriters     int    // … because they hold a file open for writing
+	unread        int    // … because a narrowed replay did not read their history
+	lost          bool   // a narrowed replay gave up entries that events had not invalidated
 }
 
 // summary describes the invalidations (tracing).
@@ -1086,6 +1171,9 @@ func (ix *storeIndex) summary() string {
 	s := fmt.Sprintf("%d invalidated by changes", ix.byContent)
 	if ix.byWriters > 0 {
 		s += fmt.Sprintf(", %d holding files open for writing", ix.byWriters)
+	}
+	if ix.unread > 0 {
+		s += fmt.Sprintf(", %d not read by the narrowed replay", ix.unread)
 	}
 	if ix.byShared > 0 {
 		s += fmt.Sprintf(", %d sharing data with %s", ix.byShared, ix.sharedChanged)
@@ -1120,7 +1208,7 @@ func newStoreIndexContext(ctx context.Context, entries []*storedSize) (*storeInd
 // watch adds a sentinel: a root sharing data whose size is not cached, where
 // a change still invalidates the shared entries. Call it before any event.
 func (ix *storeIndex) watch(w *sentinel) {
-	r := &storedSize{Path: w.Path, Dir: w.Dir, Real: w.Real, Shared: true}
+	r := &storedSize{Path: w.Path, Dir: w.Dir, Real: w.Real, Shared: true, EventID: w.EventID}
 	if ix.watching == nil {
 		ix.watching = map[*storedSize]bool{}
 	}
@@ -1147,17 +1235,22 @@ func parentOf(p string) string {
 	return p[:i]
 }
 
-// apply invalidates the roots an event may have changed.
-func (ix *storeIndex) apply(e fsevents.Event) {
+// apply invalidates the roots an event may have changed. It returns the
+// folded path of the event and the deepest root holding it ("" outside
+// every root).
+func (ix *storeIndex) apply(e fsevents.Event) (p, root string) {
 	if e.Path == "" || e.Path[0] != '/' {
-		return
+		return "", ""
 	}
 	ix.events++
-	p := FoldPath(filepath.Clean(e.Path))
+	p = FoldPath(filepath.Clean(e.Path))
 	// p is a root or below one: that root's content changed
 	for q := p; q != ""; q = parentOf(q) {
 		for _, r := range ix.byReal[q] {
 			ix.invalidate(r, &ix.byContent, sharingMayChange(r, p, e.Flags))
+			if root == "" {
+				root = q
+			}
 		}
 	}
 	// p is above some roots: the directory itself was created, removed or
@@ -1166,6 +1259,7 @@ func (ix *storeIndex) apply(e fsevents.Event) {
 	if e.Flags&fsevents.FlagMustScanSubDirs != 0 || ix.ancestors[p] && !attrOnlyDir(e.Flags) {
 		ix.invalidateBelow(p)
 	}
+	return p, root
 }
 
 // dirAttrFlags are the changes that leave a directory where it is, holding
