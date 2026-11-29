@@ -41,6 +41,12 @@ import (
 //     stream did not end (another burst, the timeout) are not read: invalid,
 //     and when one of them shares data, so are all the shared entries (a
 //     change that takes shared data away may be among the events not read);
+//   - so a shared root in a left-out directory, or holding one, gets a stream
+//     of its own (narrowOwn at most, or none at all), which reads the burst
+//     and nothing else. When it ends, the usual rules decided (only an event
+//     that may take shared data away drops the shared entries). Until then
+//     the shared entries are not trusted, and the other entries do not wait
+//     for it;
 //   - the directories above the left-out ones are not watched any more (a
 //     stream reports its own directory and what lies below, nothing above),
 //     so the rule "created, removed or renamed: the roots below may have
@@ -51,7 +57,11 @@ import (
 //     taken before the walks and before the run's event id). A directory
 //     that looks the same now, or whose parent does, did not move since
 //     then: its roots are trusted when that look is no younger than the
-//     event their state is known from. Without that proof they are invalid;
+//     event their state is known from. Without that proof they are invalid
+//     (so is a shared tree just measured below a directory no entry was
+//     known in: it is known from the id its run started with, before that
+//     run looked at the directory; the next run validates it from a later
+//     id);
 //   - a MustScanSubDirs recorded on a directory that is not watched any more
 //     is not seen. fseventsd records one when a path is too long to be
 //     reported, on the deepest directory whose path fits: what changed then
@@ -86,6 +96,10 @@ const (
 	// of its log: a long list costs more than it saves.
 	narrowStreams = 4
 	narrowPaths   = 24
+	// narrowOwn: shared roots of left-out directories read by a stream of
+	// their own. Each one reads a whole burst: more than that and none is
+	// read (the shared entries are dropped, as when one does not end).
+	narrowOwn = 2
 )
 
 // dirID is what a directory above cached roots looked like at one moment:
@@ -272,6 +286,8 @@ type narrowPlan struct {
 	excluded []string        // folded, none inside another
 	streams  [][]string      // the directories each stream watches
 	roots    [][]*storedSize // the roots each stream reads
+	own      []string        // shared roots of left-out directories, one stream each
+	ownRoots [][]*storedSize // the roots each of those reads
 	summary  string          // tracing
 }
 
@@ -356,50 +372,88 @@ func (s *SizeStore) planNarrow(ctx context.Context, ix *storeIndex, m *burstMete
 		}
 		return !ix.invalid[r]
 	}
-	place := func(r *storedSize) (string, string, bool) {
+	const (
+		placed  = iota
+		leftOut // holds a left-out directory, or lies in one
+		unknown // its path cannot be told, or a directory above may have moved
+	)
+	// rootPath is where the root itself lies, as events spell it, when the
+	// directories above it provably did not move.
+	rootPath := func(r *storedSize) (string, bool) {
+		loc := r.sharedRoot().location()
+		if AppDataProtected(loc) {
+			return "", false
+		}
+		p, ok := canonicalPathContext(ctx, loc, unix.O_NOFOLLOW)
+		if !ok || FoldPath(p) != r.Real || proven(filepath.Dir(p)) > r.EventID {
+			return "", false
+		}
+		return p, true
+	}
+	place := func(r *storedSize) (string, string, int) {
 		c, up := r.Real, 0
 		for a := parentOf(c); a != "" && !spine[a]; a = parentOf(c) {
 			c, up = a, up+1
 		}
-		if spine[c] || excluded[c] || parentOf(c) == "" {
-			return "", "", false // holds a left-out directory, or lies in one
+		if spine[c] || excluded[c] {
+			return "", "", leftOut
 		}
-		var real string
 		if up == 0 {
-			// the root itself: its name as events spell it
-			loc := r.sharedRoot().location()
-			if AppDataProtected(loc) {
-				return "", "", false
-			}
-			p, ok := canonicalPathContext(ctx, loc, unix.O_NOFOLLOW)
+			real, ok := rootPath(r)
 			if !ok {
-				return "", "", false
+				return "", "", unknown
 			}
-			real = p
-		} else {
-			real = r.Dir
-			for i := 1; i < up; i++ {
-				real = filepath.Dir(real)
-			}
+			return c, real, placed
 		}
-		if FoldPath(real) != c || proven(filepath.Dir(real)) > r.EventID {
-			return "", "", false // a directory above may have moved
+		real := r.Dir
+		for i := 1; i < up; i++ {
+			real = filepath.Dir(real)
 		}
-		return c, real, true
+		if parentOf(c) == "" || FoldPath(real) != c || proven(filepath.Dir(real)) > r.EventID {
+			return "", "", unknown
+		}
+		return c, real, placed
 	}
 	inHome := func(r *storedSize) bool { return Within(r.Real, m.home) }
 	// Shared roots first: one that cannot be read drops every shared entry,
-	// and the others then need no stream.
+	// and the others then need no stream. Those the left-out directories
+	// hide are read apart, when they are few and nothing above them moved.
+	var apart, hidden []*storedSize
 	for _, r := range ix.sorted {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if r.Shared && wanted(r) && inHome(r) {
-			if _, _, ok := place(r); !ok {
-				ix.lose(r)
+		if !r.Shared || !wanted(r) || !inHome(r) {
+			continue
+		}
+		switch _, _, why := place(r); why {
+		case leftOut:
+			hidden = append(hidden, r)
+			if !slices.ContainsFunc(apart, func(o *storedSize) bool { return Within(r.Real, o.Real) }) {
+				apart = append(apart, r) // (sorted: the outer roots come first)
 			}
+		case unknown:
+			ix.lose(r)
 		}
 	}
+	if ix.sharedChanged != "" || len(apart) > narrowOwn {
+		apart = nil
+	}
+	for _, r := range apart {
+		p, ok := rootPath(r)
+		if !ok {
+			plan.own = nil
+			break
+		}
+		plan.own = append(plan.own, p)
+	}
+	if len(plan.own) == 0 {
+		apart = nil
+		for _, r := range hidden {
+			ix.lose(r)
+		}
+	}
+	plan.ownRoots = make([][]*storedSize, len(plan.own))
 	for _, r := range ix.sorted {
 		if ctx.Err() != nil {
 			return nil
@@ -414,9 +468,16 @@ func (s *SizeStore) planNarrow(ctx context.Context, ix *storeIndex, m *burstMete
 			}
 			continue
 		}
-		c, real, ok := place(r)
-		if !ok {
-			ix.lose(r)
+		c, real, why := place(r)
+		if why != placed {
+			// in a tree read apart: that stream reports it too, and the
+			// directories between them
+			i := slices.IndexFunc(apart, func(o *storedSize) bool { return Within(r.Real, o.Real) })
+			if i >= 0 && proven(filepath.Dir(plan.own[i])) <= r.EventID {
+				plan.ownRoots[i] = append(plan.ownRoots[i], r)
+			} else {
+				ix.lose(r)
+			}
 			continue
 		}
 		cv := covers[c]
@@ -491,6 +552,9 @@ func (s *SizeStore) planNarrow(ctx context.Context, ix *storeIndex, m *burstMete
 	if dropped > 0 {
 		plan.summary += fmt.Sprintf(", %d more not watched", dropped)
 	}
+	if len(plan.own) > 0 {
+		plan.summary += fmt.Sprintf(", %d shared trees read apart", len(plan.own))
+	}
 	return plan
 }
 
@@ -501,7 +565,8 @@ func (s *SizeStore) planNarrow(ctx context.Context, ix *storeIndex, m *burstMete
 // rescan is set when events were dropped. A narrowed replay that ends first
 // without having read every root is handed to early once the lookups stop
 // waiting (s.patience), to serve while the home-wide one, which may still
-// trust more, goes on reading.
+// trust more, goes on reading; so is one whose shared trees read apart are
+// still being read (early is then called again when they are).
 func (s *SizeStore) replayHistory(ctx context.Context, ix *storeIndex, early func(nx *storeIndex, narrowed string)) (verdict *storeIndex, ok bool, rescan, narrowed string) {
 	deadline := time.Now().Add(replayTimeout)
 	wide, stopWide := context.WithCancel(ctx)
@@ -548,7 +613,21 @@ func (s *SizeStore) replayHistory(ctx context.Context, ix *storeIndex, early fun
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			done, why := s.replayNarrow(nctx, nx, plan, deadline)
+			// offer serves a verdict that gave entries up, once the lookups
+			// stop waiting, unless something better came first.
+			offer := func(x *storeIndex, text string, better <-chan struct{}) {
+				t := time.NewTimer(time.Until(s.patience))
+				defer t.Stop()
+				select {
+				case <-t.C:
+					early(x, text)
+				case <-better:
+				case <-wideEnded:
+				}
+			}
+			done, why := s.replayNarrow(nctx, nx, plan, deadline, func(px *storeIndex, read <-chan struct{}) {
+				offer(px, plan.summary+", a shared tree still read", read)
+			})
 			mu.Lock()
 			narrow, narrowOK, narrowRescan, summary = nx, done, why, plan.summary
 			mu.Unlock()
@@ -556,13 +635,7 @@ func (s *SizeStore) replayHistory(ctx context.Context, ix *storeIndex, early fun
 			case why != "", done && !nx.lost:
 				stopWide() // decided: the home-wide replay would add nothing
 			case done:
-				t := time.NewTimer(time.Until(s.patience))
-				defer t.Stop()
-				select {
-				case <-t.C:
-					early(nx, plan.summary)
-				case <-wideEnded:
-				}
+				offer(nx, plan.summary, nil)
 			}
 		}()
 		return true
@@ -591,24 +664,34 @@ func (s *SizeStore) replayHistory(ctx context.Context, ix *storeIndex, early fun
 
 // replayNarrow reads the history of every stream of plan into ix. The roots
 // of a stream that did not end are not read. It reports whether the replay
-// can be trusted, and why not when events were dropped.
-func (s *SizeStore) replayNarrow(ctx context.Context, ix *storeIndex, plan *narrowPlan, deadline time.Time) (ok bool, rescan string) {
+// can be trusted, and why not when events were dropped. When the streams of
+// the watched directories ended while a shared tree is still read apart,
+// partial gets a copy of ix without that tree (read is closed once it was
+// read): the other entries need not wait.
+func (s *SizeStore) replayNarrow(ctx context.Context, ix *storeIndex, plan *narrowPlan, deadline time.Time, partial func(px *storeIndex, read <-chan struct{})) (ok bool, rescan string) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
-		mu     sync.Mutex // ix, rescan, failed
-		wg     sync.WaitGroup
-		failed bool
+		mu       sync.Mutex // ix, rescan, failed, ended, ownEnded
+		watched  sync.WaitGroup
+		all      sync.WaitGroup
+		failed   bool
+		ended    = make([]bool, len(plan.streams))
+		ownEnded = make([]bool, len(plan.own))
 	)
-	ended := make([]bool, len(plan.streams))
-	for i, dirs := range plan.streams {
-		if len(dirs) == 0 {
-			ended[i] = true
-			continue
+	// run reads one stream; flood bounds its events (0: none), and a tree
+	// read apart is given up as soon as the shared entries are dropped
+	// anyway.
+	run := func(dirs []string, flood int, apart bool, ended *bool, wgs ...*sync.WaitGroup) {
+		for _, wg := range wgs {
+			wg.Add(1)
 		}
-		wg.Add(1)
 		go func() {
-			defer wg.Done()
+			defer func() {
+				for _, wg := range wgs {
+					wg.Done()
+				}
+			}()
 			defer func() {
 				if recover() != nil {
 					diagnostics.Capture(ctx, diagnostics.NewFault("fsx"))
@@ -622,7 +705,7 @@ func (s *SizeStore) replayNarrow(ctx context.Context, ix *storeIndex, plan *narr
 			if rem <= 0 {
 				return
 			}
-			events, flooded := 0, false
+			events, stopped := 0, false
 			done := replayChanges(ctx, dirs, s.since, rem, func(e fsevents.Event) bool {
 				mu.Lock()
 				defer mu.Unlock()
@@ -637,24 +720,67 @@ func (s *SizeStore) replayNarrow(ctx context.Context, ix *storeIndex, plan *narr
 					return false
 				}
 				ix.apply(e)
-				if events++; events >= narrowFlood {
-					flooded = true
+				events++
+				if flood > 0 && events >= flood || apart && ix.sharedChanged != "" {
+					stopped = true
 					return false
 				}
 				return true
 			})
 			mu.Lock()
-			ended[i] = done && !flooded && ctx.Err() == nil
+			*ended = done && !stopped && ctx.Err() == nil
 			mu.Unlock()
 		}()
 	}
-	wg.Wait()
+	for i, dirs := range plan.streams {
+		if len(dirs) == 0 {
+			ended[i] = true
+			continue
+		}
+		run(dirs, narrowFlood, false, &ended[i], &watched, &all)
+	}
+	for i, dir := range plan.own {
+		run([]string{dir}, 0, true, &ownEnded[i], &all)
+	}
+	watched.Wait()
+	mu.Lock()
+	sound := !failed && rescan == "" && ctx.Err() == nil
+	var px *storeIndex
+	if sound {
+		for i, done := range ended {
+			if !done {
+				for _, r := range plan.roots[i] {
+					ix.lose(r)
+				}
+			}
+		}
+		if slices.Contains(ownEnded, false) && partial != nil {
+			px = ix.clone()
+			for i, done := range ownEnded {
+				if !done {
+					for _, r := range plan.ownRoots[i] {
+						px.lose(r)
+					}
+				}
+			}
+		}
+	}
+	mu.Unlock()
+	if px != nil {
+		read := make(chan struct{})
+		go func() {
+			all.Wait()
+			close(read)
+		}()
+		partial(px, read)
+	}
+	all.Wait()
 	if failed || rescan != "" || ctx.Err() != nil {
 		return false, rescan
 	}
-	for i, done := range ended {
+	for i, done := range ownEnded {
 		if !done {
-			for _, r := range plan.roots[i] {
+			for _, r := range plan.ownRoots[i] {
 				ix.lose(r)
 			}
 		}

@@ -190,7 +190,10 @@ providers ──emit(*Item) upsert──▶ engine.Run (chan Event) ──▶ TU
   nothing about the roots it has not reported. The narrowed replay trusts less than the
   home-wide one. A root it does not read (in a left-out directory, holding one, or in a
   stream that did not end) is invalid, and every entry sharing data with it when it shares
-  data. A stream gets no event for the directories above the ones it watches, so a root is
+  data. To avoid that when the burst lies in a tree sharing data (an install from the pnpm
+  store only adds clones, which take nothing away), such a tree is read by a stream of its
+  own, two trees at most: the other entries are served without waiting for it, the shared
+  ones once it has read the burst to its end. A stream gets no event for the directories above the ones it watches, so a root is
   only trusted when each of them, up to the home directory, looks as it did when the
   previous run saved its inode and ctime, or when its parent does (renaming a directory
   changes both, and a ctime cannot be set back), and that look is no younger than the event

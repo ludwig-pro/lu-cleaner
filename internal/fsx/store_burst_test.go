@@ -29,9 +29,13 @@ type burstReplay struct {
 	home, noisy string
 	flags       uint32 // of the burst events
 	others      []fsevents.Event
+	// apart, when set, is the replay of noisy alone (a shared tree read by
+	// a stream of its own); by default it ends at once, with others.
+	apart func(ctx context.Context, cb func(fsevents.Event) bool) bool
 
 	mu      sync.Mutex
 	watched [][]string // the directories of each narrowed replay
+	alone   int        // replays of noisy alone
 }
 
 func (b *burstReplay) replay(ctx context.Context, roots []string, since uint64, timeout time.Duration, cb func(fsevents.Event) bool) bool {
@@ -52,7 +56,15 @@ func (b *burstReplay) replay(ctx context.Context, roots []string, since uint64, 
 		return false
 	}
 	b.mu.Lock()
-	b.watched = append(b.watched, slices.Clone(roots))
+	if alone := len(roots) == 1 && roots[0] == b.noisy; alone {
+		b.alone++
+		if b.apart != nil {
+			b.mu.Unlock()
+			return b.apart(ctx, cb)
+		}
+	} else {
+		b.watched = append(b.watched, slices.Clone(roots))
+	}
 	b.mu.Unlock()
 	for _, e := range b.others {
 		for _, r := range roots {
@@ -255,18 +267,16 @@ func TestStoreBurstDoesNotTrustBelowAMovedDirectory(t *testing.T) {
 	}
 }
 
-// A shared tree that the narrowed replay does not read may have lost shared
-// data: every shared entry goes with it.
-func TestStoreBurstInASharedTreeDropsTheSharedEntries(t *testing.T) {
-	home := storeHome(t)
+// sharedBurstHome is a home directory with a store, two trees made of hard
+// links to it (one gets the burst) and a tree sharing nothing.
+func sharedBurstHome(t *testing.T) (home, store, noisy, quiet, plain string) {
+	t.Helper()
+	home = storeHome(t)
 	noWriters(t)
-	old := lookupPatience
-	lookupPatience = 300 * time.Millisecond // (a partial verdict waits for it)
-	t.Cleanup(func() { lookupPatience = old })
-	store := filepath.Join(home, "Library", "pnpm", "store")
-	noisy := filepath.Join(home, "work", "noisy", "node_modules")
-	quiet := filepath.Join(home, "work", "quiet", "node_modules")
-	plain := filepath.Join(home, "other", "tree")
+	store = filepath.Join(home, "Library", "pnpm", "store")
+	noisy = filepath.Join(home, "work", "noisy", "node_modules")
+	quiet = filepath.Join(home, "work", "quiet", "node_modules")
+	plain = filepath.Join(home, "other", "tree")
 	tree(t, plain, 40, 2000)
 	for i := range 40 {
 		name := fmt.Sprintf("f%d", i)
@@ -283,19 +293,205 @@ func TestStoreBurstInASharedTreeDropsTheSharedEntries(t *testing.T) {
 	if first := storeRun(t, store, noisy, quiet, plain); first.walked != 4 {
 		t.Fatalf("first run walked %d trees", first.walked)
 	}
-	// Files only created or cloned take nothing away: the burst alone would
-	// not drop the other shared trees. Leaving its tree out does.
-	fake := &burstReplay{home: home, noisy: noisy, flags: fsevents.FlagItemCreated | fsevents.FlagItemCloned | fsevents.FlagItemIsFile}
+	// A shared entry is known from the event id its run started with, and
+	// that first run only saw the directories above it later, when it
+	// walked: they prove nothing for it yet. The next run validates it from
+	// an id taken after it looked at them.
+	if second := storeRun(t, store, noisy, quiet, plain); second.hits != 4 {
+		t.Fatalf("second run: %d hits", second.hits)
+	}
+	old := lookupPatience
+	lookupPatience = 300 * time.Millisecond // (a partial verdict waits for it)
+	t.Cleanup(func() { lookupPatience = old })
+	return home, store, noisy, quiet, plain
+}
+
+// The burst of a shared tree is all created or cloned files, which take
+// nothing from the other copies. The home-wide replay cannot read it in
+// time; a stream of its own does, and the usual rules decide.
+const burstClone = fsevents.FlagItemCreated | fsevents.FlagItemCloned | fsevents.FlagItemIsFile
+
+func TestStoreBurstInASharedTreeIsReadApart(t *testing.T) {
+	t.Run("only additions", func(t *testing.T) {
+		home, store, noisy, quiet, plain := sharedBurstHome(t)
+		fake := &burstReplay{home: home, noisy: noisy, flags: burstClone}
+		fakeReplay(t, fake.replay)
+		res := burstRun(t, store, noisy, quiet, plain)
+		if res.state != replayOK || !strings.Contains(res.narrowed, "read apart") || fake.alone == 0 {
+			t.Fatalf("replay %s (%s), narrowed %q, %d replays of the tree alone", stateName(res.state), res.reason, res.narrowed, fake.alone)
+		}
+		if res.hit[noisy] {
+			t.Error("the tree that changed was answered from the cache")
+		}
+		if !res.hit[store] || !res.hit[quiet] || !res.hit[plain] {
+			t.Errorf("hits %v: nothing took shared data away, the other trees are unchanged", res.hit)
+		}
+		if got := fake.dirs(); slices.Contains(got, noisy) || slices.Contains(got, home) {
+			t.Errorf("the burst is read by the other streams too: %v", got)
+		}
+	})
+	t.Run("shared data removed", func(t *testing.T) {
+		home, store, noisy, quiet, plain := sharedBurstHome(t)
+		fake := &burstReplay{home: home, noisy: noisy, flags: burstClone, others: []fsevents.Event{
+			{Path: filepath.Join(noisy, "pkg", "f1"), Flags: fsevents.FlagItemRemoved | fsevents.FlagItemIsFile},
+		}}
+		fakeReplay(t, fake.replay)
+		res := burstRun(t, store, noisy, quiet, plain)
+		if res.state != replayOK || res.hit[store] || res.hit[noisy] || res.hit[quiet] || !res.hit[plain] {
+			t.Errorf("replay %s, hits %v: a removed hard link frees data elsewhere, no shared entry may be trusted", stateName(res.state), res.hit)
+		}
+	})
+	for name, apart := range map[string]func(context.Context, func(fsevents.Event) bool) bool{
+		"burst still read when the run ends": func(ctx context.Context, _ func(fsevents.Event) bool) bool {
+			<-ctx.Done()
+			return false
+		},
+		"burst not read in time": func(context.Context, func(fsevents.Event) bool) bool { return false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, store, noisy, quiet, plain := sharedBurstHome(t)
+			fake := &burstReplay{home: home, noisy: noisy, flags: burstClone, apart: apart}
+			fakeReplay(t, fake.replay)
+			res := burstRun(t, store, noisy, quiet, plain)
+			if res.hit[store] || res.hit[noisy] || res.hit[quiet] {
+				t.Errorf("hits %v: the shared tree was not read, no shared entry may be trusted", res.hit)
+			}
+			if !res.hit[plain] {
+				t.Errorf("%s shares nothing and must not wait for the burst", plain)
+			}
+		})
+	}
+	t.Run("too many shared trees to read apart", func(t *testing.T) {
+		home, store, noisy, quiet, plain := sharedBurstHome(t)
+		old := burstEvents
+		burstEvents = 3000
+		t.Cleanup(func() { burstEvents = old })
+		// three shared trees get a burst: none is read apart
+		fakeReplay(t, func(ctx context.Context, roots []string, since uint64, timeout time.Duration, cb func(fsevents.Event) bool) bool {
+			if !slices.Contains(roots, home) {
+				for _, r := range roots {
+					if r == store || r == noisy || r == quiet {
+						t.Errorf("a shared tree is read apart: %v", roots)
+					}
+				}
+				return true
+			}
+			for i := range 5 * burstEvents {
+				dir := []string{store, noisy, quiet}[i%3]
+				if !cb(fsevents.Event{Path: fmt.Sprintf("%s/new%d/f%d", dir, i%50, i), Flags: burstClone}) {
+					return true
+				}
+			}
+			<-ctx.Done()
+			return false
+		})
+		res := burstRun(t, store, noisy, quiet, plain)
+		if res.hit[store] || res.hit[noisy] || res.hit[quiet] || !res.hit[plain] {
+			t.Errorf("hits %v: want only %s answered", res.hit, plain)
+		}
+	})
+}
+
+// The other entries are served while the shared tree is still being read;
+// the shared ones follow when it was.
+func TestStoreBurstSharedEntriesFollowOnceTheirTreeWasRead(t *testing.T) {
+	home, store, noisy, quiet, plain := sharedBurstHome(t)
+	release := make(chan struct{})
+	fake := &burstReplay{home: home, noisy: noisy, flags: burstClone, apart: func(ctx context.Context, _ func(fsevents.Event) bool) bool {
+		select {
+		case <-release:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}}
 	fakeReplay(t, fake.replay)
-	res := burstRun(t, store, noisy, quiet, plain)
-	if res.state != replayOK || res.narrowed == "" {
-		t.Fatalf("replay %s (%s), narrowed %q", stateName(res.state), res.reason, res.narrowed)
+	s := OpenSizeStore(context.Background())
+	if s == nil {
+		t.Fatal("store disabled")
 	}
-	if res.hit[store] || res.hit[noisy] || res.hit[quiet] {
-		t.Errorf("hits %v: a shared tree was not read, no shared entry may be trusted", res.hit)
+	defer s.Close()
+	<-s.ready
+	if _, ok := s.lookup(context.Background(), plain); !ok {
+		t.Errorf("%s must be answered while the shared tree is read", plain)
 	}
-	if !res.hit[plain] {
-		t.Errorf("%s shares nothing and did not change", plain)
+	if _, ok := s.lookup(context.Background(), store); ok {
+		t.Errorf("%s answered before the burst of a tree sharing its data was read", store)
+	}
+	close(release)
+	waitFor(t, "the verdict of the whole narrowed replay", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.state == replayOK && !strings.Contains(s.narrowed, "still read")
+	})
+	if _, ok := s.lookup(context.Background(), store); !ok {
+		t.Errorf("%s not answered although the burst only added files", store)
+	}
+	if _, ok := s.lookup(context.Background(), quiet); !ok {
+		t.Errorf("%s not answered", quiet)
+	}
+	if _, ok := s.lookup(context.Background(), noisy); ok {
+		t.Errorf("%s changed", noisy)
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+	}
+}
+
+// A narrowed verdict already served is withdrawn when the home-wide replay
+// then reports dropped events: nothing may be trusted.
+func TestStoreBurstServedVerdictIsWithdrawnWhenEventsWereDropped(t *testing.T) {
+	home, noisy, quiet, cache, other := burstHome(t)
+	old := lookupPatience
+	lookupPatience = 200 * time.Millisecond
+	t.Cleanup(func() { lookupPatience = old })
+	work := filepath.Join(home, "work")
+	os.Rename(work, work+"-away") // (the narrowed replay gives a root up: it does not decide alone)
+	os.Rename(work+"-away", work)
+	release := make(chan struct{})
+	fake := &burstReplay{home: home, noisy: noisy, flags: burstFile}
+	fakeReplay(t, func(ctx context.Context, roots []string, since uint64, timeout time.Duration, cb func(fsevents.Event) bool) bool {
+		if !slices.Contains(roots, home) {
+			return fake.replay(ctx, roots, since, timeout, cb)
+		}
+		for i := range 2 * burstEvents {
+			if !cb(fsevents.Event{Path: fmt.Sprintf("%s/pkg/f%d", noisy, i), Flags: burstFile}) {
+				return true
+			}
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return false
+		}
+		cb(fsevents.Event{Path: home, Flags: fsevents.FlagMustScanSubDirs | fsevents.FlagKernelDropped})
+		return true
+	})
+	s := OpenSizeStore(context.Background())
+	if s == nil {
+		t.Fatal("store disabled")
+	}
+	defer s.Close()
+	<-s.ready
+	if _, ok := s.lookup(context.Background(), cache); !ok {
+		t.Fatalf("%s not answered by the narrowed replay", cache)
+	}
+	close(release)
+	waitFor(t, "the failed replay", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.state == replayFailed
+	})
+	for _, p := range []string{quiet, cache, other} {
+		if _, ok := s.lookup(context.Background(), p); ok {
+			t.Errorf("%s answered after events were dropped", p)
+		}
 	}
 }
 
@@ -378,6 +574,57 @@ func TestStoreBurstWithRealEvents(t *testing.T) {
 	}
 	if res.hit[noisy] || res.hit[cache] || !res.hit[quiet] || !res.hit[other] {
 		t.Errorf("hits %v: want %s and %s answered, the two changed trees walked", res.hit, quiet, other)
+	}
+}
+
+// With real FSEvents: the stream of a shared tree read apart reports what
+// happened below it, and the sharing rules decide.
+func TestStoreBurstInASharedTreeWithRealEvents(t *testing.T) {
+	if testing.Short() {
+		t.Skip("creates thousands of files")
+	}
+	for name, removeLink := range map[string]bool{"only additions": false, "a hard link removed": true} {
+		t.Run(name, func(t *testing.T) {
+			home, store, noisy, quiet, plain := sharedBurstHome(t)
+			oldBurst := burstEvents
+			burstEvents = 1000
+			// (lookups wait: the run must not end on a partial verdict)
+			lookupPatience = 10 * time.Second
+			t.Cleanup(func() { burstEvents = oldBurst })
+			for i := range 4 * burstEvents {
+				write(t, filepath.Join(noisy, fmt.Sprintf("new%d", i%50), fmt.Sprintf("f%d", i)), 10)
+			}
+			if removeLink {
+				if err := os.Remove(filepath.Join(noisy, "pkg", "f3")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var mu sync.Mutex
+			alone := 0
+			fakeReplay(t, func(ctx context.Context, roots []string, since uint64, timeout time.Duration, cb func(fsevents.Event) bool) bool {
+				if slices.Equal(roots, []string{noisy}) {
+					mu.Lock()
+					alone++
+					mu.Unlock()
+				}
+				ok := fsevents.Changes(ctx, roots, since, timeout, cb)
+				if slices.Contains(roots, home) {
+					<-ctx.Done() // held back: the narrowed replay decides
+					return false
+				}
+				return ok
+			})
+			res := burstRun(t, store, noisy, quiet, plain)
+			if res.state != replayOK || !strings.Contains(res.narrowed, "read apart") || alone == 0 {
+				t.Fatalf("replay %s (%s), narrowed %q, %d replays of the tree alone", stateName(res.state), res.reason, res.narrowed, alone)
+			}
+			if res.hit[noisy] || !res.hit[plain] {
+				t.Errorf("hits %v", res.hit)
+			}
+			if kept := res.hit[store] && res.hit[quiet]; kept == removeLink || res.hit[store] != res.hit[quiet] {
+				t.Errorf("hits %v: the other shared trees are trusted unless shared data was taken away", res.hit)
+			}
+		})
 	}
 }
 
@@ -598,6 +845,76 @@ func TestNarrowPlanProofs(t *testing.T) {
 		s.planNarrow(context.Background(), ix, meterFor(ix, s, map[string]int{"work/noise": 50_000}))
 		if !ix.invalid[e["work"]] || ix.invalid[e["work/quiet/nm"]] || ix.invalid[e["lib/cache"]] {
 			t.Errorf("only the root holding the left-out directory is unread: invalid %v", ix.invalid)
+		}
+	})
+}
+
+func TestNarrowPlanReadsHiddenSharedTreesApart(t *testing.T) {
+	rel := func(s *SizeStore, paths []string) []string {
+		var out []string
+		for _, p := range paths {
+			r, _ := filepath.Rel(s.home, p)
+			out = append(out, r)
+		}
+		return out
+	}
+	t.Run("a shared root that got the burst", func(t *testing.T) {
+		s, ix, e := planFixture(t, "work/noisy/nm", "work/quiet/nm", "lib/store")
+		for _, r := range []string{"work/noisy/nm", "work/quiet/nm", "lib/store"} {
+			e[r].Shared = true
+		}
+		ix.invalid[e["work/noisy/nm"]] = true
+		plan := s.planNarrow(context.Background(), ix, meterFor(ix, s, map[string]int{"work/noisy/nm": 50_000}))
+		if plan == nil || !slices.Equal(rel(s, plan.own), []string{"work/noisy/nm"}) {
+			t.Fatalf("plan %+v: want the noisy shared root read apart", plan)
+		}
+		if ix.sharedChanged != "" || ix.lost {
+			t.Errorf("shared entries dropped (%q) although every shared root is read", ix.sharedChanged)
+		}
+		if got := relDirs(s, plan); !slices.Equal(got, []string{"lib", "work/quiet"}) {
+			t.Errorf("watched %v", got)
+		}
+	})
+	t.Run("roots inside it are read with it", func(t *testing.T) {
+		s, ix, e := planFixture(t, "store", "store/v1/index", "lib/cache")
+		e["store"].Shared = true
+		ix.invalid[e["store"]] = true
+		plan := s.planNarrow(context.Background(), ix, meterFor(ix, s, map[string]int{"store": 50_000}))
+		if plan == nil || !slices.Equal(rel(s, plan.own), []string{"store"}) || len(plan.ownRoots[0]) != 2 {
+			t.Fatalf("plan %+v: want the store read apart, with the root it holds", plan)
+		}
+		if ix.invalid[e["store/v1/index"]] || ix.lost {
+			t.Error("the root inside the tree read apart was given up")
+		}
+	})
+	t.Run("too many", func(t *testing.T) {
+		names := []string{"a/nm", "b/nm", "c/nm"}
+		s, ix, e := planFixture(t, append(names, "lib/store")...)
+		counts := map[string]int{}
+		for _, r := range append(names, "lib/store") {
+			e[r].Shared = true
+		}
+		for _, r := range names {
+			ix.invalid[e[r]] = true
+			counts[r] = 20_000
+		}
+		plan := s.planNarrow(context.Background(), ix, meterFor(ix, s, counts))
+		if plan == nil || len(plan.own) != 0 || ix.sharedChanged == "" {
+			t.Errorf("plan %+v, shared entries dropped by %q: want none read apart and the shared entries dropped", plan, ix.sharedChanged)
+		}
+	})
+	t.Run("a directory above it may have moved", func(t *testing.T) {
+		s, ix, e := planFixture(t, "work/noisy/nm", "lib/store")
+		e["work/noisy/nm"].Shared, e["lib/store"].Shared = true, true
+		ix.invalid[e["work/noisy/nm"]] = true
+		for _, d := range []string{filepath.Join(s.home, "work", "noisy"), filepath.Join(s.home, "work")} {
+			id := s.dirsWere[d]
+			id.Ctime--
+			s.dirsWere[d] = id
+		}
+		plan := s.planNarrow(context.Background(), ix, meterFor(ix, s, map[string]int{"work/noisy/nm": 50_000}))
+		if plan == nil || len(plan.own) != 0 || ix.sharedChanged == "" {
+			t.Errorf("plan %+v: a tree that may have travelled cannot be read by its path", plan)
 		}
 	})
 }

@@ -116,9 +116,11 @@ import (
 // history again without those directories, and decides when it is the first
 // to end (store_narrow.go). It reads less and trusts less: the roots it does
 // not read are invalid, with every shared entry when one of them shares
-// data; and since it gets no event for the directories above the ones it
-// watches, a root is only trusted below directories that provably did not
-// move since the previous run (their inode and ctime, saved by every run).
+// data (the burst of a shared tree is read by a stream of its own, and the
+// shared entries wait for it); and since it gets no event for the
+// directories above the ones it watches, a root is only trusted below
+// directories that provably did not move since the previous run (their
+// inode and ctime, saved by every run).
 // Events dropped still fail the whole replay, whichever stream reports them.
 //
 // Only complete walks are stored: not cancelled, no unreadable entry (they
@@ -631,8 +633,11 @@ func (s *SizeStore) validate(ctx context.Context) {
 		s.mu.Lock()
 		s.state, s.reason, s.replay, s.events = state, reason, time.Since(start), ix.events
 		s.invalidations, s.narrowed = invalidations, narrowed
-		if state == replayOK {
+		switch state {
+		case replayOK:
 			s.valid = valid
+		case replayFailed:
+			s.valid = nil // (also what a narrowed replay had served)
 		}
 		n := len(s.valid)
 		s.mu.Unlock()
@@ -666,13 +671,6 @@ func (s *SizeStore) validate(ctx context.Context) {
 		switch {
 		case rescan != "":
 			state, reason = replayFailed, rescan
-		case served && ix != wide:
-			// The home-wide replay learned nothing more (timeout, run over):
-			// what the narrowed one found stands.
-			s.mu.Lock()
-			s.narrowed = narrowed
-			s.mu.Unlock()
-			return
 		case ctx.Err() != nil && ix == wide:
 			state, reason = replayCancelled, "cancelled"
 		case !ok:
