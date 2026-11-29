@@ -40,6 +40,8 @@ type gitRoot struct {
 	mu    sync.Mutex
 	cands []*cand
 
+	cloudIgn map[string]bool // directory -> its .gitignore is a cloud-only placeholder (memo)
+
 	processed bool
 	listed    bool            // ls-files --others --ignored succeeded
 	ignored   map[string]bool // ignored directories (rel, no trailing slash)
@@ -152,6 +154,47 @@ func (g *gitRoot) isIgnored(rel string) int8 {
 		}
 	}
 	return 0
+}
+
+// cloudOnly reports a cloud-only placeholder (a variable for tests: only a
+// File Provider can make a real one).
+var cloudOnly = fsx.Dataless
+
+// cloudIgnore reports whether an ignore file deciding the state of rel (a
+// path relative to g) is a cloud-only placeholder: the root .gitignore, the
+// one of a folder above rel, or the repository's info/exclude. A scan never
+// downloads it and git reads it as missing, so the patterns it holds are
+// lost: a negation (!build/) would make its folder look ignored. The ignore
+// state of rel is then unknown.
+func (s *scan) cloudIgnore(g *gitRoot, rel string) bool {
+	check := func(key, file string) bool {
+		g.mu.Lock()
+		v, ok := g.cloudIgn[key]
+		g.mu.Unlock()
+		if ok {
+			return v
+		}
+		v = cloudOnly(s.ctx, file)
+		g.mu.Lock()
+		if g.cloudIgn == nil {
+			g.cloudIgn = map[string]bool{}
+		}
+		g.cloudIgn[key] = v
+		g.mu.Unlock()
+		return v
+	}
+	if cd := g.commonDir(); cd != "" && check("\x00exclude", filepath.Join(cd, "info", "exclude")) {
+		return true
+	}
+	if check(".", filepath.Join(g.path, ".gitignore")) {
+		return true
+	}
+	for d := filepath.Dir(rel); d != "." && d != "/" && d != ""; d = filepath.Dir(d) {
+		if check(d, filepath.Join(g.path, d, ".gitignore")) {
+			return true
+		}
+	}
+	return false
 }
 
 // listIgnored runs `git ls-files --others --ignored --directory` once: the

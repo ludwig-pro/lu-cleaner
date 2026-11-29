@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -132,6 +133,79 @@ type walker struct {
 
 	wg    sync.WaitGroup
 	spawn chan struct{} // local scheduling only; scanctl admits the actual I/O
+
+	zones *zoneTracker // which entries of the root hold shared data (nil: not asked)
+}
+
+// A zone is an entry directly below the measured root: a child directory
+// with everything under it, or a file of the root itself. The walk can note
+// which zones hold data shared with other files (hard links, APFS clones):
+// only a change there can alter what deleting ANOTHER tree frees, so the
+// persistent cache keeps the trees sharing data when a tree only changed
+// elsewhere (see storedSize.Zones).
+const (
+	zoneOff  = -2 // zones are not tracked
+	zoneRoot = -1 // listing the root: its entries are the zones
+	// maxZones bounds the names kept for one tree (a flat node_modules has
+	// one zone per package); past it every zone counts as shared.
+	maxZones = 4096
+)
+
+type zoneTracker struct {
+	names  []string      // child directories of the root, by zone id
+	shared []atomic.Bool // … holding shared data
+
+	mu    sync.Mutex
+	files []string // files of the root itself holding shared data
+}
+
+// zoneInfo is the result of a tracked walk. ok is false when the zones are
+// unknown: every change in the tree then counts as touching shared data.
+type zoneInfo struct {
+	shared []string // folded names, sorted
+	ok     bool
+}
+
+// mark notes shared data in zone (the file name when listing the root).
+func (z *zoneTracker) mark(zone int, name string) {
+	switch {
+	case zone == zoneRoot:
+		z.mu.Lock()
+		z.files = append(z.files, name)
+		z.mu.Unlock()
+	case zone >= 0 && !z.shared[zone].Load():
+		z.shared[zone].Store(true)
+	}
+}
+
+func (z *zoneTracker) info() zoneInfo {
+	if z == nil {
+		return zoneInfo{}
+	}
+	z.mu.Lock()
+	names := append([]string(nil), z.files...)
+	z.mu.Unlock()
+	for i := range z.shared {
+		if z.shared[i].Load() {
+			names = append(names, z.names[i])
+		}
+	}
+	if len(names) > maxZones {
+		return zoneInfo{}
+	}
+	for i, n := range names {
+		names[i] = FoldPath(n)
+	}
+	sort.Strings(names)
+	return zoneInfo{shared: names, ok: true}
+}
+
+// sharesData reports whether a regular file may share its data with another
+// file: several hard links, a data stream referenced by other inodes, or
+// blocks that were cloned at some point (the flag is sticky: it errs on the
+// side of "shared").
+func (e *bulkEntry) sharesData() bool {
+	return e.nlink > 1 || e.hasClone && (e.cloneRefs > 1 || e.extFlags&efMayShareBlocks != 0)
 }
 
 // ErrNotExist is returned (wrapped) when the root does not exist.
@@ -155,7 +229,14 @@ func Size(ctx context.Context, path string, opt *Options) (st Stats, err error) 
 
 // size walks path (the trace and the counters only see real walks, not
 // cache hits).
-func size(ctx context.Context, path string, opt *Options) (res Stats, err error) {
+func size(ctx context.Context, path string, opt *Options) (Stats, error) {
+	st, _, err := sizeZones(ctx, path, opt, false)
+	return st, err
+}
+
+// sizeZones is size, also noting (track) which zones of the root hold data
+// shared with other files.
+func sizeZones(ctx context.Context, path string, opt *Options, track bool) (res Stats, zones zoneInfo, err error) {
 	ctx, group := diagnostics.NewGroup(ctx, "fsx")
 	defer group.Close()
 	if traceOn {
@@ -171,14 +252,14 @@ func size(ctx context.Context, path string, opt *Options) (res Stats, err error)
 	if AppDataProtected(path) {
 		// never touch another app's container without Full Disk Access:
 		// the access would block on a system permission prompt.
-		return Stats{Errors: 1}, &os.PathError{Op: "size", Path: path, Err: ErrNeedsFullDiskAccess}
+		return Stats{Errors: 1}, zoneInfo{}, &os.PathError{Op: "size", Path: path, Err: ErrNeedsFullDiskAccess}
 	}
 	var st unix.Stat_t
 	if err := scanctl.DoIO(ctx, func() error { return unix.Lstat(path, &st) }); err != nil {
 		if errors.Is(err, unix.ENOENT) {
-			return Stats{}, &os.PathError{Op: "lstat", Path: path, Err: os.ErrNotExist}
+			return Stats{}, zoneInfo{}, &os.PathError{Op: "lstat", Path: path, Err: os.ErrNotExist}
 		}
-		return Stats{}, &os.PathError{Op: "lstat", Path: path, Err: err}
+		return Stats{}, zoneInfo{}, &os.PathError{Op: "lstat", Path: path, Err: err}
 	}
 	w := &walker{ctx: ctx, group: group, dev: st.Dev, links: map[volKey]*hardlink{}, clones: map[volKey]*cloneFamily{}, spawn: make(chan struct{}, 8)}
 	if opt != nil {
@@ -188,14 +269,20 @@ func size(ctx context.Context, path string, opt *Options) (res Stats, err error)
 	if st.Mode&unix.S_IFMT == unix.S_IFREG && useBulk && useCloneAttrs {
 		sh, err = shareOfContext(ctx, path)
 		if err != nil {
-			return Stats{}, err
+			return Stats{}, zoneInfo{}, err
 		}
 	}
 	w.account(&st, sh)
 	if st.Mode&unix.S_IFMT == unix.S_IFDIR {
 		w.dirs.Add(1)
-		func() { defer group.Recover(); w.walk(path) }()
-		w.wg.Wait()
+		zone := zoneOff
+		if track {
+			w.zones, zone = &zoneTracker{}, zoneRoot
+		}
+		if !isDataless(&st) { // a cloud-only folder holds nothing on this disk
+			func() { defer group.Recover(); w.walk(path, zone) }()
+			w.wg.Wait()
+		}
 	} else {
 		w.files.Add(1)
 	}
@@ -204,7 +291,10 @@ func size(ctx context.Context, path string, opt *Options) (res Stats, err error)
 	if err = group.Err(); err != nil {
 		res.Errors++
 	}
-	return res, err
+	if err == nil && ctx.Err() == nil {
+		zones = w.zones.info() // (a cancelled walk did not see every file)
+	}
+	return res, zones, err
 }
 
 func (w *walker) stats() Stats {
@@ -304,7 +394,7 @@ func (w *walker) accountFile(alloc int64, regular bool, nlink uint32, dev int32,
 }
 
 // walkBulk lists dir with getattrlistbulk; false means "unsupported here".
-func (w *walker) walkBulk(dir string) bool {
+func (w *walker) walkBulk(dir string, zone int) bool {
 	var subdirs []string
 	ok, err := readDirBulkContext(w.ctx, dir, func(e *bulkEntry) {
 		if e.hasError || e.name == "" {
@@ -314,6 +404,13 @@ func (w *walker) walkBulk(dir string) bool {
 		switch e.objType {
 		case vDIR:
 			if !w.opt.CrossDevice && e.dev != w.dev {
+				return
+			}
+			if e.dataless() {
+				// A cloud-only folder holds nothing on this disk, and listing
+				// it would make the system download its content.
+				w.touch(e.mtimeNs)
+				w.dirs.Add(1)
 				return
 			}
 			child := filepath.Join(dir, e.name)
@@ -328,6 +425,9 @@ func (w *walker) walkBulk(dir string) bool {
 			w.touch(e.mtimeNs)
 			w.accountFile(e.alloc, e.objType == vREG, e.nlink, e.dev, e.ino, e.share())
 			w.files.Add(1)
+			if zone != zoneOff && e.objType == vREG && e.sharesData() {
+				w.zones.mark(zone, e.name)
+			}
 		}
 	})
 	if !ok {
@@ -337,30 +437,43 @@ func (w *walker) walkBulk(dir string) bool {
 		w.errs.Add(1)
 		return true
 	}
-	w.recurse(subdirs)
+	w.recurse(subdirs, zone)
 	return true
 }
 
-func (w *walker) recurse(subdirs []string) {
-	for _, child := range subdirs {
+// recurse walks the child directories of a directory of zone. The children
+// of the root each become a zone of their own.
+func (w *walker) recurse(subdirs []string, zone int) {
+	if zone == zoneRoot {
+		w.zones.names = make([]string, len(subdirs))
+		for i, child := range subdirs {
+			w.zones.names[i] = filepath.Base(child)
+		}
+		w.zones.shared = make([]atomic.Bool, len(subdirs))
+	}
+	for i, child := range subdirs {
 		if w.ctx.Err() != nil {
 			return
+		}
+		childZone := zone
+		if zone == zoneRoot {
+			childZone = i
 		}
 		select {
 		case w.spawn <- struct{}{}:
 			w.wg.Add(1)
-			go func(p string) {
+			go func(p string, z int) {
 				defer func() { <-w.spawn; w.wg.Done() }()
 				defer w.group.Recover()
-				w.walk(p)
-			}(child)
+				w.walk(p, z)
+			}(child, childZone)
 		default:
-			w.walk(child)
+			w.walk(child, childZone)
 		}
 	}
 }
 
-func (w *walker) walk(dir string) {
+func (w *walker) walk(dir string, zone int) {
 	if w.ctx.Err() != nil {
 		return
 	}
@@ -368,7 +481,7 @@ func (w *walker) walk(dir string) {
 		w.errs.Add(1) // counted as unreadable, never opened (see appdata.go)
 		return
 	}
-	if useBulk && w.walkBulk(dir) {
+	if useBulk && w.walkBulk(dir, zone) {
 		return
 	}
 	f, err := openDir(w.ctx, dir)
@@ -411,6 +524,11 @@ func (w *walker) walk(dir string) {
 				if !w.opt.CrossDevice && st.Dev != w.dev {
 					continue
 				}
+				if isDataless(&st) {
+					w.account(&st, fileShare{}) // cloud-only: nothing below is on this disk
+					w.dirs.Add(1)
+					continue
+				}
 				child := filepath.Join(dir, name)
 				if w.opt.Skip != nil && w.opt.Skip(child, name) {
 					continue
@@ -422,6 +540,10 @@ func (w *walker) walk(dir string) {
 			}
 			w.account(&st, fileShare{})
 			w.files.Add(1)
+			// (no clone information without getattrlistbulk: hard links only)
+			if zone != zoneOff && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Nlink > 1 {
+				w.zones.mark(zone, name)
+			}
 		}
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
@@ -432,7 +554,7 @@ func (w *walker) walk(dir string) {
 	}
 	// Close before recursing: deeply nested trees must not retain open fds.
 	_ = f.Close()
-	w.recurse(subdirs)
+	w.recurse(subdirs, zone)
 }
 
 // useBulk enables getattrlistbulk (macOS); LU_NO_BULK=1 forces lstat.
@@ -536,9 +658,9 @@ func (c *sizeCache) measure(ctx context.Context, path string) (Stats, error) {
 	}
 	walk, idOK := s.beginWalk(ctx, path)
 	start := time.Now()
-	st, err := size(ctx, path, nil)
+	st, zones, err := sizeZones(ctx, path, nil, true)
 	if idOK && err == nil && ctx.Err() == nil {
-		s.record(path, walk, st, time.Since(start))
+		s.recordZones(path, walk, st, zones, time.Since(start))
 	}
 	return st, err
 }

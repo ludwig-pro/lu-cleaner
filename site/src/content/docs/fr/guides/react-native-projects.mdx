@@ -231,7 +231,7 @@ Ouvrez-le avec `o` (afficher dans le Finder) avant de décider.
 
 Les racines indiquées en ligne de commande (les arguments de `lu-cleaner artifacts`, ou `--root`) remplacent ces trois sources le temps d'une exécution : seuls ces dossiers sont parcourus, et les artefacts situés en dehors sont écartés. `/` est refusé comme racine. Elles ne restreignent que le scan des artefacts : les autres scanners conservent vos racines configurées pour savoir quelles versions de Node, Gradle ou NDK vos projets utilisent.
 
-Le parcours descend jusqu'à `max_depth` niveaux, 8 par défaut, sous chaque racine. Chaque worktree lié rencontré en chemin repart avec la profondeur complète. Les artefacts situés dans un Bureau ou un dossier Documents synchronisés avec iCloud reçoivent une note, car les supprimer les retire aussi d'iCloud.
+Le parcours descend jusqu'à `max_depth` niveaux, 8 par défaut, sous chaque racine. Chaque worktree lié rencontré en chemin repart avec la profondeur complète. Les artefacts situés dans un Bureau ou un dossier Documents synchronisés avec iCloud reçoivent une note, car les supprimer les retire aussi d'iCloud. Les fichiers qui n'y existent que dans le cloud ne sont jamais téléchargés par un scan : un dossier de sortie générique (`build`, `dist`…) dont le `.gitignore` n'est pas téléchargé n'est pas proposé, puisque git ne peut pas dire s'il est ignoré.
 
 Pour ajouter vos propres noms d'artefacts, utilisez `extra_artifacts` dans la configuration. Dans un dépôt git, ces dossiers doivent être ignorés par git :
 

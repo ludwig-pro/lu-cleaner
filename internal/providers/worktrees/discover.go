@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ludwig-pro/lu-cleaner/internal/fsx"
@@ -438,7 +439,13 @@ func (s *scan) addRepo(main, common string, bare bool) *repo {
 }
 
 // addCandidate registers the linked worktree at dir (deduplicated).
-func (s *scan) addCandidate(dir string) {
+func (s *scan) addCandidate(dir string) { s.addCandidateOf(nil, dir) }
+
+// addCandidateOf is addCandidate for a worktree listed by its main
+// repository r (nil when it was found on disk). A checkout evicted to the
+// cloud keeps a placeholder for its .git file, which a scan never downloads:
+// the registry of r then tells where its admin dir is.
+func (s *scan) addCandidateOf(r *repo, dir string) {
 	if s.ctx.Err() != nil {
 		return
 	}
@@ -450,6 +457,9 @@ func (s *scan) addCandidate(dir string) {
 		return
 	}
 	gitdir, ok := readGitFile(path)
+	if !ok && r != nil && cloudOnlyFile(s.ctx, filepath.Join(path, ".git")) {
+		gitdir, ok = adminDirOf(s.ctx, r.common, path)
+	}
 	if !ok {
 		return
 	}
@@ -474,6 +484,33 @@ func (s *scan) addCandidate(dir string) {
 	s.resolve(w)
 	// Worktrees may hold their own nested worktrees (.claude/worktrees...).
 	s.scanNested(path)
+}
+
+// adminDirOf finds, in the registry of the common git dir, the admin dir of
+// the linked worktree checked out at path (<common>/worktrees/<name>, whose
+// gitdir file points back to <path>/.git).
+func adminDirOf(ctx context.Context, common, path string) (string, bool) {
+	admin := filepath.Join(common, "worktrees")
+	entries, err := fsx.ReadDir(ctx, admin)
+	if err != nil {
+		return "", false
+	}
+	for _, e := range entries {
+		if ctx.Err() != nil {
+			return "", false
+		}
+		back := readTrim(filepath.Join(admin, e.Name(), "gitdir"))
+		if back == "" {
+			continue
+		}
+		if !filepath.IsAbs(back) { // worktree.useRelativePaths
+			back = filepath.Join(admin, e.Name(), back)
+		}
+		if realPath(filepath.Dir(filepath.Clean(back))) == path {
+			return filepath.Join(admin, e.Name()), true
+		}
+	}
+	return "", false
 }
 
 // Orphan reasons (Meta "orphan").
@@ -665,6 +702,9 @@ func errText(err error) string {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
 		return "permission denied — grant the terminal Full Disk Access or fix the permissions"
+	case errors.Is(err, syscall.EDEADLK):
+		// What reading a cloud-only placeholder returns while scanning.
+		return "not downloaded from the cloud"
 	case errors.As(err, &pe):
 		return pe.Err.Error()
 	}

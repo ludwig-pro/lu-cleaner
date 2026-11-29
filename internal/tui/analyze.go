@@ -35,6 +35,7 @@ type anEntry struct {
 	sized  bool
 	errs   int64
 	tag    string
+	cloud  bool    // a cloud-only placeholder: its content is not on this disk
 	git    gitInfo // repository / linked worktree / other checkout (directories only)
 	// inGit says why the entry is git data the analyzer never deletes: it
 	// lies inside a .git directory or a bare repository, or it is a
@@ -263,6 +264,9 @@ func listDirContext(ctx context.Context, path string) tea.Msg {
 		return dirListedMsg{path: path, err: fsx.ErrNeedsFullDiskAccess}
 	}
 	names, err := fsx.ReadNames(ctx, path)
+	if fsx.IsCloudOnlyError(err) {
+		err = fsx.ErrCloudOnly // a folder evicted to the cloud: listing it would download it
+	}
 	msg := dirListedMsg{path: path, err: err}
 	if err != nil && len(names) == 0 {
 		return msg
@@ -290,7 +294,7 @@ func listDirContext(ctx context.Context, path string) tea.Msg {
 		if err != nil {
 			continue
 		}
-		e := &anEntry{name: name, path: p, newest: fi.ModTime(), inGit: inGit}
+		e := &anEntry{name: name, path: p, newest: fi.ModTime(), inGit: inGit, cloud: fsx.IsDataless(fi)}
 		if inGit == "" && !fi.IsDir() {
 			e.inGit = dotGitFileRefusal(p)
 		}
@@ -359,6 +363,10 @@ var knownDirs = map[string]string{
 func annotate(e *anEntry) string {
 	if e.git.kind == gitNone && e.inGit != "" {
 		return "git data"
+	}
+	if e.cloud {
+		// nothing to gain from it, and nothing a scan will download
+		return "☁ in the cloud — not on this disk"
 	}
 	if !e.isDir {
 		return ""

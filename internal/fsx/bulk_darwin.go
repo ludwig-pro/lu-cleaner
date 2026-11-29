@@ -25,6 +25,7 @@ const (
 	attrCmnDevID         = 0x00000002
 	attrCmnObjType       = 0x00000008
 	attrCmnModTime       = 0x00000400
+	attrCmnFlags         = 0x00040000 // u_int32_t: BSD flags (st_flags), SF_DATALESS among them
 	attrCmnFileID        = 0x02000000
 	attrCmnError         = 0x20000000
 	attrCmnReturnedAttrs = 0x80000000
@@ -64,7 +65,7 @@ type attrList struct {
 
 var bulkAttrs = attrList{
 	bitmapCount: attrBitMapCount,
-	commonAttr:  attrCmnReturnedAttrs | attrCmnName | attrCmnDevID | attrCmnObjType | attrCmnModTime | attrCmnFileID | attrCmnError,
+	commonAttr:  attrCmnReturnedAttrs | attrCmnName | attrCmnDevID | attrCmnObjType | attrCmnModTime | attrCmnFlags | attrCmnFileID | attrCmnError,
 	fileAttr:    attrFileLinkCount | attrFileTotalSize | attrFileAllocSize,
 }
 
@@ -109,6 +110,7 @@ type bulkEntry struct {
 	dev      int32
 	ino      uint64
 	mtimeNs  int64
+	flags    uint32 // BSD flags (st_flags)
 	nlink    uint32
 	size     int64 // logical size (files)
 	alloc    int64 // allocated bytes (files)
@@ -137,6 +139,10 @@ const privateMinAlloc = 128 << 10
 
 // privateFetches counts privateAt calls (tests).
 var privateFetches atomic.Int64
+
+// dataless reports whether the entry is a cloud-only placeholder (evicted by
+// iCloud Drive or another File Provider): its content is not on this disk.
+func (e *bulkEntry) dataless() bool { return e.flags&unix.SF_DATALESS != 0 }
 
 // needsPrivate reports whether the private size must be fetched to know
 // what deleting the file frees: a big enough file with its own data stream
@@ -404,6 +410,13 @@ func decodeBulk(rec []byte, e *bulkEntry) {
 		nsec := int64(le.Uint64(rec[p+8:]))
 		e.mtimeNs = sec*1e9 + nsec
 		p += 16
+	}
+	if common&attrCmnFlags != 0 {
+		if !need(4) {
+			return
+		}
+		e.flags = le.Uint32(rec[p:])
+		p += 4
 	}
 	if common&attrCmnFileID != 0 {
 		if !need(8) {

@@ -142,7 +142,7 @@ LU_TRACE=1 lu-cleaner scan --dry-run --scan-mode eco --verbose --json >scan.json
 LU_WALKERS=1 lu-cleaner config show --json
 ```
 
-The first scan must measure trees that are not cached. On supported macOS builds, the persistent size cache reuses complete measurements only when its filesystem history and root checks remain valid. An unavailable history, changed tree or incomplete measurement requires another walk; `LU_NO_CACHE=1` disables this cache for diagnosis. The cache does not make discovery or process safety checks unnecessary.
+The first scan must measure trees that are not cached. On supported macOS builds, the persistent size cache reuses complete measurements only when its filesystem history and root checks remain valid. An unavailable history, changed tree or incomplete measurement requires another walk; `LU_NO_CACHE=1` disables this cache for diagnosis. Trees that share data with others (APFS clones, hard links: a `node_modules` installed from the pnpm store or the bun cache, the store itself) are also measured again when a change in one of them may have taken shared data away, and at least once a day: what deleting them frees depends on the other copies. The cache does not make discovery or process safety checks unnecessary.
 
 Cancellation is cooperative: Ctrl+C or SIGTERM stops quota waits, pauses and traversal loops, and joins scan workers. Process signals retain exit codes 130 and 143; a second signal exits immediately. Closing the TUI also cancels its scan work and waits for it to finish. A kernel call that is already blocked cannot be interrupted instantly by these software checks.
 

@@ -428,15 +428,35 @@ func (ts *toolState) loadEditors(ctx context.Context, env *core.Env, home string
 	}
 }
 
-// loadProcs lists the current directory of every process (lsof -d cwd: one
-// cheap call, instead of lsof +D per worktree).
+// processCwds lists the current directories from the kernel (a variable for
+// tests).
+var processCwds = sysx.ProcessCwds
+
+// loadProcs lists the current directory of every process: from the kernel
+// when the process table can be read (a few hundred cheap calls), else with
+// one `lsof -d cwd` (instead of lsof +D per worktree), which is slow enough
+// on a busy machine to run into its timeout and report nothing.
 func (ts *toolState) loadProcs(ctx context.Context, env *core.Env, _ string) {
+	self := os.Getpid()
+	if cwds, ok, err := processCwds(ctx); err != nil {
+		return // cancelled
+	} else if ok {
+		list := make([]proc, 0, len(cwds))
+		for _, c := range cwds {
+			if c.PID != self && strings.HasPrefix(c.Dir, "/") {
+				list = append(list, proc{pid: c.PID, cmd: c.Command, cwd: filepath.Clean(c.Dir)})
+			}
+		}
+		ts.mu.Lock()
+		ts.procs = list
+		ts.mu.Unlock()
+		return
+	}
 	bin := binary(env, "lsof", "/usr/sbin/lsof")
 	if bin == "" {
 		return
 	}
 	out, _ := env.OutputTimeout(ctx, toolTimeout, "", bin, "-n", "-P", "-w", "-d", "cwd", "-Fpcn") // exit 1 with partial output is common
-	self := os.Getpid()
 	var list []proc
 	cur := proc{}
 	for _, line := range strings.Split(string(out), "\n") {

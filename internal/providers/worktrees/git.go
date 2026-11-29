@@ -34,6 +34,16 @@ func (s *scan) git(timeout time.Duration, args ...string) (string, error) {
 
 var errTimeout = errors.New("timed out")
 
+// gitErrCloud is the git state of a checkout holding cloud-only placeholders.
+const gitErrCloud = "holds files not downloaded from the cloud — git state unknown"
+
+// Cloud-only placeholder probes (variables for tests: only a File Provider
+// can make a real one).
+var (
+	cloudOnlyTree = fsx.HasDataless // the folder or one of its direct entries
+	cloudOnlyFile = fsx.Dataless    // this very file
+)
+
 // listAll runs `git worktree list` on every main repository not listed yet,
 // adding the worktrees it reports. New mains may appear (worktrees of other
 // repositories): repeat a few times.
@@ -76,7 +86,7 @@ func (s *scan) list(r *repo) {
 		}
 		linked = append(linked, e)
 		if fsx.Exists(e.path) {
-			s.addCandidate(e.path)
+			s.addCandidateOf(r, e.path)
 		}
 	}
 	s.mu.Lock()
@@ -196,7 +206,14 @@ func (s *scan) inspect(w *worktree) {
 		times = append(times, fsx.ModTime(w.path)) // no git signal left (refined by sizing)
 	}
 	if w.gitUsable() && !w.external {
-		s.gitState(w)
+		if cloudOnlyTree(s.ctx, w.path) {
+			// Evicted to the cloud: git would report every placeholder it
+			// cannot read as modified (and download them without the scan's
+			// policy). The state is unknown until the files are back.
+			w.gitErr = gitErrCloud
+		} else {
+			s.gitState(w)
+		}
 		times = append(times, w.headDate,
 			fsx.ModTime(filepath.Join(w.gitdir, "index")),
 			fsx.ModTime(filepath.Join(w.gitdir, "HEAD")),

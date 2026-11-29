@@ -183,6 +183,36 @@ func TestStoreAncestorMovedAwayAndBack(t *testing.T) {
 	}
 }
 
+// The attributes of a directory above the cached roots change all the time
+// (the home directory: Finder, the File Provider, tools touching it): that
+// alone must not throw the cache away, while a rename of that directory
+// still does. The history is replaced by one event on the home directory:
+// FSEvents keeps reporting "created" for a directory as recent as a test's.
+func TestStoreAncestorMetadataKeepsEntries(t *testing.T) {
+	home := storeHome(t)
+	root := filepath.Join(home, "code", "proj", "node_modules")
+	tree(t, root, 40, 5000)
+	storeRun(t, root)
+
+	history := func(flags uint32) {
+		t.Helper()
+		old := replayChanges
+		t.Cleanup(func() { replayChanges = old })
+		replayChanges = func(_ context.Context, _ []string, _ uint64, _ time.Duration, fn func(fsevents.Event) bool) bool {
+			fn(fsevents.Event{Path: home, Flags: flags})
+			return true
+		}
+	}
+	history(fsevents.FlagItemInodeMetaMod | fsevents.FlagItemXattrMod | fsevents.FlagItemIsDir)
+	if r := storeRun(t, root); r.hits != 1 || r.walked != 0 {
+		t.Errorf("hits %d walked %d after the home directory's attributes changed, want 1 and 0", r.hits, r.walked)
+	}
+	history(fsevents.FlagItemInodeMetaMod | fsevents.FlagItemRenamed | fsevents.FlagItemIsDir)
+	if r := storeRun(t, root); r.hits != 0 || r.walked != 1 {
+		t.Errorf("hits %d walked %d after the home directory was renamed, want 0 and 1", r.hits, r.walked)
+	}
+}
+
 // What deleting a tree sharing data frees depends on the other copies: a
 // change in one shared tree invalidates the others.
 func TestStoreSharedTreesInvalidateEachOther(t *testing.T) {
@@ -379,7 +409,24 @@ func TestStoreIndexRules(t *testing.T) {
 		{"the parent directory itself", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemRenamed | fsevents.FlagItemIsDir}, []*storedSize{nm, sib}},
 		// (shared trees invalidate each other)
 		{"an ancestor", fsevents.Event{Path: "/Users/u/Code", Flags: fsevents.FlagItemRenamed}, []*storedSize{nm, sib, shared, store}},
+		// Attribute changes of a directory above the roots (the home directory
+		// gets them all the time) move nothing…
+		{"ancestor metadata", fsevents.Event{Path: "/Users/u", Flags: fsevents.FlagItemInodeMetaMod | fsevents.FlagItemIsDir}, nil},
+		{"ancestor xattr and owner", fsevents.Event{Path: "/Users/u/Code", Flags: fsevents.FlagItemXattrMod | fsevents.FlagItemChangeOwner | fsevents.FlagItemFinderInfoMod | fsevents.FlagItemIsDir}, nil},
+		{"ancestor metadata, kind not reported", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemInodeMetaMod}, nil},
+		// …unless the same record also says it was renamed, created or removed,
+		// carries no reason, is not a directory any more, or must be rescanned.
+		{"ancestor metadata and rename", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemInodeMetaMod | fsevents.FlagItemRenamed | fsevents.FlagItemIsDir}, []*storedSize{nm, sib}},
+		{"ancestor created", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemCreated | fsevents.FlagItemInodeMetaMod | fsevents.FlagItemIsDir}, []*storedSize{nm, sib}},
+		{"ancestor removed", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemRemoved | fsevents.FlagItemIsDir}, []*storedSize{nm, sib}},
+		{"ancestor without a reason", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemIsDir}, []*storedSize{nm, sib}},
+		{"ancestor replaced by a symlink", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemInodeMetaMod | fsevents.FlagItemIsSymlink}, []*storedSize{nm, sib}},
+		{"ancestor metadata with an unknown flag", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagItemInodeMetaMod | fsevents.FlagItemIsDir | 0x40000000}, []*storedSize{nm, sib}},
+		{"ancestor mounted over", fsevents.Event{Path: "/Users/u/Code/proj", Flags: fsevents.FlagMount | fsevents.FlagItemInodeMetaMod}, []*storedSize{nm, sib}},
+		// The metadata of a root itself still invalidates that root.
+		{"root metadata", fsevents.Event{Path: "/Users/u/Code/proj/node_modules", Flags: fsevents.FlagItemInodeMetaMod | fsevents.FlagItemIsDir}, []*storedSize{nm}},
 		{"must scan above", fsevents.Event{Path: "/Users/u/Library", Flags: fsevents.FlagMustScanSubDirs}, []*storedSize{other, store, shared}},
+		{"must scan above with metadata", fsevents.Event{Path: "/Users/u/Library", Flags: fsevents.FlagMustScanSubDirs | fsevents.FlagItemInodeMetaMod | fsevents.FlagItemIsDir}, []*storedSize{other, store, shared}},
 		{"NFD spelling", fsevents.Event{Path: "/Users/u/Cafe\u0301/node_modules/x"}, []*storedSize{cafe}},
 		{"must scan inside", fsevents.Event{Path: "/Users/u/Library/Caches/x/sub", Flags: fsevents.FlagMustScanSubDirs}, []*storedSize{other}},
 		{"unrelated", fsevents.Event{Path: "/Users/u/Desktop/a.png"}, nil},

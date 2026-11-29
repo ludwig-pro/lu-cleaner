@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"os"
@@ -36,9 +37,13 @@ import (
 //
 // An event on path P invalidates the cached root R when:
 //   - P equals R or lies below it (R's content changed);
-//   - P is an ancestor of R: that directory itself was created, removed,
-//     renamed or had its metadata changed, so R may have been moved away,
-//     modified and moved back;
+//   - P is an ancestor of R and that directory itself was created, removed or
+//     renamed: R may have been moved away, modified there (events under
+//     another path) and moved back. An event that only says the attributes
+//     of the directory changed (mode, owner, times, flags, Finder info,
+//     extended attributes: attrOnlyDir) leaves it where it is with what it
+//     holds, so it invalidates nothing below: the home directory gets such
+//     events all the time, and every root lies below it;
 //   - P carries FlagMustScanSubDirs and contains R or lies below it.
 //
 // Writes to a file that stays open report nothing until it is closed (only
@@ -56,18 +61,38 @@ import (
 // reports an event inside the tree (on the source, or on its directory), and
 // so does a write through a hard link made outside; but removing a hard link
 // or a clone outside, or modifying a clone outside, reports nothing inside
-// it. So a change inside a tree sharing data with others (Reclaim < Bytes: a
-// node_modules installed from the bun cache or the pnpm store, the store
-// itself) invalidates every such "shared" tree (after deleting a
-// node_modules, the store frees more), and shared trees expire after
-// sharedMaxAge. Not seen until the tree changes or its entry expires: copies
-// and links removed or modified outside the cached trees, which make Reclaim
-// look smaller than what deleting would free. (Hard link events cannot be
-// used: git and Spotlight create some all the time.)
+// it. So a change that may take shared data away, inside a tree sharing data
+// with others (Reclaim < Bytes: a node_modules installed from the bun cache
+// or the pnpm store, the store itself), invalidates every such "shared" tree
+// (after deleting a node_modules, the store frees more), and shared trees
+// expire after sharedMaxAge. Not seen until the tree changes or its entry
+// expires: copies and links removed or modified outside the cached trees,
+// which make Reclaim look smaller than what deleting would free. (Hard link
+// events cannot be used: git and Spotlight create some all the time.)
+//
+// A change inside a shared tree cannot take shared data away, and so only
+// invalidates that tree, when (sharingMayChange):
+//   - it lies in a zone of the tree (an entry directly below its root) where
+//     the walk met no file sharing data: the index database of the pnpm
+//     store, the .vite or .cache folder of a node_modules. Such a zone only
+//     gets a sharing file through an event there, which invalidates the
+//     entry and its list of zones with it;
+//   - or the event only says its path was created or cloned (addsOnly):
+//     event flags accumulate, so that path was never removed, renamed,
+//     modified nor had its metadata changed since. Every install from a
+//     store reports its files as cloned, and a new copy takes nothing from
+//     the others (when it was cloned from a tree holding the whole family,
+//     the event on that source invalidates that tree).
+//
 // Shared entries keep the run's starting event id. Other walks capture their
 // own id before identifying the root, so a long scan does not age them all
-// out together. Losing any known shared root drops the shared cohort because
-// its events may be needed to invalidate another tree's reclaimable size.
+// out together. Every known shared root must stay covered by the replay: its
+// events may be needed to invalidate another tree's reclaimable size. One
+// that could not be saved this run (changed and not measured again: a scan
+// of other categories, a scan stopped early) is kept as a sentinel, a root
+// that is only watched and answers nothing, for as long as its folder
+// exists; once the folder is gone, nothing is left there to change. When the
+// sentinels cannot be kept, the shared entries are dropped.
 //
 // Nothing is trusted when the history cannot be: events dropped, ids wrapped
 // or going backwards, another FSEvents database (volume UUID), a replay that
@@ -101,6 +126,10 @@ var (
 	currentEventID = fsevents.CurrentEventID
 )
 
+// maxSentinels bounds the shared roots that are only watched (a variable for
+// tests).
+var maxSentinels = 4096
+
 // SizeCacheDir overrides the directory of the persistent size cache (tests).
 // Empty means $XDG_CACHE_HOME/lu-cleaner when XDG_CACHE_HOME is set, else
 // ~/Library/Caches/lu-cleaner.
@@ -108,7 +137,7 @@ var SizeCacheDir string
 
 const (
 	storeFileName   = "sizes.v1"
-	storeVersion    = 2 // 2: checksum, boot session
+	storeVersion    = 3 // 2: checksum, boot session; 3: zones, sentinels
 	storeMagic      = "lu-sizes"
 	storeMaxAge     = 7 * 24 * time.Hour
 	sharedMaxAge    = 24 * time.Hour
@@ -131,11 +160,18 @@ const (
 
 // storedSize is one entry of the cache file.
 type storedSize struct {
-	Path     string // as requested (lookup key)
-	Dir      string // canonical parent directory (symlinks resolved, on-disk case)
-	Real     string // FoldPath(Dir/on-disk name): matched against events
-	Stats    Stats
-	Shared   bool // shares data with files outside it (Reclaim < Bytes)
+	Path   string // as requested (lookup key)
+	Dir    string // canonical parent directory (symlinks resolved, on-disk case)
+	Real   string // FoldPath(Dir/on-disk name): matched against events
+	Stats  Stats
+	Shared bool // shares data with files outside it (Reclaim < Bytes)
+	// Zones (a shared entry) are the entries directly below the root holding
+	// files that share data with others (folded names, sorted): a child
+	// directory with everything under it, or a file of the root. ZonesOK is
+	// false when they are unknown (too many, an older walk): every zone then
+	// counts.
+	Zones    []string
+	ZonesOK  bool
 	Ino      uint64
 	Mtime    int64 // root mtime, ns
 	Ctime    int64 // root ctime, ns
@@ -144,10 +180,27 @@ type storedSize struct {
 }
 
 type storeFile struct {
-	Version int
-	Volume  string // FSEvents UUID of the home volume
-	Boot    string // boot session (kern.bootsessionuuid) of the run that saved it
-	Entries []storedSize
+	Version   int
+	Volume    string // FSEvents UUID of the home volume
+	Boot      string // boot session (kern.bootsessionuuid) of the run that saved it
+	Entries   []storedSize
+	Sentinels []sentinel
+}
+
+// sentinel is a tree known to share data whose size is not cached any more:
+// a change there still invalidates the shared entries (see the top comment).
+type sentinel struct {
+	Path    string // as it was requested
+	Dir     string // canonical parent directory
+	Real    string // FoldPath(Dir/on-disk name): matched against events
+	EventID uint64 // watched since
+}
+
+func (w *sentinel) root() sharedRoot { return sharedRoot{w.Path, w.Dir, w.Real} }
+
+// location is where the tree lies on disk (Real is folded: not a path to open).
+func (r sharedRoot) location() string {
+	return filepath.Join(r.dir, filepath.Base(filepath.Clean(r.path)))
 }
 
 type sharedRoot struct{ path, dir, real string }
@@ -178,20 +231,24 @@ type SizeStore struct {
 
 	loaded   map[string]*storedSize // from disk (immutable after open)
 	entries  []*storedSize          // same, in file order
+	watched  []sentinel             // shared roots only watched, from disk
 	ready    chan struct{}          // closed once the replay decided
 	since    uint64                 // oldest event id of the entries
 	newest   uint64                 // newest one
 	patience time.Time              // lookups stop waiting for the replay then
 
-	mu          sync.Mutex
-	valid       map[*storedSize]bool
-	fresh       map[string]*storedSize // measured during this run
-	state       replayState
-	events      int
-	replay      time.Duration
-	reason      string
-	sharedRoots map[sharedRoot]bool // loaded or freshly measured shared roots that must remain covered
-	sharedLost  bool
+	mu           sync.Mutex
+	valid        map[*storedSize]bool
+	fresh        map[string]*storedSize // measured during this run
+	state        replayState
+	events       int
+	replay       time.Duration
+	reason       string
+	sharedRoots  map[sharedRoot]bool // loaded or freshly measured shared roots that must remain covered
+	sharedLost   bool
+	sharedPoison bool                  // a shared tree can be neither replayed nor watched
+	knownSince   map[sharedRoot]uint64 // event id the state of each shared root is known from
+	lostWhy      string                // why shared entries were dropped (tracing)
 	// what the replay invalidated (tracing)
 	invalidations string
 
@@ -380,31 +437,92 @@ func (s *SizeStore) load(ctx context.Context, now time.Time) {
 			return
 		}
 		e := &f.Entries[i]
-		if e.expired(now) || e.EventID == 0 || e.Path == "" || e.Real == "" || e.Dir == "" || s.loaded[e.Path] != nil {
-			s.sharedLost = s.sharedLost || e.Shared
+		if e.EventID == 0 || e.Path == "" || e.Real == "" || e.Dir == "" || s.loaded[e.Path] != nil {
+			// Not something this program writes: a shared tree behind it
+			// cannot even be watched.
+			if e.Shared {
+				s.loseShared("a damaged shared entry", true)
+			}
 			continue
 		}
-		if e.EventID < s.runID && s.runID-e.EventID > replayMaxWindow {
-			s.sharedLost = s.sharedLost || e.Shared
-			continue // too old to replay (see replayMaxWindow): would fail the others
+		tooOld := e.EventID < s.runID && s.runID-e.EventID > replayMaxWindow
+		if e.expired(now) || tooOld {
+			// (too old to replay, see replayMaxWindow: it would fail the
+			// others.) The tree may still share data with the ones measured
+			// this run: its root stays known, see Close.
+			if e.Shared {
+				s.loseShared("a shared entry expired", false)
+				s.rememberRoot(e.sharedRoot(), e.EventID)
+			}
+			continue
 		}
 		s.loaded[e.Path] = e
 		s.entries = append(s.entries, e)
 		s.rememberShared(e)
 		s.newest = max(s.newest, e.EventID)
 	}
+	for _, w := range f.Sentinels {
+		if ctx.Err() != nil {
+			return
+		}
+		if w.EventID == 0 || w.Path == "" || w.Real == "" || w.Dir == "" {
+			s.loseShared("a damaged sentinel", true)
+			continue
+		}
+		s.newest = max(s.newest, w.EventID)
+		s.rememberRoot(w.root(), w.EventID)
+		if w.EventID < s.runID && s.runID-w.EventID > replayMaxWindow {
+			s.loseShared("a sentinel too old to replay", false)
+			continue
+		}
+		s.watched = append(s.watched, w)
+	}
 	kept := s.entries[:0]
+	shared := false
 	for _, e := range s.entries {
 		if s.sharedLost && e.Shared {
 			delete(s.loaded, e.Path)
 			continue
 		}
 		kept = append(kept, e)
+		shared = shared || e.Shared
 		if s.since == 0 || e.EventID < s.since {
 			s.since = e.EventID
 		}
 	}
 	s.entries = kept
+	if !shared {
+		s.watched = nil // nothing loaded for them to invalidate
+	}
+	for _, w := range s.watched {
+		s.since = min(s.since, w.EventID)
+	}
+}
+
+// loseShared drops the shared entries loaded from disk: a tree that may
+// share data with them was not replayed. When that tree cannot be watched
+// either (unwatchable), the shared entries measured this run are not saved.
+func (s *SizeStore) loseShared(why string, unwatchable bool) {
+	s.sharedLost = true
+	s.sharedPoison = s.sharedPoison || unwatchable
+	if s.lostWhy == "" {
+		s.lostWhy = why
+	}
+}
+
+// rememberRoot records a tree known to share data, with the event id its
+// state is known from.
+func (s *SizeStore) rememberRoot(root sharedRoot, since uint64) {
+	if s.sharedRoots == nil {
+		s.sharedRoots = map[sharedRoot]bool{}
+	}
+	s.sharedRoots[root] = true
+	if s.knownSince == nil {
+		s.knownSince = map[sharedRoot]uint64{}
+	}
+	if old, ok := s.knownSince[root]; !ok || since < old {
+		s.knownSince[root] = since
+	}
 }
 
 // validate replays the history since the oldest entry and keeps the entries
@@ -422,6 +540,9 @@ func (s *SizeStore) validate(ctx context.Context) {
 	start := time.Now()
 	state, reason := replayOK, ""
 	ix, _ := newStoreIndexContext(ctx, s.entries)
+	for i := range s.watched {
+		ix.watch(&s.watched[i])
+	}
 	// Files open for writing change without events until they are closed
 	// (the close is reported): listed after runID, they cover every write
 	// the replay cannot see.
@@ -504,12 +625,17 @@ func (s *SizeStore) validate(ctx context.Context) {
 func (s *SizeStore) watchRoots() []string {
 	roots := []string{s.home}
 	seen := map[string]bool{s.home: true}
-	for _, e := range s.entries {
-		if Within(e.Dir, s.home) || seen[e.Dir] {
-			continue
+	add := func(dir string) {
+		if !Within(dir, s.home) && !seen[dir] {
+			seen[dir] = true
+			roots = append(roots, dir)
 		}
-		seen[e.Dir] = true
-		roots = append(roots, e.Dir)
+	}
+	for _, e := range s.entries {
+		add(e.Dir)
+	}
+	for _, w := range s.watched {
+		add(w.Dir)
 	}
 	return roots
 }
@@ -587,7 +713,15 @@ func (s *SizeStore) beginWalk(ctx context.Context, path string) (walkStart, bool
 	return walkStart{root: id, since: since}, ok
 }
 
+// record stores a complete walk whose zones were not tracked (every change
+// in the tree then counts as touching shared data).
 func (s *SizeStore) record(path string, start walkStart, st Stats, took time.Duration) {
+	s.recordZones(path, start, st, zoneInfo{}, took)
+}
+
+// recordZones stores a complete walk with the zones of the root holding
+// shared data.
+func (s *SizeStore) recordZones(path string, start walkStart, st Stats, zones zoneInfo, took time.Duration) {
 	if s == nil || start.since == 0 || start.since < s.runID {
 		return
 	}
@@ -617,6 +751,7 @@ func (s *SizeStore) record(path string, start walkStart, st Stats, took time.Dur
 	}
 	if e.Shared {
 		e.EventID = s.runID
+		e.Zones, e.ZonesOK = zones.shared, zones.ok
 	}
 	s.mu.Lock()
 	s.fresh[path] = e
@@ -626,10 +761,7 @@ func (s *SizeStore) record(path string, start walkStart, st Stats, took time.Dur
 
 func (s *SizeStore) rememberShared(e *storedSize) {
 	if e.Shared {
-		if s.sharedRoots == nil {
-			s.sharedRoots = map[sharedRoot]bool{}
-		}
-		s.sharedRoots[e.sharedRoot()] = true
+		s.rememberRoot(e.sharedRoot(), e.EventID)
 	}
 }
 
@@ -674,19 +806,43 @@ func (s *SizeStore) Close() {
 		sort.Slice(out, func(i, j int) bool { return out[i].Measured > out[j].Measured })
 		out = out[:storeMaxEntries]
 	}
-	covered := make(map[sharedRoot]bool)
-	for _, e := range out {
-		if e.Shared {
-			covered[e.sharedRoot()] = true
-		}
+	// Every known shared root stays covered by the next replay: by its entry
+	// (shared or not any more: the walk then found nothing shared in it), or
+	// by a sentinel while its folder exists. A root that is gone cannot
+	// change again, and what its removal freed elsewhere was either replayed
+	// (it invalidated the shared entries, measured again since) or is not
+	// known to this run at all (replay failed: the loaded entries are
+	// dropped).
+	covered := make(map[sharedRoot]bool, len(out))
+	for i := range out {
+		covered[out[i].sharedRoot()] = true
 	}
+	var sentinels []sentinel
 	for root := range s.sharedRoots {
-		if !covered[root] {
-			s.sharedLost = true
-			break
+		if covered[root] || s.sharedPoison {
+			continue
+		}
+		if loc := root.location(); !AppDataProtected(loc) {
+			if _, err := os.Lstat(loc); errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+		}
+		since := s.runID // replayed up to there, or not trusted before
+		if s.state == replayCancelled {
+			if id, ok := s.knownSince[root]; ok {
+				since = id // nothing learned this run
+			}
+		}
+		sentinels = append(sentinels, sentinel{Path: root.path, Dir: root.dir, Real: root.real, EventID: since})
+	}
+	if len(sentinels) > maxSentinels {
+		s.sharedPoison = true
+		if s.lostWhy == "" {
+			s.lostWhy = "too many shared trees to watch"
 		}
 	}
-	if s.sharedLost {
+	if s.sharedPoison {
+		sentinels = nil
 		kept := out[:0]
 		for _, e := range out {
 			if !e.Shared {
@@ -695,8 +851,9 @@ func (s *SizeStore) Close() {
 		}
 		out = kept
 	}
+	sort.Slice(sentinels, func(i, j int) bool { return sentinels[i].Path < sentinels[j].Path })
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	err := writeStore(s.file, storeFile{Version: storeVersion, Volume: s.volume, Boot: s.boot, Entries: out})
+	err := writeStore(s.file, storeFile{Version: storeVersion, Volume: s.volume, Boot: s.boot, Entries: out, Sentinels: sentinels})
 	if traceOn {
 		kept := 0
 		for _, e := range out {
@@ -710,6 +867,17 @@ func (s *SizeStore) Close() {
 			stateName(s.state), s.events, s.replay.Round(time.Millisecond), reasonSuffix(s.reason), len(out), kept, len(out)-kept)
 		if s.invalidations != "" {
 			msg += "; " + s.invalidations
+		}
+		shared, sharedFiles := 0, int64(0)
+		for _, e := range out {
+			if e.Shared {
+				shared++
+				sharedFiles += e.Stats.Files
+			}
+		}
+		msg += fmt.Sprintf("; shared: %d entries (%d files), %d sentinels", shared, sharedFiles, len(sentinels))
+		if s.lostWhy != "" {
+			msg += " (" + s.lostWhy + ")"
 		}
 		for _, c := range []struct {
 			name string
@@ -904,6 +1072,7 @@ type storeIndex struct {
 	ancestors map[string]bool // strict ancestors of some root
 	sorted    []*storedSize   // by Real
 	invalid   map[*storedSize]bool
+	watching  map[*storedSize]bool // sentinels: roots only watched, never answered
 	events    int
 
 	sharedChanged string // a tree sharing data with others that changed (first one)
@@ -948,6 +1117,24 @@ func newStoreIndexContext(ctx context.Context, entries []*storedSize) (*storeInd
 	return ix, ctx.Err()
 }
 
+// watch adds a sentinel: a root sharing data whose size is not cached, where
+// a change still invalidates the shared entries. Call it before any event.
+func (ix *storeIndex) watch(w *sentinel) {
+	r := &storedSize{Path: w.Path, Dir: w.Dir, Real: w.Real, Shared: true}
+	if ix.watching == nil {
+		ix.watching = map[*storedSize]bool{}
+	}
+	ix.watching[r] = true
+	ix.byReal[r.Real] = append(ix.byReal[r.Real], r)
+	for q := parentOf(r.Real); q != "" && !ix.ancestors[q]; q = parentOf(q) {
+		ix.ancestors[q] = true
+	}
+	i := sort.Search(len(ix.sorted), func(i int) bool { return ix.sorted[i].Real >= r.Real })
+	ix.sorted = append(ix.sorted, nil)
+	copy(ix.sorted[i+1:], ix.sorted[i:])
+	ix.sorted[i] = r
+}
+
 // parentOf returns the parent of a clean absolute path ("" for "/").
 func parentOf(p string) string {
 	if p == "/" || p == "" {
@@ -970,37 +1157,94 @@ func (ix *storeIndex) apply(e fsevents.Event) {
 	// p is a root or below one: that root's content changed
 	for q := p; q != ""; q = parentOf(q) {
 		for _, r := range ix.byReal[q] {
-			ix.invalidate(r, &ix.byContent)
+			ix.invalidate(r, &ix.byContent, sharingMayChange(r, p, e.Flags))
 		}
 	}
-	// p is above some roots: the directory itself changed (created, removed,
-	// renamed…), or everything below it must be rescanned
-	if ix.ancestors[p] || e.Flags&fsevents.FlagMustScanSubDirs != 0 {
+	// p is above some roots: the directory itself was created, removed or
+	// renamed (the roots may have travelled with it), or everything below it
+	// must be rescanned
+	if e.Flags&fsevents.FlagMustScanSubDirs != 0 || ix.ancestors[p] && !attrOnlyDir(e.Flags) {
 		ix.invalidateBelow(p)
 	}
 }
 
-// applyWriter invalidates the roots holding path, a file open for writing.
+// dirAttrFlags are the changes that leave a directory where it is, holding
+// what it held: its inode metadata (mode, owner, times, BSD flags), its
+// Finder info and its extended attributes.
+const dirAttrFlags = fsevents.FlagItemInodeMetaMod | fsevents.FlagItemFinderInfoMod |
+	fsevents.FlagItemChangeOwner | fsevents.FlagItemXattrMod
+
+// attrOnlyDir reports an event that only says the attributes of a directory
+// changed. Anything else — created, removed, renamed, a mount, another kind
+// of item at that path, no reason at all, a flag this build does not know —
+// is not: the directory may be another one, or have been elsewhere.
+func attrOnlyDir(flags uint32) bool {
+	return flags&dirAttrFlags != 0 && flags&^(dirAttrFlags|fsevents.FlagItemIsDir) == 0
+}
+
+// applyWriter invalidates the roots holding path, a file open for writing
+// (its content may be changing right now).
 func (ix *storeIndex) applyWriter(path string) {
 	if path == "" || path[0] != '/' {
 		return
 	}
-	for q := FoldPath(filepath.Clean(path)); q != ""; q = parentOf(q) {
+	p := FoldPath(filepath.Clean(path))
+	for q := p; q != ""; q = parentOf(q) {
 		for _, r := range ix.byReal[q] {
-			ix.invalidate(r, &ix.byWriters)
+			ix.invalidate(r, &ix.byWriters, sharingMayChange(r, p, fsevents.FlagItemModified))
 		}
 	}
 }
 
-// invalidate marks r invalid, counting it in *count the first time.
-func (ix *storeIndex) invalidate(r *storedSize, count *int) {
+// invalidate marks r invalid, counting it in *count the first time. cohort
+// says the change may take data shared with other trees away: every shared
+// entry is then invalid (finish).
+func (ix *storeIndex) invalidate(r *storedSize, count *int, cohort bool) {
 	if !ix.invalid[r] {
 		ix.invalid[r] = true
-		*count++
+		if !ix.watching[r] {
+			*count++
+		}
 	}
-	if r.Shared && ix.sharedChanged == "" {
+	if cohort && r.Shared && ix.sharedChanged == "" {
 		ix.sharedChanged = r.Path
 	}
+}
+
+// Event flags that say what an item is, not what happened to it.
+const kindFlags = fsevents.FlagItemIsFile | fsevents.FlagItemIsDir | fsevents.FlagItemIsSymlink | fsevents.FlagItemIsHardlink
+
+// addsOnly reports an event that only says its path was created or cloned,
+// possibly with its owner, mode, Finder info or extended attributes set.
+// Flags accumulate over the events of a path: it was then never removed,
+// renamed, modified, nor had its inode metadata changed (a truncation may be
+// reported that way) since. Such a path took no data away from another file.
+func addsOnly(flags uint32) bool {
+	const adds = fsevents.FlagItemCreated | fsevents.FlagItemCloned
+	const noise = fsevents.FlagItemXattrMod | fsevents.FlagItemChangeOwner | fsevents.FlagItemFinderInfoMod
+	return flags&adds != 0 && flags&^(adds|noise|kindFlags) == 0
+}
+
+// sharingMayChange reports whether an event on p, the root r or a path below
+// it, may take away data that r shares with other trees: what deleting those
+// trees frees would change without any event inside them. Only a shared
+// root can; see the top comment for the rules.
+func sharingMayChange(r *storedSize, p string, flags uint32) bool {
+	switch {
+	case !r.Shared:
+		return false
+	case flags&fsevents.FlagMustScanSubDirs != 0:
+		return true // anything may have happened below
+	case p == r.Real:
+		return !attrOnlyDir(flags) // the folder itself: removed, renamed, replaced…
+	case addsOnly(flags):
+		return false
+	case !r.ZonesOK:
+		return true
+	}
+	zone, _, _ := strings.Cut(p[len(r.Real)+1:], "/")
+	i := sort.SearchStrings(r.Zones, zone)
+	return i < len(r.Zones) && r.Zones[i] == zone
 }
 
 // invalidateBelow invalidates every root strictly below p.
@@ -1011,7 +1255,7 @@ func (ix *storeIndex) invalidateBelow(p string) {
 	}
 	i := sort.Search(len(ix.sorted), func(i int) bool { return ix.sorted[i].Real >= prefix })
 	for ; i < len(ix.sorted) && strings.HasPrefix(ix.sorted[i].Real, prefix); i++ {
-		ix.invalidate(ix.sorted[i], &ix.byContent)
+		ix.invalidate(ix.sorted[i], &ix.byContent, true) // they may have travelled with p
 	}
 }
 
@@ -1024,7 +1268,9 @@ func (ix *storeIndex) finish() {
 	for _, r := range ix.sorted {
 		if r.Shared && !ix.invalid[r] {
 			ix.invalid[r] = true
-			ix.byShared++
+			if !ix.watching[r] {
+				ix.byShared++
+			}
 		}
 	}
 }

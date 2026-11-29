@@ -21,6 +21,7 @@ import (
 const (
 	sysProcInfo            = 336
 	procInfoCallPidInfo    = 2
+	procPidTBSDInfo        = 3 // PROC_PIDTBSDINFO: struct proc_bsdinfo
 	procPidVnodePathInfo   = 9
 	procPidPathInfo        = 11
 	procPidRegionPathInfo2 = 22 // PROC_PIDREGIONPATHINFO2: next region backed by a vnode (what lsof uses)
@@ -37,6 +38,13 @@ const (
 	regionSizeOff          = 88
 	regionWithPathInfoSize = regionInfoSize + vnodeInfoPathSize
 	regionPathOff          = regionInfoSize + vnodeInfoSize
+
+	// struct proc_bsdinfo: pbi_comm (the 16 bytes of p_comm) at 48, then
+	// pbi_name, the name the process registered (32 bytes, may be empty).
+	procBSDInfoSize = 136
+	bsdInfoCommOff  = 48
+	bsdInfoNameOff  = 64
+	bsdInfoNameEnd  = 96
 
 	// maxRegionsPerProc bounds the walk of one address space (a process
 	// maps a few hundred files at most; this only guards against a loop).
@@ -124,6 +132,80 @@ func nativeCwds(ctx context.Context) (cwds []procPath, ok bool, err error) {
 		return nil, false, err
 	}
 	return cwds, true, nil
+}
+
+// ProcessCwd is the current directory of a running process.
+type ProcessCwd struct {
+	PID     int
+	Command string // its name, as lsof and ps -c print it
+	Dir     string
+}
+
+// A hook for tests.
+var listProcessCwds = nativeProcessCwds
+
+// ProcessCwds lists the current directory of every process this one may
+// inspect (its own user's processes), straight from the kernel: what
+// `lsof -d cwd` prints, without starting lsof, which takes a second on a
+// quiet machine and many more on a busy one. ok is false when the process
+// table cannot be read (callers fall back to lsof); an error means the
+// inspection was cancelled and is incomplete.
+func ProcessCwds(ctx context.Context) (list []ProcessCwd, ok bool, err error) {
+	return listProcessCwds(scanctl.Ensure(ctx))
+}
+
+func nativeProcessCwds(ctx context.Context) ([]ProcessCwd, bool, error) {
+	var procs []unix.KinfoProc
+	err := scanctl.DoIO(ctx, func() error {
+		var err error
+		procs, err = readPidTable()
+		return err
+	})
+	if ctx.Err() != nil {
+		return nil, false, ctx.Err()
+	}
+	if err != nil || len(procs) == 0 {
+		return nil, false, nil
+	}
+	var list []ProcessCwd
+	vbuf := make([]byte, procVnodePathInfoSize)
+	bbuf := make([]byte, procBSDInfoSize)
+	for first := 0; first < len(procs); first += processBatchSize {
+		err := scanctl.DoIO(ctx, func() error {
+			for i := range procs[first:min(first+processBatchSize, len(procs))] {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				p := &procs[first+i].Proc
+				pid := int(p.P_pid)
+				if pid <= 0 {
+					continue
+				}
+				if n, ok := callProcInfo(pid, procPidVnodePathInfo, 0, vbuf); ok && n >= vnodeInfoPathSize {
+					if cwd := cstring(vbuf[vnodeInfoSize:vnodeInfoPathSize]); cwd != "" {
+						// The registered name is not cut at 16 bytes like p_comm.
+						name := cstring(p.P_comm[:])
+						if n, ok := callProcInfo(pid, procPidTBSDInfo, 0, bbuf); ok && n >= procBSDInfoSize {
+							if long := cstring(bbuf[bsdInfoNameOff:bsdInfoNameEnd]); long != "" {
+								name = long
+							} else if short := cstring(bbuf[bsdInfoCommOff:bsdInfoNameOff]); short != "" {
+								name = short
+							}
+						}
+						list = append(list, ProcessCwd{PID: pid, Command: name, Dir: cwd})
+					}
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, false, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	return list, true, nil
 }
 
 // nativeExecs returns, for every inspectable process, its main executable

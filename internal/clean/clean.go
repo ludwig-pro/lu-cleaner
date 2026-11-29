@@ -20,6 +20,7 @@ import (
 	"github.com/ludwig-pro/lu-cleaner/internal/diagnostics"
 	"github.com/ludwig-pro/lu-cleaner/internal/fsx"
 	"github.com/ludwig-pro/lu-cleaner/internal/safety"
+	"github.com/ludwig-pro/lu-cleaner/internal/scanctl"
 	"github.com/ludwig-pro/lu-cleaner/internal/sysx"
 	"golang.org/x/sys/unix"
 )
@@ -143,6 +144,9 @@ func Run(ctx context.Context, items []*core.Item, opt Options, progress func(Res
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	opt.onPanic = cancel
+	// Scans never download cloud-only files; removing a dataless folder, or
+	// letting git verify a worktree before removing it, needs them fetched.
+	defer scanctl.AllowMaterialization()()
 	start := time.Now()
 	if opt.Parallel <= 0 {
 		opt.Parallel = 4
