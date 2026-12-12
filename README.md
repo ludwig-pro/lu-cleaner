@@ -42,34 +42,31 @@ Nothing is selected — space picks an item, a picks the recommended ones, d cle
 nothing selected · delete                      space select · a smart · / filter · d clean · ? help
 ```
 
-## Features
+## Native Rust CLI
 
-- **AI agent worktrees** — finds every linked worktree (Codex, Cursor, Conductor, Claude Code, manual) with its branch and status (clean, dirty, unpushed, merged, orphaned) and removes finished ones with `git worktree remove`. Branches are always kept; uncommitted work and commits on no branch block removal.
-- **React Native aware artifacts** — `node_modules`, `ios/Pods`, `ios/build`, `android/app/build`, `.gradle`, `.cxx`, `.expo`, `.next`, `dist`… validated with marker files and git-ignore checks, so a `build/` folder that is source code is never touched. Hardlink-aware "really freed" sizes (pnpm, Yarn Berry).
-- **Simulators & emulators** — iOS simulators, runtimes, orphan device folders, hidden XCTest recordings and unified logs; Android AVDs, unused system images, NDKs, Gradle distributions (SDKs on external drives are reported, never touched).
-- **Package managers & node versions** — npm, Yarn v1 and Berry (cache, metadata, store), pnpm, bun, corepack, nvm/fnm/mise/volta node versions (keeps the ones you use), Metro/Jest/Vitest temp caches.
-- **AI tools data** — Claude Code, Claude desktop, Codex, Cursor, ChatGPT, Conductor… old versions, orphaned project data, caches and logs. Credentials, configs, memories and chat databases are protected.
-- **Safe by design** — every path is re-checked right before deletion: protected paths, inode identity since the scan, running apps, open databases, processes working inside, marker files. Dry-run everywhere. Nothing is preselected: nothing is deleted without your explicit selection.
-- **Resource profiles** — scans default to `eco` to keep CPU and disk pressure low; `--scan-mode fast` favours throughput. Go and macOS `getattrlistbulk` stream results into a Bubble Tea TUI.
-- **Scriptable** — `--json` outputs, strict rules for non-interactive `--yes`, exit codes, and LLM-ready docs (`llms.txt`).
+The application builds as one Rust executable. The default `fast` profile uses eight shared I/O workers. `--scan-mode eco` uses two workers and lowers process priority. The scanner distributes independent projects across workers and can split a single large directory across several workers.
 
-## Install
+- Inspect Git worktrees, project artifacts, simulators, Android devices, developer tools, caches and logs. See the [catalog](data/catalog.json) and [artifact rules](data/artifacts.json).
+- Browse the interactive dashboard, request JSON or run a dry run. The cleaner checks target identity, protected paths, project markers, active processes and Git status before removal.
+- On macOS the scanner uses bulk metadata reads, APFS clone information and FSEvents history. A missing or incomplete history triggers a fresh measurement. Cleanup always remeasures on disk.
+- See the [benchmark protocol and measurements](docs/SCAN_NATIVE_RUST.md) for the comparison with the previous CLI. The older demos above illustrate the previous interface.
 
-```bash
-go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
-```
+This is a development build. Validate it on a disposable macOS fixture before using it on a real home directory. Some tools offer fewer cleanup actions than earlier versions. For example, Conda package caches and unidentified simulators require manual review.
 
-Or download the universal macOS binary from the [latest release](https://github.com/ludwig-pro/lu-cleaner/releases/latest), or build from source:
+## Install from source
+
+Use current stable Rust, Cargo and Xcode Command Line Tools on macOS 12 or later.
 
 ```bash
-git clone https://github.com/ludwig-pro/lu-cleaner && cd lu-cleaner && make install
+git clone https://github.com/ludwig-pro/lu-cleaner.git
+cd lu-cleaner
+make build
+./bin/lu-cleaner version
+./bin/lu-cleaner scan --summary
+make install
 ```
 
-Interactive dashboards and pickers check GitHub for a newer stable release at most once every 24 hours. The release lookup times out after 1.5 seconds and offline checks never stop your command. Installation requires a separate `[y/N]` confirmation. Enter means no. Reports, scripts, redirected streams, `--json`, `--yes`, `--list`, `--dry-run`, CI and root runs skip updates. Set `LU_NO_UPDATE=1` to disable checks.
-
-Updates support directly installed releases and tagged `go install` binaries in a directory you own. The prompt explains when a Go-built binary will be replaced with the precompiled release. Development builds and package-managed or symlinked installations are skipped. The archive's SHA-256 is checked against the release's `checksums.txt`; this checks release integrity, not an independent publisher signature.
-
-After confirmation, lu-cleaner saves a unique `.lu-cleaner-backup-*` beside the executable before replacing it atomically. The current command finishes with its original version; the next command uses the update. Backups are kept until you remove them yourself. For manual restoration, use the exact backup and executable paths printed during the update, as described in the [installation guide](https://ludwig-pro.github.io/lu-cleaner/getting-started/installation/#restore-a-backup).
+The default installation directory is `~/.cargo/bin`. Directly installed stable macOS releases can check GitHub for updates during interactive sessions. Installation requires a separate confirmation and keeps a backup. Set `LU_NO_UPDATE=1` to skip checks. Development builds skip them automatically.
 
 ## Quick start
 
@@ -81,7 +78,7 @@ lu-cleaner worktrees                        # only git worktrees
 lu-cleaner artifacts                        # npkill-like: node_modules, Pods, builds…
 lu-cleaner devices                          # simulators, runtimes, emulators
 lu-cleaner scan                             # report, no deletion
-lu-cleaner scan --scan-mode fast            # higher scan throughput
+lu-cleaner scan --scan-mode eco             # reduce CPU and disk pressure
 lu-cleaner clean --yes --smart --dry-run    # what the recommended items add up to, nothing deleted
 lu-cleaner doctor                           # why is my disk still full?
 lu-cleaner analyze ~                        # ncdu-like explorer
@@ -89,21 +86,22 @@ lu-cleaner analyze ~                        # ncdu-like explorer
 
 Landing page and full documentation: [Français](https://ludwig-pro.github.io/lu-cleaner/fr/) · [English](https://ludwig-pro.github.io/lu-cleaner/).
 
-Set `scan_mode = "eco"` or `"fast"` in `config.toml` to keep a preferred profile; `--scan-mode` overrides it for one invocation. `lu-cleaner config show` displays the effective limits. `LU_WALKERS=<positive integer>` overrides the shared I/O limit (2 in eco, 8 in fast); invalid values fall back to the profile and are reported with `--verbose`.
+If your `config.toml` already contains `scan_mode = "eco"`, that setting still applies. Remove the line to use the `fast` default, or use `--scan-mode fast` for a single run. `lu-cleaner config show` displays the effective limits. `LU_WALKERS=<positive integer>` overrides the shared I/O limit (2 in eco, 8 in fast); invalid values fall back to the profile and are reported with `--verbose`.
 
 `eco` uses macOS background priority and bounded concurrency to prioritise other applications, without fixed pauses after reads. Large scans can still take several minutes, especially when the size cache cannot be validated. `--dry-run` still performs the full scan and safety checks. For resource and cache diagnostics, use `LU_TRACE=1 lu-cleaner scan --dry-run --verbose`; see [resource profiles and cancellation](https://ludwig-pro.github.io/lu-cleaner/reference/configuration/#scan_mode).
 
-Optional technical bug reports are off until explicit consent. The first interactive scan or dashboard asks before starting; Enter means no, and your choice is saved. Scripts, redirected streams, `--json` and `--yes` never trigger this startup question. Use `lu-cleaner diagnostics status`, `enable`, `disable` or `export` to manage your choice. Reports exclude personal paths, file contents, raw logs and permanent user/device identifiers. The cleaning `--yes` flag never grants consent. A public Sentry DSN must be configured before enabling remote reports; see [technical reports and privacy](https://ludwig-pro.github.io/lu-cleaner/guides/diagnostics/).
+Optional technical bug reports are off until explicit consent. With a configured destination, the first interactive picker asks before starting; Enter means no, and your choice is saved. Scripts, redirected streams, `--json` and `--yes` never trigger this startup question. Use `lu-cleaner diagnostics status`, `enable`, `disable` or `export` to manage your choice. Reports exclude personal paths, file contents, raw logs and permanent user/device identifiers. The cleaning `--yes` flag never grants consent. A public Sentry DSN must be configured before enabling remote reports; see [technical reports and privacy](https://ludwig-pro.github.io/lu-cleaner/guides/diagnostics/).
 
 ## Safety in one paragraph
 
-lu-cleaner never uses `sudo`, never touches system folders, never removes a git repository, your scan roots, credentials or tool configurations, and never follows symlinks. Risky items (user data, dirty worktrees, sessions) are marked *caution*: they are never picked by smart select (the `a` key, `--smart`), never cleaned by `clean --yes` unless you pass `--risk caution`, and need a typed `yes` in the UI. Read the [safety model](https://ludwig-pro.github.io/lu-cleaner/concepts/safety/).
+The cleaner refuses system paths, scan roots, protected credentials, symlink targets and nested Git repositories. Risky items (user data, dirty worktrees, sessions) are marked *caution*: they are never picked by smart select (the `a` key, `--smart`), never cleaned by `clean --yes` unless you pass `--risk caution`, and need a typed `yes` in the UI. Read the [safety model](https://ludwig-pro.github.io/lu-cleaner/concepts/safety/).
 
 ## Development
 
 ```bash
 make build      # bin/lu-cleaner
-make test       # go test ./...
+make test       # cargo test --locked
+make lint       # Clippy and rustfmt
 make docs       # regenerate the CLI reference pages of the site
 make site-dev   # documentation site on http://localhost:4321/lu-cleaner/
 ```

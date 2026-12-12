@@ -1,0 +1,206 @@
+use crate::{
+    cli::Risk,
+    config::Settings,
+    guard::{no_links, Guard},
+    model::{label, modified, Item},
+    system::executable,
+};
+use rayon::prelude::*;
+use serde::Deserialize;
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+
+pub const JSON: &str = include_str!("../data/catalog.json");
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    pub id: String,
+    pub category: String,
+    pub name: String,
+    pub paths: Vec<String>,
+    pub exclude: Vec<String>,
+    pub risk: Risk,
+    pub method: String,
+    pub command: Vec<String>,
+    pub requires: String,
+    pub process_guard: Vec<String>,
+    pub note: String,
+    pub mode: String,
+    pub older_than: String,
+    pub keep_latest: usize,
+    pub recommended: bool,
+    pub min_bytes: u64,
+    pub files: bool,
+}
+pub static ENTRIES: LazyLock<Vec<Entry>> = LazyLock::new(|| serde_json::from_str(JSON).unwrap());
+pub fn audit(s: &Settings, json: bool) -> anyhow::Result<()> {
+    let mut rows = Vec::new();
+    let data: Vec<serde_json::Value> = serde_json::from_str(JSON)?;
+    for (e, v) in ENTRIES.iter().zip(data) {
+        if !s.cats.is_empty() && !s.cats.contains(&e.category)
+            || !s.kinds.is_empty() && !s.kinds.iter().any(|k| e.id.contains(k))
+        {
+            continue;
+        }
+        if json {
+            rows.push(v)
+        } else {
+            println!(
+                "{:36} {:12} {:10} {}",
+                e.id,
+                e.category,
+                v["risk"].as_str().unwrap_or_default(),
+                e.paths.join(", ")
+            )
+        }
+    }
+    if json {
+        crate::output(&rows)?
+    }
+    Ok(())
+}
+// Expand a component at a time. Never use a symlink as the prefix for a glob.
+pub fn expand(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    let mut level = vec![root.to_owned()];
+    for part in pattern.split('/') {
+        if crate::cancelled() || part.is_empty() || part == ".." || part == "." {
+            return Vec::new();
+        }
+        let mut next = Vec::new();
+        for dir in level {
+            if part.contains(['*', '?', '[']) {
+                let Ok(pat) = glob::Pattern::new(part) else {
+                    continue;
+                };
+                if let Ok(entries) = fs::read_dir(&dir) {
+                    for e in entries.flatten() {
+                        if pat.matches(&e.file_name().to_string_lossy())
+                            && e.metadata()
+                                .is_ok_and(|m| !m.is_symlink() && !crate::walk::dataless(&m))
+                        {
+                            next.push(e.path())
+                        }
+                    }
+                }
+            } else {
+                let p = dir.join(part);
+                if p.symlink_metadata()
+                    .is_ok_and(|m| !m.is_symlink() && !crate::walk::dataless(&m))
+                {
+                    next.push(p)
+                }
+            }
+        }
+        level = next;
+        if level.is_empty() {
+            break;
+        }
+    }
+    level
+}
+fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
+    if !s.category(&e.category)
+        || !s.kind(&e.id, "catalog")
+        || (!e.requires.is_empty() && !executable(&e.requires))
+    {
+        return vec![];
+    }
+    let mut paths = Vec::new();
+    let mut seen = HashSet::new();
+    let age = e
+        .older_than
+        .split('h')
+        .next()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(0)
+        * 3_600_000_000_000;
+    for pat in &e.paths {
+        let found = if let Some(rel) = pat.strip_prefix("~/") {
+            if rel.starts_with("Library/Containers/")
+                || rel.starts_with("Library/Group Containers/")
+            {
+                continue;
+            }
+            expand(&s.home, rel)
+        } else if let Some(rel) = pat.strip_prefix("$TMPDIR/") {
+            let Some(t) = crate::guard::temp_root(&s.home) else {
+                continue;
+            };
+            expand(&t, rel)
+        } else {
+            continue;
+        };
+        for p in found {
+            if g.protected(&p)
+                || !seen.insert(p.clone())
+                || e.exclude
+                    .iter()
+                    .any(|x| glob::Pattern::new(x).is_ok_and(|v| v.matches(&label(&p))))
+            {
+                continue;
+            }
+            let Ok(m) = p.symlink_metadata() else {
+                continue;
+            };
+            if (if e.files { !m.is_file() } else { !m.is_dir() }) || !no_links(&p) {
+                continue;
+            }
+            let mt = crate::walk::nanos(&m);
+            if age > 0 && now.saturating_sub(mt) < age {
+                continue;
+            }
+            paths.push(p)
+        }
+    }
+    paths.sort_by_cached_key(|p| std::cmp::Reverse(modified(p)));
+    let keep = if e.keep_latest > 0 {
+        e.keep_latest.max(s.cfg.keep_latest)
+    } else {
+        0
+    };
+    let mut items: Vec<Item> = Vec::new();
+    for p in paths.into_iter().skip(keep) {
+        if e.mode == "group" && !items.is_empty() {
+            let it = &mut items[0];
+            if let Some(first) = it.path.take() {
+                it.paths.push(first)
+            }
+            it.paths.push(p);
+            continue;
+        }
+        let mut it = Item::new("catalog", &e.category, &e.id, &e.name, p, e.risk);
+        it.note = e.note.clone();
+        it.process_guard = e.process_guard.clone();
+        it.strong = e.recommended;
+        it.method = e.method.clone();
+        it.command = e.command.clone();
+        it.cleanable &= it.method != "report";
+        if e.mode == "each" {
+            it.name = format!("{} › {}", it.name, label(it.first()))
+        }
+        if e.mode == "group" {
+            it.id = format!("catalog:{}", e.id)
+        }
+        if e.method == "command" {
+            it.report("external cleanup command needs manual review")
+        }
+        items.push(it)
+    }
+    items
+}
+pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
+    ENTRIES
+        .par_iter()
+        .flat_map_iter(|e| candidates(e, s, g, now))
+        .collect()
+}
+pub fn minimum(kind: &str) -> u64 {
+    ENTRIES
+        .iter()
+        .find(|e| e.id == kind)
+        .map_or(0, |e| e.min_bytes.max(1))
+}

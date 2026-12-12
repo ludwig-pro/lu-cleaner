@@ -1,0 +1,2692 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "go": "go version go1.25.14 linux/amd64",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "samples": 30,
+  "warmups": 2,
+  "flags": [
+    "--json",
+    "--min-size",
+    "0",
+    "--scan-mode",
+    "fast"
+  ],
+  "persistent_cache": false,
+  "bulk": "cli_native only",
+  "linux_shim": true,
+  "cases": [
+    {
+      "projects": 12,
+      "packages_per_project": 8,
+      "files": 2458,
+      "dirs": 505,
+      "trials": [
+        {
+          "go": {
+            "wall_ms": 5.400938,
+            "cpu_ms": 9.987
+          },
+          "rust": {
+            "wall_ms": 3.457389,
+            "cpu_ms": 2.341
+          },
+          "cli_current": {
+            "wall_ms": 13.377879,
+            "cpu_ms": 25.081
+          },
+          "cli_go": {
+            "wall_ms": 13.945239,
+            "cpu_ms": 20.484
+          },
+          "cli_rust": {
+            "wall_ms": 13.327059,
+            "cpu_ms": 21.897
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 11.193604,
+            "cpu_ms": 20.05
+          },
+          "cli_go": {
+            "wall_ms": 12.219884,
+            "cpu_ms": 20.849
+          },
+          "cli_current": {
+            "wall_ms": 12.624764,
+            "cpu_ms": 26.391
+          },
+          "rust": {
+            "wall_ms": 3.631117,
+            "cpu_ms": 4.665
+          },
+          "go": {
+            "wall_ms": 3.906154,
+            "cpu_ms": 8.622
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 4.605399,
+            "cpu_ms": 4.714
+          },
+          "cli_current": {
+            "wall_ms": 12.567349,
+            "cpu_ms": 22.708
+          },
+          "cli_go": {
+            "wall_ms": 11.039106,
+            "cpu_ms": 21.678
+          },
+          "cli_rust": {
+            "wall_ms": 12.391178,
+            "cpu_ms": 20.079
+          },
+          "go": {
+            "wall_ms": 4.422849,
+            "cpu_ms": 9.022
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 3.203954,
+            "cpu_ms": 7.036
+          },
+          "cli_rust": {
+            "wall_ms": 10.429873,
+            "cpu_ms": 16.087
+          },
+          "cli_go": {
+            "wall_ms": 11.938532,
+            "cpu_ms": 19.803
+          },
+          "cli_current": {
+            "wall_ms": 13.396797,
+            "cpu_ms": 25.42
+          },
+          "rust": {
+            "wall_ms": 4.094072,
+            "cpu_ms": 1.989
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 12.862716,
+            "cpu_ms": 24.791
+          },
+          "cli_go": {
+            "wall_ms": 11.359625,
+            "cpu_ms": 20.466
+          },
+          "cli_rust": {
+            "wall_ms": 12.529833,
+            "cpu_ms": 21.214
+          },
+          "go": {
+            "wall_ms": 5.155353,
+            "cpu_ms": 7.808
+          },
+          "rust": {
+            "wall_ms": 3.952482,
+            "cpu_ms": 2.677
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 4.998091,
+            "cpu_ms": 7.728
+          },
+          "go": {
+            "wall_ms": 3.969818,
+            "cpu_ms": 8.576
+          },
+          "cli_rust": {
+            "wall_ms": 11.707666,
+            "cpu_ms": 20.588
+          },
+          "cli_go": {
+            "wall_ms": 12.465488,
+            "cpu_ms": 23.0
+          },
+          "cli_current": {
+            "wall_ms": 14.582743,
+            "cpu_ms": 26.292
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 13.23682,
+            "cpu_ms": 22.66
+          },
+          "cli_rust": {
+            "wall_ms": 10.727585,
+            "cpu_ms": 19.288
+          },
+          "go": {
+            "wall_ms": 4.30845,
+            "cpu_ms": 9.601
+          },
+          "rust": {
+            "wall_ms": 4.944872,
+            "cpu_ms": 2.082
+          },
+          "cli_current": {
+            "wall_ms": 12.693246,
+            "cpu_ms": 23.516
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 12.823839,
+            "cpu_ms": 24.661
+          },
+          "rust": {
+            "wall_ms": 3.874271,
+            "cpu_ms": 3.907
+          },
+          "go": {
+            "wall_ms": 3.817453,
+            "cpu_ms": 7.932
+          },
+          "cli_rust": {
+            "wall_ms": 10.442283,
+            "cpu_ms": 19.475
+          },
+          "cli_go": {
+            "wall_ms": 11.927546,
+            "cpu_ms": 18.301
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 11.56155,
+            "cpu_ms": 17.409
+          },
+          "go": {
+            "wall_ms": 4.204225,
+            "cpu_ms": 7.547
+          },
+          "rust": {
+            "wall_ms": 3.236873,
+            "cpu_ms": 3.048
+          },
+          "cli_current": {
+            "wall_ms": 13.955404,
+            "cpu_ms": 26.413
+          },
+          "cli_go": {
+            "wall_ms": 12.302646,
+            "cpu_ms": 22.616
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 11.228376,
+            "cpu_ms": 20.474
+          },
+          "cli_current": {
+            "wall_ms": 12.600618,
+            "cpu_ms": 23.57
+          },
+          "rust": {
+            "wall_ms": 3.987745,
+            "cpu_ms": 2.321
+          },
+          "go": {
+            "wall_ms": 5.24114,
+            "cpu_ms": 5.468
+          },
+          "cli_rust": {
+            "wall_ms": 11.276557,
+            "cpu_ms": 19.985
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 4.306887,
+            "cpu_ms": 8.851
+          },
+          "rust": {
+            "wall_ms": 4.510269,
+            "cpu_ms": 5.36
+          },
+          "cli_current": {
+            "wall_ms": 12.308676,
+            "cpu_ms": 23.265
+          },
+          "cli_go": {
+            "wall_ms": 12.525356,
+            "cpu_ms": 20.754
+          },
+          "cli_rust": {
+            "wall_ms": 11.079345,
+            "cpu_ms": 17.921
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 11.498365,
+            "cpu_ms": 19.055
+          },
+          "cli_go": {
+            "wall_ms": 13.391048,
+            "cpu_ms": 23.165
+          },
+          "cli_current": {
+            "wall_ms": 13.953732,
+            "cpu_ms": 29.912
+          },
+          "rust": {
+            "wall_ms": 5.290754,
+            "cpu_ms": 5.118
+          },
+          "go": {
+            "wall_ms": 5.122655,
+            "cpu_ms": 10.07
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 3.675032,
+            "cpu_ms": 2.639
+          },
+          "cli_current": {
+            "wall_ms": 14.867565,
+            "cpu_ms": 23.344
+          },
+          "cli_go": {
+            "wall_ms": 13.566198,
+            "cpu_ms": 23.416
+          },
+          "cli_rust": {
+            "wall_ms": 10.876214,
+            "cpu_ms": 20.778
+          },
+          "go": {
+            "wall_ms": 3.939584,
+            "cpu_ms": 10.439
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 3.953304,
+            "cpu_ms": 9.472
+          },
+          "cli_rust": {
+            "wall_ms": 12.166105,
+            "cpu_ms": 16.5
+          },
+          "cli_go": {
+            "wall_ms": 12.786433,
+            "cpu_ms": 23.242
+          },
+          "cli_current": {
+            "wall_ms": 13.031085,
+            "cpu_ms": 25.261
+          },
+          "rust": {
+            "wall_ms": 4.319245,
+            "cpu_ms": 3.832
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 15.630324,
+            "cpu_ms": 28.216
+          },
+          "cli_go": {
+            "wall_ms": 13.736289,
+            "cpu_ms": 23.576
+          },
+          "cli_rust": {
+            "wall_ms": 12.118018,
+            "cpu_ms": 20.782
+          },
+          "go": {
+            "wall_ms": 4.792226,
+            "cpu_ms": 9.435
+          },
+          "rust": {
+            "wall_ms": 4.827198,
+            "cpu_ms": 4.031
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 6.046603,
+            "cpu_ms": 7.235
+          },
+          "go": {
+            "wall_ms": 3.860446,
+            "cpu_ms": 8.477
+          },
+          "cli_rust": {
+            "wall_ms": 13.681819,
+            "cpu_ms": 18.609
+          },
+          "cli_go": {
+            "wall_ms": 13.292202,
+            "cpu_ms": 24.804
+          },
+          "cli_current": {
+            "wall_ms": 13.281236,
+            "cpu_ms": 26.699
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 13.378049,
+            "cpu_ms": 21.271
+          },
+          "cli_rust": {
+            "wall_ms": 10.421902,
+            "cpu_ms": 18.344
+          },
+          "go": {
+            "wall_ms": 3.931131,
+            "cpu_ms": 9.474
+          },
+          "rust": {
+            "wall_ms": 3.528825,
+            "cpu_ms": 3.208
+          },
+          "cli_current": {
+            "wall_ms": 12.617624,
+            "cpu_ms": 24.939
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 12.580989,
+            "cpu_ms": 24.179
+          },
+          "rust": {
+            "wall_ms": 5.123587,
+            "cpu_ms": 5.296
+          },
+          "go": {
+            "wall_ms": 3.982136,
+            "cpu_ms": 9.55
+          },
+          "cli_rust": {
+            "wall_ms": 11.173846,
+            "cpu_ms": 18.839
+          },
+          "cli_go": {
+            "wall_ms": 16.19114,
+            "cpu_ms": 27.624
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 11.417787,
+            "cpu_ms": 20.877
+          },
+          "go": {
+            "wall_ms": 3.763332,
+            "cpu_ms": 9.649
+          },
+          "rust": {
+            "wall_ms": 4.271565,
+            "cpu_ms": 4.894
+          },
+          "cli_current": {
+            "wall_ms": 14.530746,
+            "cpu_ms": 27.293
+          },
+          "cli_go": {
+            "wall_ms": 13.179184,
+            "cpu_ms": 23.708
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 13.727787,
+            "cpu_ms": 23.124
+          },
+          "cli_current": {
+            "wall_ms": 13.117123,
+            "cpu_ms": 25.47
+          },
+          "rust": {
+            "wall_ms": 4.235862,
+            "cpu_ms": 3.133
+          },
+          "go": {
+            "wall_ms": 5.331013,
+            "cpu_ms": 9.627
+          },
+          "cli_rust": {
+            "wall_ms": 11.60982,
+            "cpu_ms": 19.862
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 4.28791,
+            "cpu_ms": 8.333
+          },
+          "rust": {
+            "wall_ms": 3.416199,
+            "cpu_ms": 3.253
+          },
+          "cli_current": {
+            "wall_ms": 49.531798,
+            "cpu_ms": 79.178
+          },
+          "cli_go": {
+            "wall_ms": 44.93701,
+            "cpu_ms": 56.245
+          },
+          "cli_rust": {
+            "wall_ms": 16.789201,
+            "cpu_ms": 25.305
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 11.745121,
+            "cpu_ms": 21.097
+          },
+          "cli_go": {
+            "wall_ms": 12.300129,
+            "cpu_ms": 21.445
+          },
+          "cli_current": {
+            "wall_ms": 14.453081,
+            "cpu_ms": 28.509
+          },
+          "rust": {
+            "wall_ms": 3.935968,
+            "cpu_ms": 3.446
+          },
+          "go": {
+            "wall_ms": 5.098048,
+            "cpu_ms": 11.105
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 4.789582,
+            "cpu_ms": 5.973
+          },
+          "cli_current": {
+            "wall_ms": 13.022918,
+            "cpu_ms": 26.646
+          },
+          "cli_go": {
+            "wall_ms": 13.740105,
+            "cpu_ms": 22.454
+          },
+          "cli_rust": {
+            "wall_ms": 11.269708,
+            "cpu_ms": 18.668
+          },
+          "go": {
+            "wall_ms": 4.392504,
+            "cpu_ms": 9.739
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 3.223693,
+            "cpu_ms": 7.919
+          },
+          "cli_rust": {
+            "wall_ms": 9.952017,
+            "cpu_ms": 17.224
+          },
+          "cli_go": {
+            "wall_ms": 11.705648,
+            "cpu_ms": 17.311
+          },
+          "cli_current": {
+            "wall_ms": 14.212335,
+            "cpu_ms": 25.884
+          },
+          "rust": {
+            "wall_ms": 3.691166,
+            "cpu_ms": 3.431
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 13.773109,
+            "cpu_ms": 23.459
+          },
+          "cli_go": {
+            "wall_ms": 11.491927,
+            "cpu_ms": 22.712
+          },
+          "cli_rust": {
+            "wall_ms": 10.30571,
+            "cpu_ms": 16.645
+          },
+          "go": {
+            "wall_ms": 4.394106,
+            "cpu_ms": 9.255
+          },
+          "rust": {
+            "wall_ms": 3.379894,
+            "cpu_ms": 3.78
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 2.940013,
+            "cpu_ms": 4.92
+          },
+          "go": {
+            "wall_ms": 3.128462,
+            "cpu_ms": 8.169
+          },
+          "cli_rust": {
+            "wall_ms": 10.209608,
+            "cpu_ms": 17.479
+          },
+          "cli_go": {
+            "wall_ms": 10.908563,
+            "cpu_ms": 19.774
+          },
+          "cli_current": {
+            "wall_ms": 13.062893,
+            "cpu_ms": 25.339
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 11.949384,
+            "cpu_ms": 18.888
+          },
+          "cli_rust": {
+            "wall_ms": 10.126956,
+            "cpu_ms": 16.79
+          },
+          "go": {
+            "wall_ms": 3.822259,
+            "cpu_ms": 8.772
+          },
+          "rust": {
+            "wall_ms": 4.622524,
+            "cpu_ms": 4.718
+          },
+          "cli_current": {
+            "wall_ms": 12.827092,
+            "cpu_ms": 23.344
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 11.667787,
+            "cpu_ms": 22.647
+          },
+          "rust": {
+            "wall_ms": 3.3763,
+            "cpu_ms": 1.555
+          },
+          "go": {
+            "wall_ms": 4.032581,
+            "cpu_ms": 7.53
+          },
+          "cli_rust": {
+            "wall_ms": 10.8899,
+            "cpu_ms": 16.933
+          },
+          "cli_go": {
+            "wall_ms": 10.23161,
+            "cpu_ms": 17.804
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 10.348533,
+            "cpu_ms": 16.555
+          },
+          "go": {
+            "wall_ms": 3.796531,
+            "cpu_ms": 5.377
+          },
+          "rust": {
+            "wall_ms": 3.119539,
+            "cpu_ms": 1.999
+          },
+          "cli_current": {
+            "wall_ms": 13.452329,
+            "cpu_ms": 23.451
+          },
+          "cli_go": {
+            "wall_ms": 10.399539,
+            "cpu_ms": 18.199
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 11.401793,
+            "cpu_ms": 21.263
+          },
+          "cli_current": {
+            "wall_ms": 11.6024,
+            "cpu_ms": 25.062
+          },
+          "rust": {
+            "wall_ms": 3.509928,
+            "cpu_ms": 1.956
+          },
+          "go": {
+            "wall_ms": 4.001375,
+            "cpu_ms": 8.864
+          },
+          "cli_rust": {
+            "wall_ms": 9.931695,
+            "cpu_ms": 17.348
+          }
+        }
+      ]
+    },
+    {
+      "projects": 12,
+      "packages_per_project": 128,
+      "files": 8218,
+      "dirs": 1945,
+      "trials": [
+        {
+          "go": {
+            "wall_ms": 8.491584,
+            "cpu_ms": 24.835
+          },
+          "rust": {
+            "wall_ms": 6.694923,
+            "cpu_ms": 11.637
+          },
+          "cli_current": {
+            "wall_ms": 22.038633,
+            "cpu_ms": 59.837
+          },
+          "cli_go": {
+            "wall_ms": 19.254019,
+            "cpu_ms": 43.541
+          },
+          "cli_rust": {
+            "wall_ms": 15.365852,
+            "cpu_ms": 37.651
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 32.17693,
+            "cpu_ms": 67.794
+          },
+          "cli_go": {
+            "wall_ms": 68.541401,
+            "cpu_ms": 96.605
+          },
+          "cli_current": {
+            "wall_ms": 26.319237,
+            "cpu_ms": 60.947
+          },
+          "rust": {
+            "wall_ms": 10.118132,
+            "cpu_ms": 15.56
+          },
+          "go": {
+            "wall_ms": 9.13773,
+            "cpu_ms": 27.612
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 7.738599,
+            "cpu_ms": 11.575
+          },
+          "cli_current": {
+            "wall_ms": 22.837847,
+            "cpu_ms": 61.9
+          },
+          "cli_go": {
+            "wall_ms": 18.277484,
+            "cpu_ms": 48.499
+          },
+          "cli_rust": {
+            "wall_ms": 15.765694,
+            "cpu_ms": 39.141
+          },
+          "go": {
+            "wall_ms": 9.558934,
+            "cpu_ms": 31.744
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 8.567306,
+            "cpu_ms": 24.089
+          },
+          "cli_rust": {
+            "wall_ms": 14.649097,
+            "cpu_ms": 35.168
+          },
+          "cli_go": {
+            "wall_ms": 15.163082,
+            "cpu_ms": 39.029
+          },
+          "cli_current": {
+            "wall_ms": 20.247532,
+            "cpu_ms": 53.224
+          },
+          "rust": {
+            "wall_ms": 6.44982,
+            "cpu_ms": 11.346
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 22.665601,
+            "cpu_ms": 50.475
+          },
+          "cli_go": {
+            "wall_ms": 18.094512,
+            "cpu_ms": 41.883
+          },
+          "cli_rust": {
+            "wall_ms": 15.750732,
+            "cpu_ms": 35.469
+          },
+          "go": {
+            "wall_ms": 9.217974,
+            "cpu_ms": 27.792
+          },
+          "rust": {
+            "wall_ms": 6.385255,
+            "cpu_ms": 20.252
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 6.123127,
+            "cpu_ms": 12.838
+          },
+          "go": {
+            "wall_ms": 11.084753,
+            "cpu_ms": 28.519
+          },
+          "cli_rust": {
+            "wall_ms": 15.566805,
+            "cpu_ms": 36.413
+          },
+          "cli_go": {
+            "wall_ms": 23.684535,
+            "cpu_ms": 46.164
+          },
+          "cli_current": {
+            "wall_ms": 19.661813,
+            "cpu_ms": 50.074
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 18.391218,
+            "cpu_ms": 43.068
+          },
+          "cli_rust": {
+            "wall_ms": 14.942306,
+            "cpu_ms": 35.153
+          },
+          "go": {
+            "wall_ms": 9.397365,
+            "cpu_ms": 31.175
+          },
+          "rust": {
+            "wall_ms": 6.526013,
+            "cpu_ms": 12.686
+          },
+          "cli_current": {
+            "wall_ms": 20.207402,
+            "cpu_ms": 56.49
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 21.608937,
+            "cpu_ms": 50.951
+          },
+          "rust": {
+            "wall_ms": 7.395791,
+            "cpu_ms": 17.062
+          },
+          "go": {
+            "wall_ms": 8.11083,
+            "cpu_ms": 25.599
+          },
+          "cli_rust": {
+            "wall_ms": 16.043165,
+            "cpu_ms": 38.888
+          },
+          "cli_go": {
+            "wall_ms": 18.509563,
+            "cpu_ms": 47.882
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 18.629646,
+            "cpu_ms": 34.362
+          },
+          "go": {
+            "wall_ms": 9.57642,
+            "cpu_ms": 32.576
+          },
+          "rust": {
+            "wall_ms": 6.410623,
+            "cpu_ms": 17.76
+          },
+          "cli_current": {
+            "wall_ms": 18.537078,
+            "cpu_ms": 50.516
+          },
+          "cli_go": {
+            "wall_ms": 17.304653,
+            "cpu_ms": 44.009
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 19.326327,
+            "cpu_ms": 47.658
+          },
+          "cli_current": {
+            "wall_ms": 19.118179,
+            "cpu_ms": 51.365
+          },
+          "rust": {
+            "wall_ms": 6.571421,
+            "cpu_ms": 13.528
+          },
+          "go": {
+            "wall_ms": 9.946407,
+            "cpu_ms": 32.854
+          },
+          "cli_rust": {
+            "wall_ms": 17.718106,
+            "cpu_ms": 38.907
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 10.758491,
+            "cpu_ms": 30.798
+          },
+          "rust": {
+            "wall_ms": 9.301583,
+            "cpu_ms": 19.581
+          },
+          "cli_current": {
+            "wall_ms": 30.979943,
+            "cpu_ms": 74.428
+          },
+          "cli_go": {
+            "wall_ms": 18.82241,
+            "cpu_ms": 41.737
+          },
+          "cli_rust": {
+            "wall_ms": 14.405431,
+            "cpu_ms": 34.507
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 14.084185,
+            "cpu_ms": 37.794
+          },
+          "cli_go": {
+            "wall_ms": 17.8832,
+            "cpu_ms": 46.016
+          },
+          "cli_current": {
+            "wall_ms": 21.103568,
+            "cpu_ms": 59.138
+          },
+          "rust": {
+            "wall_ms": 6.112932,
+            "cpu_ms": 12.617
+          },
+          "go": {
+            "wall_ms": 8.717197,
+            "cpu_ms": 23.441
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 5.855551,
+            "cpu_ms": 16.386
+          },
+          "cli_current": {
+            "wall_ms": 21.678349,
+            "cpu_ms": 61.838
+          },
+          "cli_go": {
+            "wall_ms": 23.464034,
+            "cpu_ms": 46.328
+          },
+          "cli_rust": {
+            "wall_ms": 15.336399,
+            "cpu_ms": 37.788
+          },
+          "go": {
+            "wall_ms": 8.822112,
+            "cpu_ms": 29.406
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 8.17165,
+            "cpu_ms": 26.342
+          },
+          "cli_rust": {
+            "wall_ms": 17.000303,
+            "cpu_ms": 34.671
+          },
+          "cli_go": {
+            "wall_ms": 21.641595,
+            "cpu_ms": 44.793
+          },
+          "cli_current": {
+            "wall_ms": 22.662366,
+            "cpu_ms": 64.867
+          },
+          "rust": {
+            "wall_ms": 10.556061,
+            "cpu_ms": 14.304
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 22.805419,
+            "cpu_ms": 52.139
+          },
+          "cli_go": {
+            "wall_ms": 18.333927,
+            "cpu_ms": 43.675
+          },
+          "cli_rust": {
+            "wall_ms": 13.378941,
+            "cpu_ms": 33.108
+          },
+          "go": {
+            "wall_ms": 9.837456,
+            "cpu_ms": 32.141
+          },
+          "rust": {
+            "wall_ms": 7.181534,
+            "cpu_ms": 15.906
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 7.078171,
+            "cpu_ms": 18.956
+          },
+          "go": {
+            "wall_ms": 9.847551,
+            "cpu_ms": 30.201
+          },
+          "cli_rust": {
+            "wall_ms": 15.248779,
+            "cpu_ms": 36.662
+          },
+          "cli_go": {
+            "wall_ms": 20.045422,
+            "cpu_ms": 41.197
+          },
+          "cli_current": {
+            "wall_ms": 22.108066,
+            "cpu_ms": 53.922
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 16.546601,
+            "cpu_ms": 42.0
+          },
+          "cli_rust": {
+            "wall_ms": 16.436518,
+            "cpu_ms": 34.959
+          },
+          "go": {
+            "wall_ms": 8.618642,
+            "cpu_ms": 27.376
+          },
+          "rust": {
+            "wall_ms": 5.973285,
+            "cpu_ms": 5.995
+          },
+          "cli_current": {
+            "wall_ms": 23.29964,
+            "cpu_ms": 53.273
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 22.257267,
+            "cpu_ms": 51.493
+          },
+          "rust": {
+            "wall_ms": 9.183638,
+            "cpu_ms": 19.449
+          },
+          "go": {
+            "wall_ms": 9.359689,
+            "cpu_ms": 29.318
+          },
+          "cli_rust": {
+            "wall_ms": 15.635822,
+            "cpu_ms": 33.7
+          },
+          "cli_go": {
+            "wall_ms": 17.21478,
+            "cpu_ms": 40.581
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 15.398851,
+            "cpu_ms": 35.672
+          },
+          "go": {
+            "wall_ms": 8.783335,
+            "cpu_ms": 27.289
+          },
+          "rust": {
+            "wall_ms": 7.162235,
+            "cpu_ms": 19.975
+          },
+          "cli_current": {
+            "wall_ms": 21.404354,
+            "cpu_ms": 58.552
+          },
+          "cli_go": {
+            "wall_ms": 19.061405,
+            "cpu_ms": 48.148
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 19.688442,
+            "cpu_ms": 46.241
+          },
+          "cli_current": {
+            "wall_ms": 21.285899,
+            "cpu_ms": 56.491
+          },
+          "rust": {
+            "wall_ms": 7.776945,
+            "cpu_ms": 18.595
+          },
+          "go": {
+            "wall_ms": 10.189578,
+            "cpu_ms": 23.23
+          },
+          "cli_rust": {
+            "wall_ms": 15.258985,
+            "cpu_ms": 38.291
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 9.366459,
+            "cpu_ms": 30.136
+          },
+          "rust": {
+            "wall_ms": 6.643918,
+            "cpu_ms": 12.538
+          },
+          "cli_current": {
+            "wall_ms": 21.503726,
+            "cpu_ms": 50.843
+          },
+          "cli_go": {
+            "wall_ms": 16.072519,
+            "cpu_ms": 41.313
+          },
+          "cli_rust": {
+            "wall_ms": 13.645004,
+            "cpu_ms": 32.521
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 13.624765,
+            "cpu_ms": 34.191
+          },
+          "cli_go": {
+            "wall_ms": 16.632548,
+            "cpu_ms": 40.763
+          },
+          "cli_current": {
+            "wall_ms": 20.751097,
+            "cpu_ms": 53.695
+          },
+          "rust": {
+            "wall_ms": 7.909332,
+            "cpu_ms": 14.247
+          },
+          "go": {
+            "wall_ms": 9.358437,
+            "cpu_ms": 29.489
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 7.295923,
+            "cpu_ms": 12.751
+          },
+          "cli_current": {
+            "wall_ms": 21.841411,
+            "cpu_ms": 51.321
+          },
+          "cli_go": {
+            "wall_ms": 17.722312,
+            "cpu_ms": 43.708
+          },
+          "cli_rust": {
+            "wall_ms": 17.541184,
+            "cpu_ms": 35.115
+          },
+          "go": {
+            "wall_ms": 9.656939,
+            "cpu_ms": 31.099
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 10.102719,
+            "cpu_ms": 34.217
+          },
+          "cli_rust": {
+            "wall_ms": 16.617255,
+            "cpu_ms": 36.811
+          },
+          "cli_go": {
+            "wall_ms": 18.270674,
+            "cpu_ms": 47.539
+          },
+          "cli_current": {
+            "wall_ms": 21.092071,
+            "cpu_ms": 57.06
+          },
+          "rust": {
+            "wall_ms": 7.98927,
+            "cpu_ms": 14.594
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 23.836405,
+            "cpu_ms": 66.706
+          },
+          "cli_go": {
+            "wall_ms": 18.790183,
+            "cpu_ms": 44.411
+          },
+          "cli_rust": {
+            "wall_ms": 16.577617,
+            "cpu_ms": 41.705
+          },
+          "go": {
+            "wall_ms": 8.792499,
+            "cpu_ms": 28.827
+          },
+          "rust": {
+            "wall_ms": 9.890845,
+            "cpu_ms": 20.949
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 6.725028,
+            "cpu_ms": 11.894
+          },
+          "go": {
+            "wall_ms": 8.832729,
+            "cpu_ms": 27.444
+          },
+          "cli_rust": {
+            "wall_ms": 15.847226,
+            "cpu_ms": 34.949
+          },
+          "cli_go": {
+            "wall_ms": 18.510339,
+            "cpu_ms": 46.558
+          },
+          "cli_current": {
+            "wall_ms": 24.196779,
+            "cpu_ms": 62.136
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 19.607954,
+            "cpu_ms": 45.397
+          },
+          "cli_rust": {
+            "wall_ms": 16.31662,
+            "cpu_ms": 38.968
+          },
+          "go": {
+            "wall_ms": 10.005054,
+            "cpu_ms": 34.044
+          },
+          "rust": {
+            "wall_ms": 7.706231,
+            "cpu_ms": 15.458
+          },
+          "cli_current": {
+            "wall_ms": 28.563374,
+            "cpu_ms": 54.423
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 24.541759,
+            "cpu_ms": 55.662
+          },
+          "rust": {
+            "wall_ms": 9.398978,
+            "cpu_ms": 21.982
+          },
+          "go": {
+            "wall_ms": 9.155387,
+            "cpu_ms": 30.91
+          },
+          "cli_rust": {
+            "wall_ms": 19.334018,
+            "cpu_ms": 43.38
+          },
+          "cli_go": {
+            "wall_ms": 89.912546,
+            "cpu_ms": 154.716
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 31.416819,
+            "cpu_ms": 54.196
+          },
+          "go": {
+            "wall_ms": 14.125346,
+            "cpu_ms": 33.41
+          },
+          "rust": {
+            "wall_ms": 8.320339,
+            "cpu_ms": 10.07
+          },
+          "cli_current": {
+            "wall_ms": 26.82492,
+            "cpu_ms": 65.152
+          },
+          "cli_go": {
+            "wall_ms": 20.2944,
+            "cpu_ms": 46.963
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 21.271848,
+            "cpu_ms": 44.555
+          },
+          "cli_current": {
+            "wall_ms": 22.493447,
+            "cpu_ms": 55.405
+          },
+          "rust": {
+            "wall_ms": 7.162736,
+            "cpu_ms": 19.028
+          },
+          "go": {
+            "wall_ms": 12.515613,
+            "cpu_ms": 27.073
+          },
+          "cli_rust": {
+            "wall_ms": 16.439353,
+            "cpu_ms": 40.046
+          }
+        }
+      ]
+    },
+    {
+      "projects": 12,
+      "packages_per_project": 1024,
+      "files": 51226,
+      "dirs": 12697,
+      "trials": [
+        {
+          "go": {
+            "wall_ms": 62.42791,
+            "cpu_ms": 211.027
+          },
+          "rust": {
+            "wall_ms": 36.94453,
+            "cpu_ms": 149.336
+          },
+          "cli_current": {
+            "wall_ms": 95.057001,
+            "cpu_ms": 301.18
+          },
+          "cli_go": {
+            "wall_ms": 72.704222,
+            "cpu_ms": 231.653
+          },
+          "cli_rust": {
+            "wall_ms": 46.197493,
+            "cpu_ms": 168.21
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 53.751043,
+            "cpu_ms": 183.967
+          },
+          "cli_go": {
+            "wall_ms": 63.45182,
+            "cpu_ms": 208.887
+          },
+          "cli_current": {
+            "wall_ms": 104.267595,
+            "cpu_ms": 305.1
+          },
+          "rust": {
+            "wall_ms": 41.146176,
+            "cpu_ms": 147.159
+          },
+          "go": {
+            "wall_ms": 56.806848,
+            "cpu_ms": 203.121
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 47.729295,
+            "cpu_ms": 155.827
+          },
+          "cli_current": {
+            "wall_ms": 92.168198,
+            "cpu_ms": 295.348
+          },
+          "cli_go": {
+            "wall_ms": 63.575329,
+            "cpu_ms": 210.999
+          },
+          "cli_rust": {
+            "wall_ms": 45.427284,
+            "cpu_ms": 168.632
+          },
+          "go": {
+            "wall_ms": 57.3801,
+            "cpu_ms": 207.808
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 56.779528,
+            "cpu_ms": 209.523
+          },
+          "cli_rust": {
+            "wall_ms": 47.851583,
+            "cpu_ms": 167.118
+          },
+          "cli_go": {
+            "wall_ms": 70.696945,
+            "cpu_ms": 226.143
+          },
+          "cli_current": {
+            "wall_ms": 126.129013,
+            "cpu_ms": 390.085
+          },
+          "rust": {
+            "wall_ms": 44.637122,
+            "cpu_ms": 146.137
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 102.901475,
+            "cpu_ms": 338.93
+          },
+          "cli_go": {
+            "wall_ms": 73.67331,
+            "cpu_ms": 232.7
+          },
+          "cli_rust": {
+            "wall_ms": 49.611836,
+            "cpu_ms": 189.65
+          },
+          "go": {
+            "wall_ms": 58.215202,
+            "cpu_ms": 198.63
+          },
+          "rust": {
+            "wall_ms": 42.04747,
+            "cpu_ms": 138.537
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 40.832094,
+            "cpu_ms": 146.668
+          },
+          "go": {
+            "wall_ms": 54.622435,
+            "cpu_ms": 198.332
+          },
+          "cli_rust": {
+            "wall_ms": 48.759085,
+            "cpu_ms": 169.322
+          },
+          "cli_go": {
+            "wall_ms": 67.431401,
+            "cpu_ms": 222.305
+          },
+          "cli_current": {
+            "wall_ms": 99.672736,
+            "cpu_ms": 294.188
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 68.154679,
+            "cpu_ms": 202.384
+          },
+          "cli_rust": {
+            "wall_ms": 94.84166,
+            "cpu_ms": 247.111
+          },
+          "go": {
+            "wall_ms": 56.80803,
+            "cpu_ms": 192.818
+          },
+          "rust": {
+            "wall_ms": 40.808418,
+            "cpu_ms": 150.148
+          },
+          "cli_current": {
+            "wall_ms": 107.162992,
+            "cpu_ms": 305.745
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 169.290822,
+            "cpu_ms": 410.842
+          },
+          "rust": {
+            "wall_ms": 39.464158,
+            "cpu_ms": 152.63
+          },
+          "go": {
+            "wall_ms": 65.79938,
+            "cpu_ms": 183.231
+          },
+          "cli_rust": {
+            "wall_ms": 59.934436,
+            "cpu_ms": 176.801
+          },
+          "cli_go": {
+            "wall_ms": 74.289897,
+            "cpu_ms": 235.998
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 47.662808,
+            "cpu_ms": 185.368
+          },
+          "go": {
+            "wall_ms": 65.476523,
+            "cpu_ms": 213.337
+          },
+          "rust": {
+            "wall_ms": 39.928876,
+            "cpu_ms": 144.833
+          },
+          "cli_current": {
+            "wall_ms": 88.934627,
+            "cpu_ms": 294.175
+          },
+          "cli_go": {
+            "wall_ms": 70.529646,
+            "cpu_ms": 210.303
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 73.336334,
+            "cpu_ms": 223.631
+          },
+          "cli_current": {
+            "wall_ms": 78.935958,
+            "cpu_ms": 279.341
+          },
+          "rust": {
+            "wall_ms": 45.872877,
+            "cpu_ms": 173.963
+          },
+          "go": {
+            "wall_ms": 64.812978,
+            "cpu_ms": 226.164
+          },
+          "cli_rust": {
+            "wall_ms": 54.121902,
+            "cpu_ms": 190.889
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 70.798491,
+            "cpu_ms": 242.397
+          },
+          "rust": {
+            "wall_ms": 40.685414,
+            "cpu_ms": 149.417
+          },
+          "cli_current": {
+            "wall_ms": 104.973832,
+            "cpu_ms": 299.181
+          },
+          "cli_go": {
+            "wall_ms": 73.045837,
+            "cpu_ms": 215.408
+          },
+          "cli_rust": {
+            "wall_ms": 50.30659,
+            "cpu_ms": 180.193
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 51.835527,
+            "cpu_ms": 171.825
+          },
+          "cli_go": {
+            "wall_ms": 70.488526,
+            "cpu_ms": 229.936
+          },
+          "cli_current": {
+            "wall_ms": 95.703031,
+            "cpu_ms": 302.726
+          },
+          "rust": {
+            "wall_ms": 40.795839,
+            "cpu_ms": 145.348
+          },
+          "go": {
+            "wall_ms": 59.102196,
+            "cpu_ms": 208.966
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 39.399091,
+            "cpu_ms": 149.936
+          },
+          "cli_current": {
+            "wall_ms": 111.355764,
+            "cpu_ms": 319.083
+          },
+          "cli_go": {
+            "wall_ms": 66.962867,
+            "cpu_ms": 221.789
+          },
+          "cli_rust": {
+            "wall_ms": 47.765718,
+            "cpu_ms": 172.638
+          },
+          "go": {
+            "wall_ms": 49.710244,
+            "cpu_ms": 185.227
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 53.209257,
+            "cpu_ms": 182.94
+          },
+          "cli_rust": {
+            "wall_ms": 56.115129,
+            "cpu_ms": 201.282
+          },
+          "cli_go": {
+            "wall_ms": 68.475762,
+            "cpu_ms": 228.84
+          },
+          "cli_current": {
+            "wall_ms": 97.577051,
+            "cpu_ms": 312.098
+          },
+          "rust": {
+            "wall_ms": 42.928709,
+            "cpu_ms": 153.166
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 88.410512,
+            "cpu_ms": 290.304
+          },
+          "cli_go": {
+            "wall_ms": 69.674322,
+            "cpu_ms": 204.108
+          },
+          "cli_rust": {
+            "wall_ms": 47.819697,
+            "cpu_ms": 164.474
+          },
+          "go": {
+            "wall_ms": 54.18889,
+            "cpu_ms": 190.294
+          },
+          "rust": {
+            "wall_ms": 42.300061,
+            "cpu_ms": 137.972
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 40.805358,
+            "cpu_ms": 136.871
+          },
+          "go": {
+            "wall_ms": 55.894241,
+            "cpu_ms": 195.219
+          },
+          "cli_rust": {
+            "wall_ms": 46.08234,
+            "cpu_ms": 166.048
+          },
+          "cli_go": {
+            "wall_ms": 60.73576,
+            "cpu_ms": 205.332
+          },
+          "cli_current": {
+            "wall_ms": 95.552383,
+            "cpu_ms": 317.849
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 66.162033,
+            "cpu_ms": 226.964
+          },
+          "cli_rust": {
+            "wall_ms": 53.350379,
+            "cpu_ms": 191.836
+          },
+          "go": {
+            "wall_ms": 54.377534,
+            "cpu_ms": 197.003
+          },
+          "rust": {
+            "wall_ms": 42.5235,
+            "cpu_ms": 152.3
+          },
+          "cli_current": {
+            "wall_ms": 102.280409,
+            "cpu_ms": 329.261
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 95.716866,
+            "cpu_ms": 313.788
+          },
+          "rust": {
+            "wall_ms": 37.468449,
+            "cpu_ms": 135.038
+          },
+          "go": {
+            "wall_ms": 52.218339,
+            "cpu_ms": 189.005
+          },
+          "cli_rust": {
+            "wall_ms": 47.424759,
+            "cpu_ms": 170.351
+          },
+          "cli_go": {
+            "wall_ms": 73.206108,
+            "cpu_ms": 224.321
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 49.248762,
+            "cpu_ms": 177.971
+          },
+          "go": {
+            "wall_ms": 58.284592,
+            "cpu_ms": 208.087
+          },
+          "rust": {
+            "wall_ms": 36.745756,
+            "cpu_ms": 136.056
+          },
+          "cli_current": {
+            "wall_ms": 80.323602,
+            "cpu_ms": 277.125
+          },
+          "cli_go": {
+            "wall_ms": 76.565959,
+            "cpu_ms": 212.009
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 67.090727,
+            "cpu_ms": 214.196
+          },
+          "cli_current": {
+            "wall_ms": 91.663601,
+            "cpu_ms": 313.293
+          },
+          "rust": {
+            "wall_ms": 39.884764,
+            "cpu_ms": 155.845
+          },
+          "go": {
+            "wall_ms": 49.695394,
+            "cpu_ms": 187.011
+          },
+          "cli_rust": {
+            "wall_ms": 51.015043,
+            "cpu_ms": 179.669
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 55.189319,
+            "cpu_ms": 205.871
+          },
+          "rust": {
+            "wall_ms": 44.177996,
+            "cpu_ms": 155.673
+          },
+          "cli_current": {
+            "wall_ms": 109.521063,
+            "cpu_ms": 339.801
+          },
+          "cli_go": {
+            "wall_ms": 67.14361,
+            "cpu_ms": 206.528
+          },
+          "cli_rust": {
+            "wall_ms": 51.113093,
+            "cpu_ms": 175.288
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 51.943778,
+            "cpu_ms": 181.014
+          },
+          "cli_go": {
+            "wall_ms": 65.470462,
+            "cpu_ms": 214.697
+          },
+          "cli_current": {
+            "wall_ms": 96.283422,
+            "cpu_ms": 308.351
+          },
+          "rust": {
+            "wall_ms": 38.297239,
+            "cpu_ms": 150.79
+          },
+          "go": {
+            "wall_ms": 54.397567,
+            "cpu_ms": 197.638
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 42.513736,
+            "cpu_ms": 149.586
+          },
+          "cli_current": {
+            "wall_ms": 90.044664,
+            "cpu_ms": 294.77
+          },
+          "cli_go": {
+            "wall_ms": 89.841632,
+            "cpu_ms": 268.792
+          },
+          "cli_rust": {
+            "wall_ms": 57.12067,
+            "cpu_ms": 184.42
+          },
+          "go": {
+            "wall_ms": 59.149115,
+            "cpu_ms": 207.224
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 55.537766,
+            "cpu_ms": 199.777
+          },
+          "cli_rust": {
+            "wall_ms": 52.775626,
+            "cpu_ms": 164.841
+          },
+          "cli_go": {
+            "wall_ms": 68.743635,
+            "cpu_ms": 212.546
+          },
+          "cli_current": {
+            "wall_ms": 89.10204,
+            "cpu_ms": 318.824
+          },
+          "rust": {
+            "wall_ms": 45.117139,
+            "cpu_ms": 152.261
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 99.507047,
+            "cpu_ms": 331.824
+          },
+          "cli_go": {
+            "wall_ms": 74.428787,
+            "cpu_ms": 222.729
+          },
+          "cli_rust": {
+            "wall_ms": 45.392609,
+            "cpu_ms": 168.452
+          },
+          "go": {
+            "wall_ms": 54.82661,
+            "cpu_ms": 185.151
+          },
+          "rust": {
+            "wall_ms": 37.225658,
+            "cpu_ms": 139.82
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 37.425474,
+            "cpu_ms": 141.276
+          },
+          "go": {
+            "wall_ms": 54.566063,
+            "cpu_ms": 189.506
+          },
+          "cli_rust": {
+            "wall_ms": 53.902909,
+            "cpu_ms": 187.782
+          },
+          "cli_go": {
+            "wall_ms": 73.719169,
+            "cpu_ms": 227.614
+          },
+          "cli_current": {
+            "wall_ms": 84.84388,
+            "cpu_ms": 276.33
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 63.146648,
+            "cpu_ms": 212.383
+          },
+          "cli_rust": {
+            "wall_ms": 50.030402,
+            "cpu_ms": 176.329
+          },
+          "go": {
+            "wall_ms": 55.513981,
+            "cpu_ms": 195.151
+          },
+          "rust": {
+            "wall_ms": 37.699712,
+            "cpu_ms": 143.573
+          },
+          "cli_current": {
+            "wall_ms": 95.793519,
+            "cpu_ms": 284.267
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 103.050547,
+            "cpu_ms": 271.787
+          },
+          "rust": {
+            "wall_ms": 43.568149,
+            "cpu_ms": 141.853
+          },
+          "go": {
+            "wall_ms": 55.74575,
+            "cpu_ms": 193.043
+          },
+          "cli_rust": {
+            "wall_ms": 54.922478,
+            "cpu_ms": 185.93
+          },
+          "cli_go": {
+            "wall_ms": 69.733053,
+            "cpu_ms": 209.537
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 51.809966,
+            "cpu_ms": 181.448
+          },
+          "go": {
+            "wall_ms": 56.993603,
+            "cpu_ms": 207.797
+          },
+          "rust": {
+            "wall_ms": 49.377315,
+            "cpu_ms": 144.118
+          },
+          "cli_current": {
+            "wall_ms": 99.028075,
+            "cpu_ms": 333.531
+          },
+          "cli_go": {
+            "wall_ms": 98.31705,
+            "cpu_ms": 307.544
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 73.336463,
+            "cpu_ms": 223.718
+          },
+          "cli_current": {
+            "wall_ms": 97.215554,
+            "cpu_ms": 309.157
+          },
+          "rust": {
+            "wall_ms": 41.928796,
+            "cpu_ms": 143.007
+          },
+          "go": {
+            "wall_ms": 55.55372,
+            "cpu_ms": 196.497
+          },
+          "cli_rust": {
+            "wall_ms": 59.89739,
+            "cpu_ms": 185.527
+          }
+        }
+      ]
+    },
+    {
+      "projects": 1,
+      "packages_per_project": 4096,
+      "files": 18436,
+      "dirs": 4131,
+      "trials": [
+        {
+          "go": {
+            "wall_ms": 67.679789,
+            "cpu_ms": 65.991
+          },
+          "rust": {
+            "wall_ms": 97.585243,
+            "cpu_ms": 90.52
+          },
+          "cli_current": {
+            "wall_ms": 76.102586,
+            "cpu_ms": 130.536
+          },
+          "cli_go": {
+            "wall_ms": 74.658842,
+            "cpu_ms": 76.894
+          },
+          "cli_rust": {
+            "wall_ms": 65.756975,
+            "cpu_ms": 67.55
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 61.55129,
+            "cpu_ms": 62.667
+          },
+          "cli_go": {
+            "wall_ms": 71.527042,
+            "cpu_ms": 74.388
+          },
+          "cli_current": {
+            "wall_ms": 39.066876,
+            "cpu_ms": 109.005
+          },
+          "rust": {
+            "wall_ms": 46.948249,
+            "cpu_ms": 42.905
+          },
+          "go": {
+            "wall_ms": 57.82738,
+            "cpu_ms": 58.893
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 51.021075,
+            "cpu_ms": 49.596
+          },
+          "cli_current": {
+            "wall_ms": 40.209903,
+            "cpu_ms": 112.924
+          },
+          "cli_go": {
+            "wall_ms": 76.110647,
+            "cpu_ms": 78.2
+          },
+          "cli_rust": {
+            "wall_ms": 61.150845,
+            "cpu_ms": 62.955
+          },
+          "go": {
+            "wall_ms": 60.55405,
+            "cpu_ms": 61.443
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 60.977178,
+            "cpu_ms": 61.159
+          },
+          "cli_rust": {
+            "wall_ms": 59.453095,
+            "cpu_ms": 60.841
+          },
+          "cli_go": {
+            "wall_ms": 67.526848,
+            "cpu_ms": 70.585
+          },
+          "cli_current": {
+            "wall_ms": 45.643896,
+            "cpu_ms": 124.154
+          },
+          "rust": {
+            "wall_ms": 53.901492,
+            "cpu_ms": 53.598
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 45.335414,
+            "cpu_ms": 108.283
+          },
+          "cli_go": {
+            "wall_ms": 72.022988,
+            "cpu_ms": 75.603
+          },
+          "cli_rust": {
+            "wall_ms": 59.79323,
+            "cpu_ms": 61.866
+          },
+          "go": {
+            "wall_ms": 65.526627,
+            "cpu_ms": 66.415
+          },
+          "rust": {
+            "wall_ms": 53.439576,
+            "cpu_ms": 49.981
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 52.548382,
+            "cpu_ms": 52.379
+          },
+          "go": {
+            "wall_ms": 65.110014,
+            "cpu_ms": 65.329
+          },
+          "cli_rust": {
+            "wall_ms": 62.483124,
+            "cpu_ms": 63.961
+          },
+          "cli_go": {
+            "wall_ms": 75.552469,
+            "cpu_ms": 78.968
+          },
+          "cli_current": {
+            "wall_ms": 45.301573,
+            "cpu_ms": 119.963
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 74.312538,
+            "cpu_ms": 78.083
+          },
+          "cli_rust": {
+            "wall_ms": 57.566108,
+            "cpu_ms": 59.043
+          },
+          "go": {
+            "wall_ms": 60.210975,
+            "cpu_ms": 61.412
+          },
+          "rust": {
+            "wall_ms": 52.425551,
+            "cpu_ms": 48.865
+          },
+          "cli_current": {
+            "wall_ms": 39.165797,
+            "cpu_ms": 100.21
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 135.318398,
+            "cpu_ms": 311.084
+          },
+          "rust": {
+            "wall_ms": 55.654675,
+            "cpu_ms": 54.235
+          },
+          "go": {
+            "wall_ms": 64.469683,
+            "cpu_ms": 65.966
+          },
+          "cli_rust": {
+            "wall_ms": 63.222642,
+            "cpu_ms": 64.218
+          },
+          "cli_go": {
+            "wall_ms": 73.910911,
+            "cpu_ms": 76.027
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 59.414593,
+            "cpu_ms": 60.859
+          },
+          "go": {
+            "wall_ms": 62.129148,
+            "cpu_ms": 62.844
+          },
+          "rust": {
+            "wall_ms": 52.402005,
+            "cpu_ms": 50.368
+          },
+          "cli_current": {
+            "wall_ms": 53.050384,
+            "cpu_ms": 124.91
+          },
+          "cli_go": {
+            "wall_ms": 70.127033,
+            "cpu_ms": 77.494
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 73.318808,
+            "cpu_ms": 77.241
+          },
+          "cli_current": {
+            "wall_ms": 46.097454,
+            "cpu_ms": 117.765
+          },
+          "rust": {
+            "wall_ms": 50.422547,
+            "cpu_ms": 49.71
+          },
+          "go": {
+            "wall_ms": 62.176048,
+            "cpu_ms": 63.147
+          },
+          "cli_rust": {
+            "wall_ms": 58.274731,
+            "cpu_ms": 59.712
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 64.027425,
+            "cpu_ms": 63.856
+          },
+          "rust": {
+            "wall_ms": 50.661767,
+            "cpu_ms": 49.722
+          },
+          "cli_current": {
+            "wall_ms": 44.649093,
+            "cpu_ms": 105.746
+          },
+          "cli_go": {
+            "wall_ms": 71.363055,
+            "cpu_ms": 74.852
+          },
+          "cli_rust": {
+            "wall_ms": 64.698858,
+            "cpu_ms": 66.526
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 56.59967,
+            "cpu_ms": 57.69
+          },
+          "cli_go": {
+            "wall_ms": 68.200652,
+            "cpu_ms": 70.808
+          },
+          "cli_current": {
+            "wall_ms": 40.90499,
+            "cpu_ms": 102.155
+          },
+          "rust": {
+            "wall_ms": 52.909298,
+            "cpu_ms": 50.288
+          },
+          "go": {
+            "wall_ms": 60.5025,
+            "cpu_ms": 62.347
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 53.545951,
+            "cpu_ms": 52.186
+          },
+          "cli_current": {
+            "wall_ms": 36.341529,
+            "cpu_ms": 95.144
+          },
+          "cli_go": {
+            "wall_ms": 72.883134,
+            "cpu_ms": 75.772
+          },
+          "cli_rust": {
+            "wall_ms": 58.693567,
+            "cpu_ms": 60.591
+          },
+          "go": {
+            "wall_ms": 63.88622,
+            "cpu_ms": 63.74
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 63.836076,
+            "cpu_ms": 65.544
+          },
+          "cli_rust": {
+            "wall_ms": 59.037465,
+            "cpu_ms": 61.001
+          },
+          "cli_go": {
+            "wall_ms": 74.183817,
+            "cpu_ms": 77.531
+          },
+          "cli_current": {
+            "wall_ms": 40.664436,
+            "cpu_ms": 115.274
+          },
+          "rust": {
+            "wall_ms": 49.810271,
+            "cpu_ms": 47.01
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 108.177897,
+            "cpu_ms": 261.157
+          },
+          "cli_go": {
+            "wall_ms": 80.803437,
+            "cpu_ms": 81.789
+          },
+          "cli_rust": {
+            "wall_ms": 63.769598,
+            "cpu_ms": 65.544
+          },
+          "go": {
+            "wall_ms": 63.579276,
+            "cpu_ms": 64.488
+          },
+          "rust": {
+            "wall_ms": 51.481571,
+            "cpu_ms": 49.0
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 50.536564,
+            "cpu_ms": 48.957
+          },
+          "go": {
+            "wall_ms": 62.527963,
+            "cpu_ms": 60.611
+          },
+          "cli_rust": {
+            "wall_ms": 57.844733,
+            "cpu_ms": 59.707
+          },
+          "cli_go": {
+            "wall_ms": 74.496358,
+            "cpu_ms": 78.158
+          },
+          "cli_current": {
+            "wall_ms": 51.933809,
+            "cpu_ms": 101.929
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 72.134929,
+            "cpu_ms": 75.403
+          },
+          "cli_rust": {
+            "wall_ms": 58.619988,
+            "cpu_ms": 60.842
+          },
+          "go": {
+            "wall_ms": 61.863841,
+            "cpu_ms": 62.966
+          },
+          "rust": {
+            "wall_ms": 52.740831,
+            "cpu_ms": 49.24
+          },
+          "cli_current": {
+            "wall_ms": 47.936863,
+            "cpu_ms": 114.192
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 41.181281,
+            "cpu_ms": 106.431
+          },
+          "rust": {
+            "wall_ms": 47.947238,
+            "cpu_ms": 46.63
+          },
+          "go": {
+            "wall_ms": 61.256695,
+            "cpu_ms": 60.468
+          },
+          "cli_rust": {
+            "wall_ms": 63.814174,
+            "cpu_ms": 65.147
+          },
+          "cli_go": {
+            "wall_ms": 79.864711,
+            "cpu_ms": 81.225
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 61.123648,
+            "cpu_ms": 62.614
+          },
+          "go": {
+            "wall_ms": 63.793884,
+            "cpu_ms": 65.646
+          },
+          "rust": {
+            "wall_ms": 52.100916,
+            "cpu_ms": 51.369
+          },
+          "cli_current": {
+            "wall_ms": 43.544041,
+            "cpu_ms": 114.846
+          },
+          "cli_go": {
+            "wall_ms": 69.335622,
+            "cpu_ms": 72.397
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 67.598094,
+            "cpu_ms": 70.987
+          },
+          "cli_current": {
+            "wall_ms": 47.290788,
+            "cpu_ms": 117.752
+          },
+          "rust": {
+            "wall_ms": 52.771838,
+            "cpu_ms": 50.118
+          },
+          "go": {
+            "wall_ms": 67.243351,
+            "cpu_ms": 67.529
+          },
+          "cli_rust": {
+            "wall_ms": 60.295324,
+            "cpu_ms": 61.781
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 65.488427,
+            "cpu_ms": 63.229
+          },
+          "rust": {
+            "wall_ms": 51.774173,
+            "cpu_ms": 51.517
+          },
+          "cli_current": {
+            "wall_ms": 43.530923,
+            "cpu_ms": 103.551
+          },
+          "cli_go": {
+            "wall_ms": 69.519574,
+            "cpu_ms": 72.283
+          },
+          "cli_rust": {
+            "wall_ms": 83.198437,
+            "cpu_ms": 84.586
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 70.382078,
+            "cpu_ms": 71.149
+          },
+          "cli_go": {
+            "wall_ms": 76.01362,
+            "cpu_ms": 79.556
+          },
+          "cli_current": {
+            "wall_ms": 46.491677,
+            "cpu_ms": 104.58
+          },
+          "rust": {
+            "wall_ms": 53.807026,
+            "cpu_ms": 53.266
+          },
+          "go": {
+            "wall_ms": 59.442363,
+            "cpu_ms": 61.012
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 51.439158,
+            "cpu_ms": 47.585
+          },
+          "cli_current": {
+            "wall_ms": 39.747372,
+            "cpu_ms": 109.637
+          },
+          "cli_go": {
+            "wall_ms": 71.824339,
+            "cpu_ms": 74.11
+          },
+          "cli_rust": {
+            "wall_ms": 58.508663,
+            "cpu_ms": 60.225
+          },
+          "go": {
+            "wall_ms": 60.94194,
+            "cpu_ms": 62.053
+          }
+        },
+        {
+          "go": {
+            "wall_ms": 60.373039,
+            "cpu_ms": 61.184
+          },
+          "cli_rust": {
+            "wall_ms": 60.160395,
+            "cpu_ms": 61.948
+          },
+          "cli_go": {
+            "wall_ms": 73.910523,
+            "cpu_ms": 77.943
+          },
+          "cli_current": {
+            "wall_ms": 42.594428,
+            "cpu_ms": 108.984
+          },
+          "rust": {
+            "wall_ms": 52.730336,
+            "cpu_ms": 49.999
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 37.473773,
+            "cpu_ms": 101.355
+          },
+          "cli_go": {
+            "wall_ms": 72.844718,
+            "cpu_ms": 74.408
+          },
+          "cli_rust": {
+            "wall_ms": 57.677326,
+            "cpu_ms": 58.86
+          },
+          "go": {
+            "wall_ms": 59.721336,
+            "cpu_ms": 60.793
+          },
+          "rust": {
+            "wall_ms": 54.549835,
+            "cpu_ms": 54.136
+          }
+        },
+        {
+          "rust": {
+            "wall_ms": 52.120695,
+            "cpu_ms": 49.223
+          },
+          "go": {
+            "wall_ms": 64.52941,
+            "cpu_ms": 63.74
+          },
+          "cli_rust": {
+            "wall_ms": 57.12509,
+            "cpu_ms": 59.037
+          },
+          "cli_go": {
+            "wall_ms": 68.660826,
+            "cpu_ms": 71.816
+          },
+          "cli_current": {
+            "wall_ms": 40.958561,
+            "cpu_ms": 109.0
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 69.004232,
+            "cpu_ms": 72.934
+          },
+          "cli_rust": {
+            "wall_ms": 56.863102,
+            "cpu_ms": 58.595
+          },
+          "go": {
+            "wall_ms": 57.005343,
+            "cpu_ms": 57.734
+          },
+          "rust": {
+            "wall_ms": 51.937374,
+            "cpu_ms": 49.033
+          },
+          "cli_current": {
+            "wall_ms": 50.489255,
+            "cpu_ms": 112.504
+          }
+        },
+        {
+          "cli_current": {
+            "wall_ms": 46.943635,
+            "cpu_ms": 105.142
+          },
+          "rust": {
+            "wall_ms": 56.411525,
+            "cpu_ms": 54.7
+          },
+          "go": {
+            "wall_ms": 61.264176,
+            "cpu_ms": 60.106
+          },
+          "cli_rust": {
+            "wall_ms": 57.865593,
+            "cpu_ms": 60.378
+          },
+          "cli_go": {
+            "wall_ms": 124.4186,
+            "cpu_ms": 127.063
+          }
+        },
+        {
+          "cli_rust": {
+            "wall_ms": 74.162485,
+            "cpu_ms": 73.73
+          },
+          "go": {
+            "wall_ms": 67.594119,
+            "cpu_ms": 68.366
+          },
+          "rust": {
+            "wall_ms": 54.937958,
+            "cpu_ms": 51.029
+          },
+          "cli_current": {
+            "wall_ms": 37.883157,
+            "cpu_ms": 101.805
+          },
+          "cli_go": {
+            "wall_ms": 71.546139,
+            "cpu_ms": 73.887
+          }
+        },
+        {
+          "cli_go": {
+            "wall_ms": 75.089013,
+            "cpu_ms": 81.071
+          },
+          "cli_current": {
+            "wall_ms": 38.995951,
+            "cpu_ms": 97.444
+          },
+          "rust": {
+            "wall_ms": 53.515196,
+            "cpu_ms": 51.215
+          },
+          "go": {
+            "wall_ms": 64.965825,
+            "cpu_ms": 62.83
+          },
+          "cli_rust": {
+            "wall_ms": 60.872407,
+            "cpu_ms": 62.438
+          }
+        }
+      ]
+    }
+  ],
+  "cpu_max": "400000 100000"
+}

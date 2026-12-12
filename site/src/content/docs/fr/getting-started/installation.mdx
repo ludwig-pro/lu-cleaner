@@ -1,48 +1,32 @@
 ---
 title: Installation
-description: Installez lu-cleaner sur macOS avec go install ou depuis les sources, ajoutez un alias court, accordez l'accès complet au disque, puis mettez-le à jour ou désinstallez-le.
+description: Installez lu-cleaner sur macOS avec Cargo ou depuis les sources, ajoutez un alias court, accordez l'accès complet au disque, puis mettez-le à jour ou désinstallez-le.
 sidebar:
   order: 1
 ---
 
 import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-lu-cleaner est un binaire Go unique. Il n'installe ni daemon, ni agent de lancement, ni service en arrière-plan, et ne demande jamais `sudo`. Son [fichier de configuration](/lu-cleaner/fr/reference/configuration/) et son état privé sont créés selon les besoins. Les sauvegardes de mise à jour restent à côté de l'exécutable.
+lu-cleaner est un binaire Rust unique. Il n'installe ni daemon, ni agent de lancement, ni service en arrière-plan, et ne demande jamais `sudo`. Son [fichier de configuration](/lu-cleaner/fr/reference/configuration/) et son état privé sont créés selon les besoins. Les sauvegardes de mise à jour restent à côté de l'exécutable.
 
 ## Prérequis
 
 | Prérequis | Détails |
 | --- | --- |
 | **macOS 12 Monterey ou plus récent** | Apple Silicon ou Intel. lu-cleaner ne fonctionne que sur macOS : il s'appuie sur APFS, `getattrlistbulk`, `xcrun simctl` et l'organisation de `~/Library` propre à macOS. |
-| **Go 1.25 ou plus récent** | Nécessaire uniquement pour compiler et installer le binaire. |
+| **Rust stable et Cargo** | Nécessaire uniquement pour compiler et installer le binaire. |
 | **git** | Utilisé par le scanner de worktrees (`git worktree list`, `git worktree remove`). Sans git, les worktrees ne sont tout simplement pas analysés. Les Command Line Tools de Xcode le fournissent. |
 
 Tout le reste est facultatif : Xcode, Android Studio, Docker, les gestionnaires de versions de Node.js et les outils d'IA ne sont inspectés que s'ils sont installés.
 
-## Installer avec `go install`
-
-C'est la méthode recommandée :
+## Installer avec Cargo
 
 ```bash
-go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
-```
-
-Go place le binaire dans `$(go env GOPATH)/bin`, en général `~/go/bin` (ou dans `$GOBIN` si vous l'avez défini). Si votre shell ne trouve pas `lu-cleaner` ensuite, ajoutez ce dossier à votre `PATH` :
-
-```bash
-echo 'export PATH="$PATH:$(go env GOPATH)/bin"' >> ~/.zshrc
-source ~/.zshrc
-```
-
-Vérifiez l'installation :
-
-```bash
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
 lu-cleaner version
 ```
 
-:::note
-Un binaire compilé par `go install` affiche la version `dev`, car la chaîne de version est injectée à la compilation par le Makefile. Tout le reste fonctionne de la même façon.
-:::
+Le dossier par défaut est `~/.cargo/bin`. Ajoutez-le à votre `PATH` si nécessaire.
 
 ## Compiler depuis les sources
 
@@ -57,14 +41,14 @@ Utilisez cette méthode pour essayer une modification pas encore publiée ou pou
    cd lu-cleaner
    ```
 
-2. Compilez `bin/lu-cleaner`. La version est tirée de `git describe` :
+2. Compilez `bin/lu-cleaner`. La version de développement figure dans `Cargo.toml`.
 
    ```bash
    make build
    ./bin/lu-cleaner scan --summary
    ```
 
-3. Installez-le dans `$(go env GOPATH)/bin` :
+3. Installez-le dans `~/.cargo/bin` :
 
    ```bash
    make install
@@ -124,19 +108,13 @@ LU_NO_UPDATE=1 lu-cleaner
 
 Exportez `LU_NO_UPDATE=1` dans votre configuration shell pour conserver ce choix. Toute valeur non vide désactive la vérification.
 
-Les binaires issus d'une release et les installations `go install` d'une version stable publiée sont pris en charge lorsque le fichier et son dossier vous appartiennent, avec des permissions sûres. La confirmation précise qu'un binaire `go install` sera remplacé par la release GitHub précompilée. Les versions de développement inconnues, préversions, liens symboliques et chemins gérés par un gestionnaire de paquets sont ignorés. Vous pouvez continuer à utiliser votre méthode d'installation initiale.
+Seuls les binaires stables installés directement dans un dossier privé sont éligibles. Les compilations de développement et les liens symboliques sont ignorés.
 
 L'outil télécharge uniquement l'archive officielle et son fichier `checksums.txt`, vérifie le SHA-256, puis valide l'exécutable macOS universel. Cette vérification garantit l'intégrité par rapport au compte publiant la release, pas une signature indépendante de l'éditeur. Les téléchargements sont limités à 60 secondes. Un échec avant le remplacement conserve l'exécutable et le nettoyage continue.
 
 Avant le remplacement atomique, lu-cleaner crée une sauvegarde unique et vérifiée `.lu-cleaner-backup-*` dans le même dossier. Son chemin exact est affiché après le succès. La commande en cours conserve sa version d'origine. La suivante utilise la nouvelle version. Les sauvegardes ne sont jamais supprimées automatiquement. Si la synchronisation du dossier échoue après le remplacement, l'outil indique que la mise à jour est installée avec une durabilité incertaine et conserve la sauvegarde. Il ne restaure pas automatiquement par-dessus l'exécutable installé.
 
 L'horodatage et les verrous entre processus se trouvent dans `$XDG_STATE_HOME/lu-cleaner/update`, ou `~/.local/state/lu-cleaner/update` par défaut. Ils ne contiennent ni cache de release, ni chemin d'exécutable, ni identifiant de connexion. Deux processus lu-cleaner coordonnent leurs vérifications et installations. D'autres programmes exécutés sous votre compte peuvent encore modifier votre exécutable entre sa dernière vérification et son remplacement.
-
-Pour une mise à jour manuelle avec Go, relancez la commande d'installation :
-
-```bash
-go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
-```
 
 Depuis un clone, récupérez les changements et réinstallez :
 

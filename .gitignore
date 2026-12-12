@@ -6,3 +6,5 @@ coverage.*
 .DS_Store
 .claude/
 __pycache__/
+
+/target/

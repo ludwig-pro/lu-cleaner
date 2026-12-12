@@ -48,7 +48,7 @@ The scanner ID is also accepted by `--kind`: `lu-cleaner scan -k apple` lists on
 
 There are two kinds of knowledge in lu-cleaner:
 
-- **The catalog** is data: a list of well-known paths such as `~/.npm/_cacache`, `~/Library/Caches/CocoaPods` or `$TMPDIR/metro-cache`, each with a category, a risk, a cleaning method and a note explaining how the data comes back. Adding a cache that lives at a fixed path is a few lines of Go data, no logic. Browse it in the [catalog reference](/lu-cleaner/reference/catalog/) or with `lu-cleaner catalog`.
+- **The catalog** is data: a list of well-known paths such as `~/.npm/_cacache`, `~/Library/Caches/CocoaPods` or `$TMPDIR/metro-cache`, each with a category, a risk, a cleaning method and a note explaining how the data comes back. Adding a cache that lives at a fixed path is a few lines of JSON, no logic. Browse it in the [catalog reference](/lu-cleaner/reference/catalog/) or with `lu-cleaner catalog`.
 - **Dynamic scanners** handle everything that needs judgment: is this node version the default one? Does this worktree hold uncommitted changes? Is this simulator runtime still used by a device? Does this DerivedData folder belong to a worktree that no longer exists? The [scanners reference](/lu-cleaner/reference/scanners/) lists every item kind they produce.
 
 ### Where lu-cleaner looks
@@ -79,7 +79,7 @@ Two techniques keep a full scan fast:
 - A **per-scan shared cache** deduplicates work: when two scanners measure the same directory (the worktrees scanner and the artifacts scanner both measure a worktree's `node_modules`), the directory is walked once and both get the result. The cache lives only for the duration of one scan, so the next scan always measures fresh data.
 
 :::note
-Scans use the [`eco` resource profile](/lu-cleaner/reference/configuration/#scan_mode) by default: 2 shared concurrent I/O operations, 1 inspection command, bounded batches and macOS background priority. `--scan-mode fast` allows 8 I/O operations and 4 commands without pauses. Both profiles measure the same entries and sizes.
+Scans use the [`fast` resource profile](/lu-cleaner/reference/configuration/#scan_mode) by default, with up to 8 simultaneous I/O operations and 4 inspection commands. `--scan-mode eco` limits scans to 2 I/O operations and 1 command at macOS background priority. Both profiles measure the same entries and sizes.
 
 Two environment variables exist for troubleshooting: `LU_NO_BULK=1` forces the classic one-`lstat`-per-entry walk, and `LU_WALKERS=<positive integer>` overrides the shared concurrent I/O limit for discovery and sizing. Invalid values keep the profile default and are reported with `--verbose`.
 :::

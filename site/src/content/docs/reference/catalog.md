@@ -1040,7 +1040,7 @@ Shim dirs created by each `yarn run` (v1) and never removed. _(only items older 
 
 ## 🧩 IDEs
 
-VS Code, Cursor, Zed, JetBrains caches — 10 entries.
+VS Code, Cursor (editor part), Zed, JetBrains caches — 10 entries.
 
 #### Cursor Electron caches
 

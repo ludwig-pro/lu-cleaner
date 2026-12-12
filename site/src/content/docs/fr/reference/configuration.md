@@ -84,7 +84,7 @@ extra_artifacts = ["tmp-build"]
 | [`exclude`](#exclude) | liste de chemins | `[]` | Jamais analysés, jamais nettoyés. |
 | [`protect`](#protect) | liste de chemins | `[]` | Jamais nettoyés, en plus de la liste intégrée. |
 | [`max_depth`](#max_depth) | entier | `8` | Profondeur de la recherche de projets sous chaque racine. |
-| [`scan_mode`](#scan_mode) | `eco` ou `fast` | `"eco"` | Profil de ressources partagé par les scanners et l'analyseur. |
+| [`scan_mode`](#scan_mode) | `eco` ou `fast` | `"fast"` | Profil de ressources partagé par les scanners et l'analyseur. |
 | [`min_size`](#min_size) | taille | `"1MB"` | Masquer les éléments plus petits dans les listes. |
 | [`stale_after`](#stale_after) | durée | `"14d"` | Délai après lequel un élément inutilisé devient inactif. |
 | [`keep_latest`](#keep_latest) | entier | `1` | Versions les plus récentes des installations versionnées tenues à l'écart de la sélection intelligente. |
@@ -96,9 +96,11 @@ Les options de la ligne de commande l'emportent sur le fichier : `--scan-mode` r
 
 ### `scan_mode`
 
-Le profil de ressources des analyses. `eco` est le profil par défaut ; `fast` privilégie le débit. Il s'applique au tableau de bord, à `scan`, aux analyses avant nettoyage, à `analyze` et à `doctor` (y compris `--no-scan`, qui mesure encore la Corbeille).
+Le profil `fast`, utilisé par défaut, privilégie la vitesse. Il s'applique au tableau de bord, à `scan`, aux analyses avant nettoyage, à `analyze` et à `doctor` (y compris `--no-scan`, qui mesure encore la Corbeille).
 
-`eco` laisse davantage de ressources aux autres applications et peut prendre sensiblement plus de temps, surtout au premier scan. Ces réglages limitent la concurrence et changent l'ordonnancement ; ils ne garantissent pas un pourcentage CPU. Les créneaux de commandes comptent les outils lancés directement par lu-cleaner, pas tous les descendants qu'ils peuvent créer. `--dry-run` empêche les suppressions mais effectue les mêmes découvertes et contrôles de sécurité. Le profil de ressources se choisit indépendamment avec `--scan-mode`.
+`eco` laisse davantage de ressources aux autres applications et peut prendre sensiblement plus de temps, surtout au premier scan. Ces réglages limitent la concurrence et changent l'ordonnancement ; ils ne garantissent pas un pourcentage CPU. Les créneaux de commandes comptent les outils lancés directement par lu-cleaner, pas tous les descendants qu'ils peuvent créer. `--dry-run` empêche les suppressions mais effectue les mêmes découvertes et contrôles de sécurité. Utilisez `--scan-mode` pour changer de profil le temps d’une commande.
+
+Si votre configuration contient déjà la ligne suivante, elle reste en vigueur. Supprimez-la pour utiliser le profil par défaut `fast`.
 
 ```toml
 scan_mode = "eco"
@@ -113,30 +115,19 @@ lu-cleaner config show --scan-mode eco # montre les limites effectives sans lanc
 | --- | --- | --- |
 | Opérations d'entrée/sortie simultanées, partagées | 2 | 8 |
 | Commandes d'inspection simultanées | 1 | 4 |
-| Mesures anticipées par groupe de workers | 1 | 4 |
-| Entrées par lot de lecture | 256 | 256 |
-| Pause artificielle après les entrées/sorties | Aucune | Aucune |
-| Parallélisme CPU de Go | Valeur actuelle, plafonnée à 2 | Hérité |
-| Priorité d'ordonnancement macOS | Arrière-plan pendant l'exécution | Héritée |
+| Pause après lecture | Aucune | Aucune |
+| Priorité macOS | Arrière-plan | Héritée |
 
-Les quotas partagés et la priorité macOS d'arrière-plan limitent l'impact sur les autres applications. Eco n'ajoute pas de pause fixe après les lectures : attendre le disque n'est pas du travail CPU, et macOS retarde déjà le travail d'arrière-plan lorsque nécessaire. `config show --json` affiche zéro pour `scan.pause_ms`. Ces contrôles ne garantissent ni un pourcentage CPU, ni un ralentissement maximal des autres jobs, ni une durée maximale des appels noyau.
+Le pool Rayon partage les tâches entre les projets et peut répartir les sous-dossiers d’un seul gros projet. `LU_WALKERS` accepte de 1 à 256 workers. En cas de valeur invalide, la CLI conserve les limites du profil et affiche un avertissement avec `--verbose`.
 
-Le réglage CPU précédent et la priorité du processus sont rétablis en fin d'exécution. Si macOS ne peut pas changer la priorité, un avertissement s'affiche et les quotas restent actifs. L'aide et les commandes de configuration, d'historique, de version et de catalogue ne changent pas les priorités du processus. `--verbose` affiche les limites résolues et les compteurs de ressources sur stderr ; la progression des scans et de l'analyseur indique le profil actif.
+Sur macOS, les mesures complètes de 512 entrées ou plus dans le dossier personnel peuvent être réutilisées si le volume, l’identité du dossier et l’historique FSEvents sont valides. Une erreur, un changement ou des données partagées détectées imposent une nouvelle mesure. `LU_NO_CACHE=1` désactive le cache. Les simulations et les contrôles de suppression remesurent les cibles sur disque.
 
-`config show` affiche aussi la valeur résolue de `GOMAXPROCS` et la priorité demandée (`background` ou `inherited`), sans les appliquer. Dans les compteurs verbose, `files` et `dirs` comptent les entrées parcourues pour mesurer les tailles ; `cache_hits` et `cache_misses` décrivent les demandes de taille mémorisées pendant cette invocation. Utilisez `LU_TRACE=1` pour les diagnostics du cache persistant, dont le résultat de validation dès qu'il est disponible et les échecs de relecture native.
-
-Les durées d'attente et de pause suffixées `_cumulative` additionnent le temps de tous les workers et peuvent dépasser la durée réelle de l'exécution. Les durées des providers sont aussi affichées avec `--verbose`. Pour séparer JSON et diagnostics :
+`--verbose` affiche les limites et le nombre de fichiers, de dossiers et de mesures réutilisées. `LU_TRACE=1` détaille les parcours longs. Ctrl+C ou SIGTERM interrompt les parcours aux points de contrôle. Un appel bloqué dans le noyau peut retarder l’arrêt.
 
 ```bash
-LU_TRACE=1 lu-cleaner scan --dry-run --scan-mode eco --verbose --json >scan.json 2>scan.log
+LU_TRACE=1 lu-cleaner scan --scan-mode eco --verbose --json >scan.json 2>scan.log
 LU_WALKERS=1 lu-cleaner config show --json
 ```
-
-Le premier scan doit mesurer les arbres absents du cache. Sur les builds macOS compatibles, le cache persistant de tailles réutilise uniquement les mesures complètes dont l'historique du système de fichiers et les vérifications de la racine restent valides. Un historique indisponible, un arbre modifié ou une mesure incomplète impose un nouveau parcours ; `LU_NO_CACHE=1` désactive ce cache pour le diagnostic. Les arbres qui partagent des données avec d'autres (clones APFS, liens physiques : un `node_modules` installé depuis le store pnpm ou le cache bun, le store lui-même) sont aussi mesurés à nouveau quand un changement dans l'un d'eux a pu retirer des données partagées, et au moins une fois par jour : ce que leur suppression libère dépend des autres copies. Le cache ne dispense pas des découvertes ni des contrôles de processus actifs.
-
-L'annulation est coopérative : Ctrl+C ou SIGTERM arrête les attentes de quota, les pauses et les boucles de parcours, puis rejoint les workers. Les signaux du processus conservent les codes de sortie 130 et 143 ; un second signal provoque une sortie immédiate. Fermer la TUI annule aussi ses travaux de scan et attend leur fin. Ces contrôles logiciels ne peuvent pas interrompre instantanément un appel noyau déjà bloqué.
-
-`LU_WALKERS=<entier positif>` remplace la limite d'entrée/sortie partagée dans les deux profils. Il ne change ni la limite des commandes, ni les mesures anticipées, ni la taille des lots, ni les pauses, ni le réglage CPU. Les valeurs invalides sont ignorées, avec un diagnostic uniquement en mode `--verbose`. Ces réglages pilotent la consommation de ressources ; les deux profils donnent les mêmes éléments et tailles.
 
 ### `roots`
 

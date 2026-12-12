@@ -1,5 +1,4 @@
 name: CI
-
 on:
   push:
     branches: [main]
@@ -10,27 +9,24 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
-      - name: vet
-        run: go vet ./...
-      - name: test
-        run: go test ./...
-      - name: race detector (workers, private state and consent)
-        run: go test -race ./internal/diagnostics ./internal/statefile ./internal/clean ./internal/cli ./internal/engine ./internal/fsx ./internal/tui ./internal/providers/...
-      - name: build
-        run: make build && ./bin/lu-cleaner --version
-      - name: build without cgo (FSEvents stub)
-        run: make nocgo
-      - name: universal build (cgo, both architectures)
-        run: make universal && lipo -info bin/lu-cleaner-universal && ./bin/lu-cleaner-universal --version
-      - name: generated docs are up to date
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+      - run: rustup default stable
+      - run: make lint test build
+      - run: ./bin/lu-cleaner version
+      - name: Universal binary
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          make universal
+          lipo -info bin/lu-cleaner-universal
+          ./bin/lu-cleaner-universal version
+      - name: Check generated docs
         run: |
           make docs
-          git diff --exit-code -- site/src/content/docs/reference || (echo "Run 'make docs' and commit the result"; exit 1)
+          git diff --exit-code -- site/src/content/docs/reference

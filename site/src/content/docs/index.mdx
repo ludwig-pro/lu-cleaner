@@ -43,7 +43,7 @@ lu-cleaner knows them — and knows which ones are safe to remove.
 		Every path is re-checked right before deletion: protected credentials and configs, inode identity, running apps, open databases, processes working inside, uncommitted work. Dry-run everywhere.
 	</Card>
 	<Card title="Fast" icon="rocket">
-		Written in Go, with native macOS reads and results streamed as they arrive. The default `eco` mode limits load; use `--scan-mode fast` when your Mac has room to accelerate.
+		Rust workers read macOS metadata in batches. Scans use `fast` by default. Choose `--scan-mode eco` to leave more resources for other apps.
 	</Card>
 	<Card title="Scriptable & LLM-friendly" icon="document">
 		`--json` everywhere, strict rules for non-interactive `--yes`, and this documentation is available as [llms.txt](/lu-cleaner/llms.txt) for your coding assistant.
@@ -55,7 +55,7 @@ lu-cleaner knows them — and knows which ones are safe to remove.
 <Tabs>
 	<TabItem label="Interactive">
 		```bash
-		go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
+		cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
 		lu-cleaner            # dashboard: you pick what to remove, nothing is preselected
 		lu-cleaner clean --smart   # same, but starts with the recommended items selected
 		```
@@ -80,7 +80,7 @@ lu-cleaner knows them — and knows which ones are safe to remove.
 ## Find your starting line.
 
 <CardGrid>
-	<LinkCard title="Installation" href="/lu-cleaner/getting-started/installation/" description="Go install, from source, shell alias." />
+	<LinkCard title="Installation" href="/lu-cleaner/getting-started/installation/" description="Cargo, from source, shell alias." />
 	<LinkCard title="Your first cleanup" href="/lu-cleaner/getting-started/first-cleanup/" description="A guided tour of the dashboard." />
 	<LinkCard title="Clean up AI agent worktrees" href="/lu-cleaner/guides/ai-worktrees/" description="Remove finished worktrees, strip the rest." />
 	<LinkCard title="Safety model" href="/lu-cleaner/concepts/safety/" description="What lu-cleaner will never delete, and why." />

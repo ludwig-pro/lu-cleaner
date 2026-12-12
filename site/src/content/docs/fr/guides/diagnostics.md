@@ -5,9 +5,9 @@ sidebar:
   order: 10
 ---
 
-Les rapports techniques sont **désactivés par défaut**. Ils servent à corriger les erreurs internes et les panics Go récupérés. Aucun suivi d'usage, enregistrement de session, profiling continu ou identifiant permanent d'utilisateur ou de machine. Toutes les fonctions restent disponibles sans consentement.
+Les rapports techniques sont **désactivés par défaut**. Ils servent à corriger les erreurs internes et les erreurs fatales du programme Rust. Aucun suivi d'usage, enregistrement de session, profiling continu ou identifiant permanent d'utilisateur ou de machine. Toutes les fonctions restent disponibles sans consentement.
 
-À la première utilisation interactive du dashboard, du scan, du nettoyage, de l'analyse ou des commandes d'inspection, lu-cleaner affiche la notice et demande l'accord avant de commencer. **Entrée signifie non.** L'accord et le refus sont mémorisés ; un refus n'est jamais redemandé automatiquement. Un accord devenu caduc nécessite un nouveau consentement si la notice ou le destinataire change. Les commandes ci-dessous permettent de modifier votre choix.
+Au premier démarrage du sélecteur interactif, si un destinataire est configuré, la CLI demande votre consentement. **Entrée signifie non.** Un changement de notice ou de destinataire exige un nouvel accord.
 
 La question automatique exige que stdin, stdout et stderr soient des terminaux. Aucun dialogue au démarrage avec des flux redirigés, `--json` ou `--yes`, ni pour l'aide, la version, la configuration, l'historique et les commandes de diagnostics. Sans DSN public configuré, il n'y a rien à activer et aucune question n'est posée. Ctrl-C annule la question et la commande ; une absence de réponse reste indécise. Si la préférence ne peut pas être lue ou enregistrée, la commande continue avec l'envoi désactivé pour cette invocation.
 
@@ -42,57 +42,21 @@ Le forfait Developer gratuit fournit [30 jours d'historique détaillé des évé
 | --- | --- |
 | Version, famille du système, architecture | Nom d'utilisateur, hostname, identifiant permanent du Mac |
 | Nom de commande, mode eco/fast, composant et code d'erreur fixes | Arguments, noms de projets, racines, URL Git, chemins personnels |
-| Fichiers source relatifs, fonctions et lignes de lu-cleaner | Messages bruts de panic ou d'erreur, environnement, variables locales, logs |
-| Identifiant aléatoire de cet événement uniquement | Contenus de fichiers, bases SQLite, conversations IA, historique de nettoyage |
-
-Le destinataire HTTPS voit nécessairement l'adresse IP de la connexion. Les rapports sont minimisés, **sans promesse d'anonymat**. Les outils absents, interruptions normales et refus de sécurité ne sont pas automatiquement des bugs à signaler. Les échecs opérationnels sont regroupés par code fixe, sans leur texte d'erreur brut.
-
-Le dernier rapport filtré peut être exporté localement même avant consentement. Il n'est jamais envoyé rétroactivement. Un refus ou retrait supprime ce rapport local. Son expiration de sept jours est contrôlée au prochain accès aux diagnostics ; aucun service ne tourne pour supprimer le fichier pendant que la CLI est inactive.
+| Code fixe de panne interne | Texte de la panne, environnement, variables locales, logs |
+| Identifiant de cet événement uniquement | Contenus de fichiers, bases SQLite, conversations IA, historique de nettoyage |
+Le destinataire HTTPS voit l’adresse IP de la connexion. Les rapports sont facultatifs. Après accord, une erreur interne de Rust peut déclencher l’écriture d’un rapport local et une tentative d’envoi avec un délai de deux secondes. La CLI ne garde aucune file d’envoi. Le rapport expire après sept jours, lors du prochain accès aux diagnostics.
 
 ## Limites et erreurs
 
-Au maximum : un worker d'envoi, 16 événements par invocation, 16 Kio par événement et 256 Kio pour le rapport local. Les erreurs répétées sont dédupliquées. Les requêtes ont un délai de deux secondes, sans redirection ni retry. À la sortie, l'envoi dispose de 500 ms, puis la requête est annulée, avec au plus 100 ms supplémentaires pour fermer le worker. Un serveur indisponible ne change jamais le résultat du nettoyage. Aucune connexion au service de rapports sans consentement.
+Une interruption brutale du processus ou une panne du système peut empêcher la création du rapport. En cas d’erreur, relancez un scan avant de reprendre un nettoyage.
 
-Un panic de worker rend le scan incomplet ou arrête les nouvelles admissions de nettoyage. Les résultats déjà obtenus restent comptabilisés. Refaire un scan avant de relancer un nettoyage après une erreur interne. Un appel noyau bloqué ne devient pas instantanément annulable. SIGKILL, redémarrage forcé, certaines erreurs fatales du runtime, OOM et crashes natifs peuvent empêcher tout rapport : récupérer les panics ne couvre pas tous les crashes.
-
-L'historique reste sur le Mac : dossier privé `0700`, fichiers `0600`, un JSONL courant et un précédent de 5 Mio chacun. Les anciennes entrées sortent par rotation. Les symlinks, propriétaires étrangers, hardlinks et fichiers spéciaux sont refusés. Une erreur d'écriture produit un avertissement sans transformer une suppression réussie en échec. L'historique brut et les sorties `--verbose` / `LU_TRACE` ne sont jamais envoyés automatiquement.
+L’historique des nettoyages est distinct et reste sur la machine. La CLI conserve un fichier courant et un précédent de 5 Mio maximum chacun. Une erreur d’écriture affiche un avertissement.
 
 ## Brancher le destinataire
 
-Un binaire sans destinataire reste fonctionnel ; `enable` explique la configuration manquante. Le DSN public Sentry peut être fourni par `LU_DIAGNOSTICS_DSN`, ou inclus dans le binaire par le mainteneur :
-
-```sh
-go build -ldflags='-X github.com/ludwig-pro/lu-cleaner/internal/cli.DefaultDiagnosticsDSN=https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID' -o bin/lu-cleaner ./cmd/lu-cleaner
-```
-
-Le projet officiel est configuré séparément de la CLI ; lu-cleaner ne crée aucun projet ni ne modifie la conservation serveur. Un DSN public n'est pas un token d'administration. Ne jamais fournir de token Sentry à la CLI. Le mainteneur retrouve le DSN public dans les réglages **Client Keys (DSN)** du projet.
-
-Le transport minimal utilise les [enveloppes Sentry](https://develop.sentry.dev/sdk/envelopes/) et sérialise uniquement les champs ci-dessus, sans collecte par défaut d'un SDK généraliste. Pour reproduire localement les vérifications du consentement, des données réellement envoyées et du confinement des crashes :
-
-```sh
-go test -count=1 ./internal/diagnostics ./internal/statefile ./internal/clean ./internal/cli ./internal/tui ./internal/providers/aitools
-go test -race ./internal/diagnostics ./internal/statefile ./internal/clean ./internal/engine ./internal/fsx ./internal/tui ./internal/providers/...
-```
-
-### Builds et releases
-
-`make build`, `make install` et `make universal` intègrent le DSN public fourni par `LU_DIAGNOSTICS_DSN`. Sans cette variable, les binaires ne contiennent aucun destinataire. Le consentement reste désactivé : intégrer un DSN ne donne jamais l'accord de l'utilisateur.
+Les versions publiées utilisent la variable GitHub Actions `LU_DIAGNOSTICS_DSN`. Pour compiler avec une destination personnalisée et vérifier l’état local, utilisez une clé publique Sentry. Aucun jeton d’administration n’est nécessaire.
 
 ```sh
 LU_DIAGNOSTICS_DSN='https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID' make build
 ./bin/lu-cleaner diagnostics status --json
 ```
-
-Le workflow Release transmet la variable de dépôt Actions `LU_DIAGNOSTICS_DSN` à GoReleaser. Aucun token d'administration Sentry n'est nécessaire pour compiler ou envoyer un rapport. Un binaire publié n'inclut ce destinataire qu'après une release contenant ces changements de workflow ; renseigner la variable ne modifie pas une release existante.
-
-### Vérifier l'ingestion réelle
-
-Le test suivant est volontairement ignoré par les suites normales et la CI. L'activer autorise **un seul événement technique synthétique** vers le DSN indiqué. Il utilise un consentement dans un dossier temporaire et ne modifie pas votre préférence réelle. Aucun scan du Mac ni contenu personnel n'est collecté.
-
-```sh
-LU_DIAGNOSTICS_DSN='https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID' \
-LU_DIAGNOSTICS_LIVE_TEST=1 \
-go test -count=1 -v -run '^TestSentryLiveSmoke$' ./internal/diagnostics
-```
-
-Le test affiche l'identifiant de l'événement et la release `0.0.0-sentry-test`. Un succès HTTP prouve l'acceptation par le récepteur. Vérifier ensuite dans Sentry l'ingestion, la pile relative, l'absence de données personnelles, le masquage des IP et la conservation effective. Ce succès seul ne prouve ni ces réglages serveur, ni la capture de tous les types de crash.
