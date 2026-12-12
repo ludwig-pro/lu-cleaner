@@ -1,92 +1,21 @@
+mod terminal;
+mod view;
+
 use crate::{
     cli::{Cli, Risk},
     config::{Settings, CATEGORIES},
-    model::{human, total, Item},
-    safe,
+    model::{total, Item},
+    scan::Report,
 };
 use anyhow::Result;
-use crossterm::{
-    cursor::{Hide, MoveTo, Show},
-    event::{self, Event, KeyCode, KeyEventKind, KeyModifiers},
-    execute, queue,
-    style::{Attribute, Print, SetAttribute},
-    terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
-};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use std::{
     collections::HashSet,
-    io::{self, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
-use unicode_width::UnicodeWidthChar;
+use terminal::Screen;
 
-struct Screen;
-impl Screen {
-    fn begin() -> Result<Self> {
-        terminal::enable_raw_mode()?;
-        let screen = Self;
-        execute!(io::stdout(), EnterAlternateScreen, Hide)?;
-        Ok(screen)
-    }
-    fn paint(
-        &self,
-        title: &str,
-        rows: &[String],
-        pos: usize,
-        detail: &str,
-        footer: &str,
-    ) -> Result<()> {
-        let (w, h) = terminal::size()?;
-        let limit = h.saturating_sub(6).max(1) as usize;
-        let start = pos
-            .saturating_sub(limit / 2)
-            .min(rows.len().saturating_sub(limit));
-        let mut out = io::BufWriter::new(io::stdout().lock());
-        queue!(out, Clear(ClearType::All))?;
-        let mut line = |y: u16, s: &str, style: Attribute| -> io::Result<()> {
-            let mut used = 0;
-            let text: String = safe(s)
-                .chars()
-                .take_while(|c| {
-                    used += c.width().unwrap_or(0);
-                    used < w as usize
-                })
-                .collect();
-            queue!(
-                out,
-                MoveTo(0, y),
-                SetAttribute(style),
-                Print(text),
-                SetAttribute(Attribute::Reset)
-            )
-        };
-        line(0, title, Attribute::Bold)?;
-        if rows.is_empty() {
-            line(2, "No matching items", Attribute::Dim)?
-        }
-        for (i, row) in rows.iter().enumerate().skip(start).take(limit) {
-            line(
-                (i - start + 2) as u16,
-                row,
-                if i == pos {
-                    Attribute::Reverse
-                } else {
-                    Attribute::Reset
-                },
-            )?
-        }
-        line(h.saturating_sub(3), detail, Attribute::Dim)?;
-        line(h.saturating_sub(1), footer, Attribute::Bold)?;
-        out.flush()?;
-        Ok(())
-    }
-}
-impl Drop for Screen {
-    fn drop(&mut self) {
-        let _ = execute!(io::stdout(), Show, LeaveAlternateScreen);
-        let _ = terminal::disable_raw_mode();
-    }
-}
 fn key() -> Result<KeyCode> {
     loop {
         if crate::cancelled() {
@@ -109,9 +38,8 @@ fn key() -> Result<KeyCode> {
         }
     }
 }
-fn movement(k: KeyCode, pos: &mut usize, len: usize) {
+fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
     let end = len.saturating_sub(1);
-    let page = terminal::size().map_or(10, |(_, h)| h.saturating_sub(6) as usize);
     *pos = match k {
         KeyCode::Up | KeyCode::Char('k') => pos.saturating_sub(1),
         KeyCode::Down | KeyCode::Char('j') => (*pos + 1).min(end),
@@ -122,28 +50,17 @@ fn movement(k: KeyCode, pos: &mut usize, len: usize) {
         _ => *pos,
     }
 }
-pub fn explore(dir: &Path, entries: &[serde_json::Value]) -> Result<Option<PathBuf>> {
-    let screen = Screen::begin()?;
-    let rows: Vec<_> = entries
-        .iter()
-        .map(|x| {
-            format!(
-                "{:>11}   {} {}",
-                human(x["size"].as_u64().unwrap_or_default()),
-                if x["dir"] == true { "▸" } else { " " },
-                x["name"].as_str().unwrap_or_default()
-            )
-        })
-        .collect();
+pub fn explore(
+    dir: &Path,
+    entries: &[serde_json::Value],
+    no_color: bool,
+) -> Result<Option<PathBuf>> {
+    let mut screen = Screen::begin(no_color)?;
     let mut pos = 0;
     loop {
-        screen.paint(
-            &format!("lu-cleaner   {}", dir.display()),
-            &rows,
-            pos,
-            "Read-only disk explorer",
-            "↑ ↓ move   enter open   ← parent   q exit",
-        )?;
+        let (w, h) = screen.size()?;
+        let (lines, page) = view::explorer(w, h, dir, entries, pos);
+        screen.paint(lines)?;
         match key()? {
             KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
             KeyCode::Enter | KeyCode::Right
@@ -152,208 +69,324 @@ pub fn explore(dir: &Path, entries: &[serde_json::Value]) -> Result<Option<PathB
                 return Ok(entries[pos]["path"].as_str().map(PathBuf::from))
             }
             KeyCode::Left | KeyCode::Backspace => return Ok(dir.parent().map(Path::to_owned)),
-            k => movement(k, &mut pos, rows.len()),
+            k => movement(k, &mut pos, entries.len(), page),
         }
     }
 }
-pub fn pick(c: &Cli, s: &Settings, items: &[Item]) -> Result<Option<HashSet<String>>> {
-    let screen = Screen::begin()?;
-    let mut selected: HashSet<_> = items
-        .iter()
-        .filter(|x| s.smart && x.recommended)
-        .map(|x| x.id.clone())
-        .collect();
-    let dashboard = c.cmd.is_none();
-    let mut category = None;
-    let mut pos = 0usize;
-    let mut query = String::new();
-    let mut typing = false;
-    let mut help = false;
-    let mut details = false;
-    let mut confirm: Option<String> = None;
-    let search: Vec<_> = items
-        .iter()
-        .map(|x| {
-            format!(
-                "{} {} {} {}",
-                x.name,
-                x.kind,
-                x.category,
-                x.first().display()
-            )
-            .to_lowercase()
-        })
-        .collect();
-    loop {
-        let needle = query.to_lowercase();
-        let grouped = dashboard && category.is_none() && needle.is_empty() && !typing;
-        let visible: Vec<_> = items
-            .iter()
-            .zip(&search)
-            .filter(|(x, q)| category.is_none_or(|id| x.category == id) && q.contains(&needle))
-            .map(|(x, _)| x)
-            .collect();
-        let mut cats = vec![];
-        let mut rows = Vec::new();
-        if grouped {
-            for (id, title) in CATEGORIES {
-                let subset: Vec<_> = visible
-                    .iter()
-                    .copied()
-                    .filter(|x| x.category == id)
-                    .collect();
-                if subset.is_empty() {
-                    continue;
-                }
-                let size = total(subset.iter().copied().filter(|x| x.cleanable));
-                let count = subset.iter().filter(|x| selected.contains(&x.id)).count();
-                cats.push(id);
-                rows.push(format!(
-                    " ▸  {title:<26} {:>12}   {:>5} items   {:>4} selected",
-                    human(size),
-                    subset.len(),
-                    count
-                ))
-            }
-        } else {
-            for x in &visible {
-                let mark = if !x.cleanable {
-                    " – "
-                } else if selected.contains(&x.id) {
-                    "[x]"
-                } else {
-                    "[ ]"
-                };
-                rows.push(format!(
-                    " {mark} {} {:>10}   {:<9} {}  {}",
-                    if x.recommended { "★" } else { " " },
-                    human(x.size),
-                    format!("{:?}", x.risk),
-                    x.name,
-                    x.warn
-                ))
+
+struct Group<'a> {
+    id: &'static str,
+    title: &'static str,
+    items: Vec<&'a Item>,
+    size: u64,
+    selected: usize,
+    selected_size: u64,
+}
+
+#[derive(Default)]
+struct Selection<'a> {
+    ids: HashSet<String>,
+    items: Vec<&'a Item>,
+    estimate: u64,
+    caution: bool,
+}
+
+#[derive(Default)]
+enum Input {
+    #[default]
+    Browse,
+    Filter,
+    Help,
+    Review {
+        answer: String,
+        pos: usize,
+    },
+}
+
+struct Picker<'a> {
+    items: &'a [Item],
+    groups: Vec<Group<'a>>,
+    selection: Selection<'a>,
+    reclaimable: u64,
+    recommended: u64,
+    disk: serde_json::Value,
+    issues: Vec<String>,
+    mode: &'static str,
+    eco: bool,
+    ms: u64,
+    home: &'a Path,
+    dashboard: bool,
+    category: Option<usize>,
+    pos: usize,
+    input: Input,
+    details: bool,
+    query: String,
+    search: Option<Vec<String>>,
+    matches: Vec<&'a Item>,
+}
+
+enum Action {
+    Continue,
+    Confirm,
+    Quit,
+}
+
+impl<'a> Picker<'a> {
+    fn new(c: &Cli, s: &'a Settings, report: &'a Report) -> Self {
+        let items = report.items.as_slice();
+        let mut groups = vec![];
+        for (id, title) in CATEGORIES {
+            let group: Vec<_> = items.iter().filter(|x| x.category == id).collect();
+            if !group.is_empty() {
+                groups.push(Group {
+                    id,
+                    title,
+                    size: total(group.iter().copied().filter(|x| x.cleanable)),
+                    items: group,
+                    selected: 0,
+                    selected_size: 0,
+                });
             }
         }
-        pos = pos.min(rows.len().saturating_sub(1));
-        let chosen: Vec<_> = items.iter().filter(|x| selected.contains(&x.id)).collect();
-        let chosen_size = total(chosen.iter().copied());
-        let caution = chosen
+        let mut picker = Self {
+            items,
+            groups,
+            selection: Selection::default(),
+            reclaimable: total(items.iter().filter(|x| x.cleanable)),
+            recommended: total(items.iter().filter(|x| x.recommended)),
+            disk: crate::system::disk(&s.home),
+            issues: report
+                .errors
+                .iter()
+                .map(|(provider, error)| format!("{provider}  ·  {error}"))
+                .collect(),
+            mode: if c.dry_run {
+                "Dry run"
+            } else if s.trash {
+                "Trash"
+            } else {
+                "Delete"
+            },
+            eco: s.eco,
+            ms: report.ms,
+            home: &s.home,
+            dashboard: c.cmd.is_none(),
+            category: None,
+            pos: 0,
+            query: String::new(),
+            input: Input::Browse,
+            details: false,
+            search: None,
+            matches: items.iter().collect(),
+        };
+        if s.smart {
+            picker.select_recommended()
+        }
+        picker
+    }
+
+    fn grouped(&self) -> bool {
+        self.dashboard
+            && self.category.is_none()
+            && self.query.is_empty()
+            && !matches!(self.input, Input::Filter | Input::Review { .. })
+    }
+
+    fn visible(&self) -> &[&'a Item] {
+        if self.query.is_empty() {
+            if let Some(i) = self.category {
+                return &self.groups[i].items;
+            }
+        }
+        &self.matches
+    }
+
+    fn filter(&mut self) {
+        self.pos = 0;
+        self.matches.clear();
+        if self.query.is_empty() {
+            self.matches.extend(self.items);
+            return;
+        }
+        // Most sessions never search. Build the index only on first input.
+        let search = self.search.get_or_insert_with(|| {
+            self.items
+                .iter()
+                .map(|x| {
+                    format!(
+                        "{} {} {} {}",
+                        x.name,
+                        x.kind,
+                        x.category,
+                        x.first().display()
+                    )
+                    .to_lowercase()
+                })
+                .collect()
+        });
+        let needle = self.query.to_lowercase();
+        let category = self.category.map(|i| self.groups[i].id);
+        self.matches
+            .extend(self.items.iter().zip(search).filter_map(|(x, q)| {
+                (category.is_none_or(|id| id == x.category) && q.contains(&needle)).then_some(x)
+            }));
+    }
+
+    fn select_recommended(&mut self) {
+        let ids: Vec<_> = self
+            .visible()
+            .iter()
+            .filter(|x| x.recommended)
+            .map(|x| x.id.clone())
+            .collect();
+        self.selection.ids.extend(ids);
+        self.refresh_selection()
+    }
+
+    // Only recalculate de-duplicated estimates when the user changes a
+    // selection, never on a cursor move, a resize or a search keystroke.
+    fn refresh_selection(&mut self) {
+        let selection = &mut self.selection;
+        selection.items = self
+            .items
+            .iter()
+            .filter(|x| selection.ids.contains(&x.id))
+            .collect();
+        selection.estimate = total(selection.items.iter().copied());
+        selection.caution = selection
+            .items
             .iter()
             .any(|x| x.risk >= Risk::Caution || !x.warn.is_empty() || x.require_force);
-        let mode = if c.dry_run {
-            "dry run"
-        } else if s.trash {
-            "Trash"
-        } else {
-            "delete"
-        };
-        let heading = format!(
-            "  lu-cleaner   {}   ·   {} items   ·   {} selected   ·   {}   ·   {mode}",
-            category.unwrap_or("Dashboard"),
-            visible.len(),
-            chosen.len(),
-            human(chosen_size)
-        );
-        let detail = if help {
-            "Space toggles an item. a selects recommendations. u clears all. / filters. d reviews the selection.".to_string()
-        } else if grouped {
-            "  CATEGORY                         SIZE      ITEMS         SELECTED".into()
-        } else {
-            visible.get(pos).map_or(String::new(), |x| {
-                if details {
-                    x.note.clone()
-                } else {
-                    x.first().display().to_string()
-                }
-            })
-        };
-        let footer = if let Some(answer) = &confirm {
-            rows = chosen
+        for group in &mut self.groups {
+            let selected = group
+                .items
                 .iter()
-                .map(|x| format!("{}   {}   {}", human(x.freed), x.first().display(), x.warn))
-                .collect();
-            format!(
-                "Confirm {mode} of {} items · type {} then enter, Esc cancels  › {answer}",
-                chosen.len(),
-                if caution { "yes" } else { "y" }
-            )
-        } else if typing {
-            format!("Filter › {query}▏")
-        } else {
-            "↑ ↓ move   enter open   space select   a smart   / filter   d clean   ? help   q quit"
-                .into()
-        };
-        screen.paint(&heading, &rows, pos, &detail, &footer)?;
-        let k = key()?;
-        if let Some(ref mut answer) = confirm {
-            match k {
-                KeyCode::Enter if answer == "yes" || (!caution && answer == "y") => {
-                    return Ok(Some(selected))
-                }
-                KeyCode::Esc | KeyCode::Enter => confirm = None,
-                KeyCode::Backspace => {
-                    answer.pop();
-                }
-                KeyCode::Char(ch) => answer.push(ch),
-                _ => movement(k, &mut pos, rows.len()),
-            }
-            continue;
+                .copied()
+                .filter(|x| selection.ids.contains(&x.id));
+            group.selected = selected.clone().count();
+            group.selected_size = total(selected);
         }
-        if typing {
-            match k {
-                KeyCode::Esc => {
-                    query.clear();
-                    typing = false
+    }
+
+    fn handle(&mut self, k: KeyCode, page: usize) -> Action {
+        use KeyCode::*;
+        match &mut self.input {
+            Input::Review { answer, pos } => {
+                match k {
+                    Enter if answer == "yes" || (!self.selection.caution && answer == "y") => {
+                        return Action::Confirm
+                    }
+                    Esc | Enter => self.input = Input::Browse,
+                    Backspace => {
+                        answer.pop();
+                    }
+                    Char(ch) => answer.push(ch),
+                    _ => movement(k, pos, self.selection.items.len(), page),
                 }
-                KeyCode::Enter => typing = false,
-                KeyCode::Char(ch) => query.push(ch),
-                KeyCode::Backspace => {
-                    query.pop();
-                }
-                _ => {}
+                return Action::Continue;
             }
-            pos = 0;
-            continue;
+            Input::Filter => {
+                match k {
+                    Esc => {
+                        self.query.clear();
+                        self.input = Input::Browse
+                    }
+                    Enter => self.input = Input::Browse,
+                    Char(ch) => self.query.push(ch),
+                    Backspace => {
+                        self.query.pop();
+                    }
+                    _ => return Action::Continue,
+                }
+                self.filter();
+                return Action::Continue;
+            }
+            Input::Help => {
+                if k == Char('q') {
+                    return Action::Quit;
+                }
+                if matches!(k, Char('?') | Esc | Enter) {
+                    self.input = Input::Browse
+                }
+                return Action::Continue;
+            }
+            Input::Browse => {}
         }
+        let grouped = self.grouped();
         match k {
-            KeyCode::Char('q') => return Ok(None),
-            KeyCode::Esc | KeyCode::Left | KeyCode::Backspace => {
-                if !query.is_empty() {
-                    query.clear()
-                } else if category.is_some() {
-                    category = None
+            Char('q') => return Action::Quit,
+            Esc | Left | Backspace => {
+                if !self.query.is_empty() {
+                    self.query.clear();
+                    self.filter()
+                } else if let Some(i) = self.category.take() {
+                    self.pos = i;
                 } else {
-                    return Ok(None);
+                    return Action::Quit;
                 }
-                pos = 0;
             }
-            KeyCode::Char('/') => typing = true,
-            KeyCode::Char('?') => help = !help,
-            KeyCode::Char('u') => selected.clear(),
-            KeyCode::Char('a') => {
-                for x in &visible {
-                    if x.recommended {
-                        selected.insert(x.id.clone());
+            Char('/') => {
+                self.input = Input::Filter;
+                self.pos = 0;
+            }
+            Char('?') => self.input = Input::Help,
+            Char('u') => {
+                self.selection.ids.clear();
+                self.refresh_selection()
+            }
+            Char('a') => self.select_recommended(),
+            Char('d') if !self.selection.items.is_empty() => {
+                self.input = Input::Review {
+                    answer: String::new(),
+                    pos: 0,
+                }
+            }
+            Enter | Right if grouped && self.pos < self.groups.len() => {
+                self.category = Some(self.pos);
+                self.pos = 0
+            }
+            Enter | Char('i') if !grouped => self.details = !self.details,
+            Char(' ') if !grouped => {
+                if let Some(&x) = self.visible().get(self.pos) {
+                    if x.cleanable {
+                        if !self.selection.ids.remove(&x.id) {
+                            self.selection.ids.insert(x.id.clone());
+                        }
+                        self.refresh_selection()
                     }
                 }
             }
-            KeyCode::Char('d') if !selected.is_empty() => {
-                confirm = Some(String::new());
-                pos = 0
+            _ => {
+                let len = if grouped {
+                    self.groups.len()
+                } else {
+                    self.visible().len()
+                };
+                movement(k, &mut self.pos, len, page)
             }
-            KeyCode::Enter | KeyCode::Right if grouped => {
-                category = cats.get(pos).copied();
-                pos = 0
-            }
-            KeyCode::Enter | KeyCode::Char('i') => details = !details,
-            KeyCode::Char(' ') if !grouped => {
-                if let Some(x) = visible.get(pos) {
-                    if x.cleanable && !selected.remove(&x.id) {
-                        selected.insert(x.id.clone());
-                    }
-                }
-            }
-            _ => movement(k, &mut pos, rows.len()),
+        }
+        Action::Continue
+    }
+}
+
+pub fn pick(c: &Cli, s: &Settings, report: &Report) -> Result<Option<HashSet<String>>> {
+    let mut picker = Picker::new(c, s, report);
+    let mut screen = Screen::begin(c.no_color)?;
+    loop {
+        let (w, h) = screen.size()?;
+        let (lines, page) = picker.render(w, h, screen.color);
+        screen.paint(lines)?;
+        let k = key()?;
+        if crate::cancelled() {
+            return Ok(None);
+        }
+        match picker.handle(k, page) {
+            Action::Continue => {}
+            Action::Confirm => return Ok(Some(picker.selection.ids)),
+            Action::Quit => return Ok(None),
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
