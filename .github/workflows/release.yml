@@ -80,3 +80,13 @@ jobs:
         run: |
           tag=${GITHUB_REF_NAME%+build.1}
           packaging/test-auto-update.sh "${tag#v}"
+      - name: Follow the published Homebrew quick start
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git
+          brew install ludwig-pro/tap/lu-cleaner
+          brew test ludwig-pro/tap/lu-cleaner
+          lu-cleaner update --status --json | jq -e '.eligible and .mode == "auto" and .installation == "homebrew"'
+          lu-cleaner scan --summary
