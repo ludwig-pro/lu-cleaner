@@ -54,7 +54,7 @@ Une même application peut occuper de la place dans plusieurs worktrees, dans le
 <Tabs>
 	<TabItem label="Interactif">
 		```bash wrap
-		cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
+		brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git && brew install ludwig-pro/tap/lu-cleaner
 		lu-cleaner            # tableau de bord : vous choisissez quoi supprimer, rien n'est présélectionné
 		lu-cleaner clean --smart   # idem, mais démarre avec les éléments recommandés sélectionnés
 		```

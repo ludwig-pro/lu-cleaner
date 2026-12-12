@@ -587,4 +587,39 @@ mod tests {
         assert!(verify(line.as_bytes(), b"changed").is_err());
         assert!(verify(line.repeat(2).as_bytes(), b"release").is_err());
     }
+
+    #[test]
+    fn release_digest_requires_the_signed_bot_commit_for_this_version() {
+        let hash = "a".repeat(64);
+        let mut commits = json!([{
+            "committer": {"login": "github-actions[bot]"},
+            "commit": {
+                "message": format!("brew: lu-cleaner v0.6.1 sha256 {hash}"),
+                "verification": {"verified": true}
+            }
+        }]);
+        assert_eq!(signed_digest(&commits, "v0.6.1").unwrap(), hash);
+        assert!(signed_digest(&commits, "v0.6.2").is_err());
+        commits[0]["commit"]["verification"]["verified"] = json!(false);
+        assert!(signed_digest(&commits, "v0.6.1").is_err());
+        commits[0]["commit"]["verification"]["verified"] = json!(true);
+        commits[0]["committer"]["login"] = json!("somebody");
+        assert!(signed_digest(&commits, "v0.6.1").is_err());
+    }
+
+    #[test]
+    fn automatic_checks_honor_the_daily_interval_and_refuse_corrupt_policy() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().canonicalize().unwrap().join("update");
+        assert!(due(&dir).unwrap());
+        assert_eq!(mode(&dir).unwrap(), "auto");
+        let timestamp = chrono::Utc::now().timestamp();
+        let path = dir.join("rust-check.json");
+        state::store(&path, &json!({"time":timestamp})).unwrap();
+        assert!(!due(&dir).unwrap());
+        state::store(&path, &json!({"time":timestamp-DAY})).unwrap();
+        assert!(due(&dir).unwrap());
+        state::store(&dir.join("mode.json"), &json!({"mode": "bad"})).unwrap();
+        assert!(mode(&dir).is_err());
+    }
 }

@@ -54,7 +54,7 @@ One project can take up space in several worktrees, simulators, and build caches
 <Tabs>
 	<TabItem label="Interactive">
 		```bash wrap
-		cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
+		brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git && brew install ludwig-pro/tap/lu-cleaner
 		lu-cleaner            # dashboard: you pick what to remove, nothing is preselected
 		lu-cleaner clean --smart   # same, but starts with the recommended items selected
 		```

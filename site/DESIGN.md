@@ -159,7 +159,7 @@ Keep the stepped silhouettes of the Mac and section icons crisp. Fade the heroâ€
 
 - **Navigation.** Underline the current section (2px), tint the current chapter and mark the active outline link with a blue vertical line. Keep the search shortcut visible when space allows.
 - **Hero actions.** The filled link jumps to the first command. The outlined play link opens the demo in place. Both have a minimum height of 3rem. On hover, darken the fill or turn the outline and label blue.
-- **Quick start.** Keep Install, Scan and Dry run in order. Change the guide link with the selected tab. Support arrow keys, Home and End. If copying fails, select the command and explain how to copy it manually.
+- **Quick start.** Show Homebrew first, then .pkg and Cargo, followed by Scan and Dry run. The .pkg tab links directly to the installer. Change the guide link with the selected tab. Support arrow keys, Home and End. If copying fails, select the command and explain how to copy it manually.
 - **Guide index.** Pair each heading with a pixel icon. Make the whole row a link and turn both the text and caret blue on hover.
 - **Article examples.** Use Expressive Code for copyable input and a labeled terminal for sample output. Wrap short reports on phones and let wide transcripts scroll horizontally.
 

@@ -1,18 +1,21 @@
 ---
 title: Installation
-description: Installez lu-cleaner sur macOS avec Cargo, lancez une première analyse sans rien supprimer et vérifiez les résultats.
+description: Installez lu-cleaner sur macOS avec Homebrew, le paquet .pkg ou Cargo, lancez une première analyse sans rien supprimer et vérifiez les résultats.
 sidebar:
   order: 1
 ---
 
 import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Sur **macOS 12 ou ultérieur**, ouvrez Terminal. Vous aurez besoin de Rust stable, de Cargo et des outils en ligne de commande de Xcode. [Consultez les prérequis](#prérequis) s'il vous manque un outil.
+Sur **macOS 12 ou ultérieur**, ouvrez Terminal et choisissez une seule méthode. Le binaire universel fonctionne sur Apple Silicon et Intel.
 
-## Installer avec Cargo
+## Homebrew
+
+Avec [Homebrew](https://brew.sh/fr/), installez la version précompilée. La première commande ajoute le dépôt officiel, la seconde installe la CLI. Les mises à jour sont automatiques par défaut.
 
 ```bash wrap
-cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
+brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git
+brew install ludwig-pro/tap/lu-cleaner
 ```
 
 ## Lancer la première analyse
@@ -23,17 +26,27 @@ lu-cleaner scan --summary
 
 L'analyse **ne supprime rien**. Elle estime l'espace récupérable par catégorie. La dernière ligne indique le total et la part que lu-cleaner recommande de nettoyer. [Apprenez à lire le rapport](/lu-cleaner/fr/getting-started/quick-start/#lire-le-rapport).
 
-Si le terminal affiche `command not found`, ajoutez `~/.cargo/bin`, le dossier d'installation par défaut de Cargo, à votre `PATH`. Exécutez `lu-cleaner version` pour vérifier l'installation.
+## macOS (.pkg)
+
+[Télécharger le paquet universel](https://github.com/ludwig-pro/lu-cleaner/releases/latest/download/lu-cleaner_macOS_universal.pkg). Ouvrez-le pour installer `~/.local/bin/lu-cleaner` dans votre compte. Si Gatekeeper bloque le paquet, utilisez Homebrew. Les [notes de version](https://github.com/ludwig-pro/lu-cleaner/releases/latest) indiquent si le paquet a été notarié.
+
+Si le terminal ne trouve pas la commande, ajoutez `export PATH="$HOME/.local/bin:$PATH"` à `~/.zshrc` et rouvrez Terminal. Vous pouvez aussi lancer `~/.local/bin/lu-cleaner scan --summary` directement.
+
+Pour une installation depuis le terminal sans Homebrew, téléchargez [install.sh](https://github.com/ludwig-pro/lu-cleaner/releases/latest/download/install.sh), inspectez-le et lancez `sh install.sh`. Le script vérifie le SHA-256 de l’archive et la signature du binaire. Il refuse de remplacer un exécutable existant.
+
+## Installer avec Cargo
+
+Installez [Rust stable et Cargo](https://rustup.rs/) et les outils en ligne de commande de Xcode (`xcode-select --install`). Compilez le tag Rust depuis GitHub.
+
+```bash wrap
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.6.0 lu-cleaner
+```
+
+Cargo installe la CLI dans `~/.cargo/bin` par défaut. Ajoutez ce dossier au `PATH` si nécessaire. Pour mettre à jour cette installation, relancez la commande avec le nouveau tag. Les installations Cargo et les compilations locales ne se remplacent jamais automatiquement.
 
 ## Prérequis
 
-- **Mac avec puce Apple ou processeur Intel** sous macOS 12 Monterey ou ultérieur.
-- **[Rust stable et Cargo](https://rustup.rs/)** pour compiler et installer le binaire.
-- **Outils en ligne de commande de Xcode** pour l'éditeur de liens et Git. Si nécessaire, lancez `xcode-select --install`. lu-cleaner utilise Git pour repérer et supprimer les worktrees.
-
-L'application Xcode complète, Android Studio, Docker, les gestionnaires de versions de Node.js et les outils d'IA sont facultatifs.
-
-Cargo compile la version de développement depuis GitHub. Testez-la sur un compte macOS temporaire avant de nettoyer votre dossier personnel habituel. lu-cleaner tient dans un seul exécutable et fonctionne sans `sudo` ni service en arrière-plan. Il crée son [fichier de configuration](/lu-cleaner/fr/reference/configuration/) et ses données internes au besoin.
+Git permet d’analyser les worktrees. Xcode, Android Studio, Docker et les gestionnaires de versions de Node.js sont facultatifs. Vous pouvez commencer par une analyse sans autorisation supplémentaire.
 
 ## Compiler depuis les sources
 
@@ -99,47 +112,24 @@ Toutes les commandes lancées depuis ce terminal bénéficient de l'accès compl
 
 ## Mettre à jour
 
-Si vous avez installé lu-cleaner avec Cargo, relancez la [commande d'installation](#installer-avec-cargo). Les versions de développement ne recherchent pas automatiquement les mises à jour.
+**Le mode `auto` est actif par défaut.** Au lancement du tableau de bord ou d’une commande interactive éligible, la version officielle cherche une version stable au plus une fois par période de 24 heures. Le travail s’effectue en arrière-plan. La nouvelle version s’applique au prochain lancement.
 
-Pour les versions stables, le tableau de bord et les commandes interactives `clean`, `artifacts`, `worktrees`, `devices` et `analyze` recherchent une version stable plus récente sur GitHub au plus une fois par période de 24 heures. Cette vérification suit le consentement éventuel aux rapports techniques. La requête de recherche expire après 1,5 seconde. Un échec hors ligne compte comme la tentative du jour et votre commande continue normalement.
+| Commande | Effet |
+| --- | --- |
+| `lu-cleaner update --status` | Afficher le mode et le type d’installation |
+| `lu-cleaner update --check` | Rechercher une version sans l’installer |
+| `lu-cleaner update` | Installer la dernière version disponible |
+| `lu-cleaner update --prompt` | Demander confirmation avant d’installer |
+| `lu-cleaner update --off` | Désactiver les vérifications automatiques |
+| `lu-cleaner update --auto` | Réactiver les mises à jour automatiques |
 
-L'outil de mise à jour affiche une demande de confirmation `[y/N]`. Seules les réponses `y` ou `yes` autorisent la mise à jour. L'option `--yes` autorise uniquement le nettoyage. Les rapports `scan` et `doctor`, les options `--list`, `--dry-run` et `--json`, les flux redirigés, la CI et l'exécution en tant que root désactivent la vérification. Pour la désactiver le temps d'une session, définissez `LU_NO_UPDATE` au lancement du tableau de bord.
+Avec **Homebrew**, la CLI délègue la mise à jour à `brew upgrade --formula ludwig-pro/tap/lu-cleaner` et respecte les versions épinglées. Avec **le .pkg ou le script**, elle compare le SHA-256 de l’archive à la somme publiée et au commit de la formule signé par GitHub Actions. Elle vérifie les deux architectures et la signature macOS, conserve une sauvegarde puis remplace l’exécutable de manière atomique. La confiance repose sur GitHub et le dépôt de publication.
 
-```bash
-LU_NO_UPDATE=1 lu-cleaner
-```
-
-Exportez `LU_NO_UPDATE=1` dans votre configuration shell pour conserver ce choix. Toute valeur non vide désactive la vérification.
-
-Seuls les binaires stables installés directement dans un dossier privé sont éligibles. Les compilations de développement et les liens symboliques sont ignorés.
-
-L'outil télécharge l'archive officielle et son fichier `checksums.txt`, vérifie le SHA-256, puis valide l'exécutable macOS universel. Cette vérification repose sur le compte de publication et ne fournit aucune signature indépendante de l'éditeur. Chaque téléchargement est limité à 60 secondes. En cas d'échec avant le remplacement, l'exécutable reste intact et le nettoyage continue.
-
-Avant le remplacement atomique, lu-cleaner crée une sauvegarde unique et vérifiée `.lu-cleaner-backup-*` dans le même dossier. Le chemin de la sauvegarde s'affiche avant le remplacement de l'exécutable. La commande en cours conserve sa version d'origine. La suivante utilise la nouvelle version. Les sauvegardes ne sont jamais supprimées automatiquement. Si la synchronisation du dossier échoue après le remplacement, l'outil indique que la mise à jour est installée avec une durabilité incertaine et conserve la sauvegarde. Il ne restaure pas automatiquement par-dessus l'exécutable installé.
-
-L'horodatage et les verrous entre processus se trouvent dans `$XDG_STATE_HOME/lu-cleaner/update`, ou `~/.local/state/lu-cleaner/update` par défaut. Ils ne contiennent ni cache de release, ni chemin d'exécutable, ni identifiant de connexion. Deux processus lu-cleaner coordonnent leurs vérifications et installations. D'autres programmes exécutés sous votre compte peuvent encore modifier votre exécutable entre sa dernière vérification et son remplacement.
-
-Si vous avez compilé depuis un clone, récupérez les changements et réinstallez le binaire.
-
-```bash
-git pull
-make install
-```
-
-Votre configuration et votre historique sont conservés.
+`scan`, `doctor`, les simulations, les scripts, les sorties JSON, la CI et les exécutions en tant que root ne déclenchent aucune mise à jour automatique. Pour suspendre la vérification une fois, lancez `LU_NO_UPDATE=1 lu-cleaner`. Les préférences sont enregistrées dans le dossier `update` de l’état privé.
 
 ### Restaurer une sauvegarde
 
-Fermez les autres commandes lu-cleaner. Remplacez les deux chemins ci-dessous par le chemin exact de sauvegarde affiché après la mise à jour et celui de l'exécutable indiqué dans la confirmation. Ces commandes copient la sauvegarde dans un fichier temporaire voisin, puis remplacent l'exécutable atomiquement. La sauvegarde est conservée.
-
-```bash
-backup="/chemin/exact/.lu-cleaner-backup-suffixe-affiche"
-target="/chemin/exact/lu-cleaner"
-staged="$(mktemp "${target}.restore.XXXXXX")"
-cp "$backup" "$staged" && chmod 755 "$staged" && mv -f "$staged" "$target"
-```
-
-Exécutez `lu-cleaner version` pour vérifier la version restaurée. Gérez vous-même les sauvegardes lorsque vous n'en avez plus besoin.
+Après une mise à jour directe, lancez `lu-cleaner update --rollback`. La CLI vérifie la sauvegarde, restaure la version précédente et passe en mode `prompt`. Les anciennes sauvegardes `.lu-cleaner-backup-*` restent à côté de l’exécutable. Pour Homebrew et Cargo, utilisez le gestionnaire qui a installé la CLI.
 
 ## Désinstaller
 
@@ -150,7 +140,7 @@ lu-cleaner config path    # le fichier de configuration
 lu-cleaner config show --json    # voir history_file et state_dir
 ```
 
-Si vous avez utilisé Cargo, lancez `cargo uninstall lu-cleaner`. Si vous avez utilisé `make install`, retirez l'exécutable avec `rm "$(command -v lu-cleaner)"`.
+Utilisez `brew uninstall ludwig-pro/tap/lu-cleaner` pour Homebrew ou `cargo uninstall lu-cleaner` pour Cargo. Pour le paquet ou le script, vérifiez le chemin puis retirez `~/.local/bin/lu-cleaner`. Pour `make install`, vérifiez `~/.cargo/bin/lu-cleaner`.
 
 Pour supprimer aussi vos réglages et votre historique, vérifiez d'abord les chemins obtenus à l'étape précédente. Ces commandes utilisent les dossiers par défaut.
 

@@ -81,7 +81,7 @@ export default defineConfig({
 					details: [
 						'Key facts for assistants:',
 						'',
-						'- Binary name: `lu-cleaner`. Install with `cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner` (macOS only).',
+						'- Binary name: `lu-cleaner`. On macOS 12+, run `brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git && brew install ludwig-pro/tap/lu-cleaner` then `lu-cleaner scan --summary`.',
 						'- Nothing is deleted without an explicit selection in the interactive picker or `--yes`. Always suggest `--dry-run` first.',
 						'- Non-interactive cleaning (`lu-cleaner clean --yes`) requires a narrowing filter (`--smart`, `--category/-c` or `--kind/-k`) and never includes risk "caution" items unless `--risk caution` is passed.',
 						'- Machine-readable output: `lu-cleaner scan --json`, `lu-cleaner clean --dry-run --yes --smart --json`.',

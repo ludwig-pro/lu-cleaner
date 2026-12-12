@@ -5,12 +5,27 @@ const { lang, siteTitleHref: root } = Astro.locals.starlightRoute;
 const fr = lang === 'fr';
 const steps = [
 	{
-		name: fr ? 'Installer' : 'Install',
-		info: fr ? 'macOS 12+, Rust, Cargo et outils en ligne de commande de Xcode' : 'macOS 12+, Rust, Cargo and Xcode Command Line Tools',
+		name: 'Homebrew',
+		info: fr ? 'Recommandé sur macOS 12+ · Mises à jour automatiques' : 'Recommended on macOS 12+ · Automatic updates',
 		guide: fr ? 'Guide d’installation' : 'Installation guide',
 		path: 'installation/',
+		cmd: 'brew',
+		args: 'tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git && brew install ludwig-pro/tap/lu-cleaner',
+	},
+	{
+		name: '.pkg',
+		info: fr ? 'Installez la CLI dans ~/.local/bin pour votre compte' : 'Install the CLI in ~/.local/bin for your account',
+		guide: fr ? 'Guide du paquet' : 'Package guide',
+		path: 'installation/#macos-pkg',
+		download: 'https://github.com/ludwig-pro/lu-cleaner/releases/latest/download/lu-cleaner_macOS_universal.pkg',
+	},
+	{
+		name: 'Cargo',
+		info: fr ? 'Compiler avec Rust, Cargo et les outils de Xcode' : 'Build with Rust, Cargo and Xcode Command Line Tools',
+		guide: fr ? 'Guide Cargo' : 'Cargo guide',
+		path: fr ? 'installation/#installer-avec-cargo' : 'installation/#install-with-cargo',
 		cmd: 'cargo',
-		args: 'install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner',
+		args: 'install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.6.0 lu-cleaner',
 	},
 	{
 		name: fr ? 'Analyser' : 'Scan',
@@ -59,7 +74,13 @@ const steps = [
 		{steps.map((step,i) => (
 			<div id={'example-' + i} class="command-example" role="tabpanel" aria-labelledby={'step-' + i} tabindex="0">
 				<p># {step.info}</p>
-				<div class="command-line"><span aria-hidden="true">$</span><code translate="no"><b>{step.cmd}</b>{' ' + step.args}</code></div>
+				{step.download ? (
+					<a class="package-download" href={step.download}>
+						{fr ? 'Télécharger le .pkg universel' : 'Download universal .pkg'} <Icon name="download" size="1.1rem" />
+					</a>
+				) : (
+					<div class="command-line"><span aria-hidden="true">$</span><code translate="no"><b>{step.cmd}</b>{' ' + step.args}</code></div>
+				)}
 			</div>
 		))}
 	</div>
@@ -82,6 +103,7 @@ const steps = [
 			}
 			function select(index: number) {
 				active = index;
+				copy.hidden = !panels[index].querySelector('code');
 				for (const [i, tab] of tabs.entries()) {
 					tab.setAttribute('aria-selected', String(i === active));
 					tab.tabIndex = i === active ? 0 : -1;

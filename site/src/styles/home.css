@@ -211,3 +211,16 @@
 	/* Keep the tabs still when the guide title changes languages or length. */
 	.block-heading { flex-direction: column; align-items: flex-start; }
 }
+
+.package-download { display: inline-flex; gap: .6rem; align-items: center; color: #b6c4ff; font-weight: 600; }
+@media (max-width: 33rem) {
+	.command-bar { position: relative; height: auto; }
+	.command-tabs { width: 100%; display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 0; }
+	.command-tabs button { height: 2.75rem; }
+	.command-bar .copy { position: absolute; bottom: .1rem; right: 1rem; }
+	.command-bar .copy:not([data-feedback]) span { position: static; clip-path: none; width: auto; height: auto; }
+}
+@media (max-width: 23rem) {
+	.command-bar .copy { right: .45rem; }
+	.command-bar .copy:not([data-feedback]) span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}

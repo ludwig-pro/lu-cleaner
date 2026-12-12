@@ -51,7 +51,27 @@ The application builds as one Rust executable. The default `fast` profile uses e
 - On macOS the scanner uses bulk metadata reads, APFS clone information and FSEvents history. A missing or incomplete history triggers a fresh measurement. Cleanup always remeasures on disk.
 - See the [benchmark protocol and measurements](docs/SCAN_NATIVE_RUST.md) for the comparison with the previous CLI. The older demos above illustrate the previous interface.
 
-This is a development build. Validate it on a disposable macOS fixture before using it on a real home directory. Some tools offer fewer cleanup actions than earlier versions. For example, Conda package caches and unidentified simulators require manual review.
+Some tools offer fewer cleanup actions than earlier versions. For example, Conda package caches and unidentified simulators require manual review.
+
+## Install on macOS
+
+Use Homebrew on macOS 12 or later, on Apple silicon or Intel.
+
+```bash
+brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git
+brew install ludwig-pro/tap/lu-cleaner
+lu-cleaner scan --summary
+```
+
+Alternatively, download the [universal .pkg](https://github.com/ludwig-pro/lu-cleaner/releases/latest/download/lu-cleaner_macOS_universal.pkg) or [install script](https://github.com/ludwig-pro/lu-cleaner/releases/latest/download/install.sh) for `~/.local/bin`. See [installation and updates](https://ludwig-pro.github.io/lu-cleaner/getting-started/installation/) for PATH setup and Gatekeeper notes.
+
+Build the tagged release with Cargo using the following command.
+
+```bash
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.6.0 lu-cleaner
+```
+
+Official binaries **update automatically by default** during interactive sessions, at most once per 24 hours. Homebrew upgrades go through Homebrew. Direct updates verify the release digest against the signed tap commit, check the executable and keep a backup. Run `lu-cleaner update --status`, choose `--prompt`, `--off` or `--auto`, or use `--rollback` after a direct upgrade. Reports and simulations skip automatic checks. Cargo and local builds stay under your control.
 
 ## Install from source
 
@@ -66,7 +86,7 @@ make build
 make install
 ```
 
-The default installation directory is `~/.cargo/bin`. Directly installed stable macOS releases can check GitHub for updates during interactive sessions. Installation requires a separate confirmation and keeps a backup. Set `LU_NO_UPDATE=1` to skip checks. Development builds skip them automatically.
+The default destination for `make install` is `~/.cargo/bin`.
 
 ## Quick start
 
