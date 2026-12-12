@@ -3,8 +3,9 @@ class LuCleaner < Formula
   homepage "https://ludwig-pro.github.io/lu-cleaner/"
   url "https://github.com/ludwig-pro/lu-cleaner/releases/download/v0.6.0/lu-cleaner_macOS_universal.tar.gz"
   version "0.6.0"
-  sha256 "1efc07af9c7f311da3d71da0c1e873c8347a9ae8e5d2403e4df54d3f80c20571"
+  sha256 "d37551c1d6da3e20b72e9ac3f5a9fcdb5d3f1fb68f5e8570fc74ab058b7f4fb5"
   license "MIT"
+  revision 1
 
   depends_on macos: :monterey
 
