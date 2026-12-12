@@ -1,9 +1,12 @@
 [package]
 name = "lu-cleaner"
-version = "0.4.0-dev"
+version = "0.6.0"
 edition = "2021"
 license = "MIT"
 description = "Inspect and clean developer disk usage on macOS"
+repository = "https://github.com/ludwig-pro/lu-cleaner"
+homepage = "https://ludwig-pro.github.io/lu-cleaner/"
+include = ["src/**", "data/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
 publish = false
 
 [dependencies]

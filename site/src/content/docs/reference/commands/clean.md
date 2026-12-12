@@ -38,7 +38,7 @@ lu-cleaner clean
 ```bash
 lu-cleaner clean                                   # interactive picker, nothing preselected
 lu-cleaner clean --smart                           # picker with the recommended items preselected
-lu-cleaner clean --yes --smart --dry-run           # what smart select would do
+lu-cleaner clean --dry-run --yes --smart           # what smart select would do
 lu-cleaner clean --yes --smart                     # clean the recommended items
 lu-cleaner clean -y -c artifacts --older-than 30d  # stale node_modules, Pods, builds
 lu-cleaner clean -y -k node_modules --min-size 200MB

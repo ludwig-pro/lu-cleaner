@@ -22,9 +22,11 @@ export default defineConfig({
 			social: [{ icon: 'github', label: 'GitHub', href: repo }],
 			editLink: { baseUrl: `${repo}/edit/main/site/` },
 			lastUpdated: true,
-			customCss: ['./src/styles/custom.css'],
+			disable404Route: true,
+			customCss: ['./src/styles/custom.css', './src/styles/home.css', './src/styles/articles.css'],
 			components: {
 				Header: './src/components/Header.astro',
+				PageTitle: './src/components/PageTitle.astro',
 				Hero: './src/components/Hero.astro',
 				ThemeProvider: './src/components/ThemeProvider.astro',
 				ThemeSelect: './src/components/ThemeSelect.astro',
@@ -75,16 +77,16 @@ export default defineConfig({
 				starlightLlmsTxt({
 					projectName: 'lu-cleaner',
 					description:
-						'lu-cleaner is a Go CLI + terminal UI (macOS) that frees disk space on developer machines: git worktrees left by AI coding agents (Codex, Cursor, Conductor, Claude Code), project artifacts (node_modules, Pods, iOS/Android builds), iOS simulators and runtimes, Android emulators and SDK packages, JS package-manager caches and node versions, Xcode data, IDE caches and AI tools data.',
+						'lu-cleaner is a Rust CLI with a terminal UI (macOS) that frees disk space on developer machines: git worktrees left by AI coding agents (Codex, Cursor, Conductor, Claude Code), project artifacts (node_modules, Pods, iOS/Android builds), iOS simulators and runtimes, Android emulators and SDK packages, JS package-manager caches and node versions, Xcode data, IDE caches and AI tools data.',
 					details: [
 						'Key facts for assistants:',
 						'',
-						'- Binary name: `lu-cleaner`. Install with `go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest` (macOS only).',
+						'- Binary name: `lu-cleaner`. On macOS 12+, run `brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git && brew install ludwig-pro/tap/lu-cleaner` then `lu-cleaner scan --summary`.',
 						'- Nothing is deleted without an explicit selection in the interactive picker or `--yes`. Always suggest `--dry-run` first.',
 						'- Non-interactive cleaning (`lu-cleaner clean --yes`) requires a narrowing filter (`--smart`, `--category/-c` or `--kind/-k`) and never includes risk "caution" items unless `--risk caution` is passed.',
-						'- Machine-readable output: `lu-cleaner scan --json`, `lu-cleaner clean --yes --smart --dry-run --json`.',
+						'- Machine-readable output: `lu-cleaner scan --json`, `lu-cleaner clean --dry-run --yes --smart --json`.',
 						'- Risk levels: safe (pure cache) < moderate (regenerable, costs time) < caution (may hold user data) < never (report only).',
-						'- Worktrees are removed with `git worktree remove` (branch kept); uncommitted changes and commits on no branch block removal unless `--force`.',
+						'- Worktrees are removed with `git worktree remove` (branch kept); uncommitted changes require `--force`. Commits on no branch block removal.',
 					].join('\n'),
 					customSets: [
 						{

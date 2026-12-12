@@ -71,7 +71,7 @@ lu-cleaner lists one item per folder and names it after the workspace recorded i
 Both are <span class="risk safe">safe</span>: the next build recreates everything, at the cost of a full rebuild and re-indexing. Because DerivedData is a pure cache, smart select recommends every folder, **including the project you are building today**. If you want to keep incremental builds, deselect that project after pressing `a` in the picker, or only target folders you have not built for a while:
 
 ```bash
-lu-cleaner clean --yes -k xcode-derived-data --older-than 14d --dry-run
+lu-cleaner clean --dry-run --yes -k xcode-derived-data --older-than 14d
 ```
 
 A few details:
@@ -198,7 +198,7 @@ The simulator item itself says *Its size includes the XCTest recordings listed s
 To clean only recordings from a script:
 
 ```bash
-lu-cleaner clean --yes -k ios-simulator-attachments --dry-run
+lu-cleaner clean --dry-run --yes -k ios-simulator-attachments
 ```
 
 ### Logs and caches inside simulators
@@ -283,7 +283,7 @@ The picker keys are listed in [Keyboard shortcuts](/lu-cleaner/reference/keyboar
 
 ```bash
 # The plan smart select would run; nothing is deleted
-lu-cleaner clean --yes --smart -c xcode,simulators --dry-run
+lu-cleaner clean --dry-run --yes --smart -c xcode,simulators
 
 # Only XCTest recordings
 lu-cleaner clean --yes -k ios-simulator-attachments

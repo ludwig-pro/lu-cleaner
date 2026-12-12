@@ -1,1 +1,33 @@
-{/* No theme switch: both desktop and mobile use the same light palette. */}
+---
+import { Icon } from '@astrojs/starlight/components';
+const fr = Astro.locals.starlightRoute.lang === 'fr';
+---
+
+<button class="lu-theme icon-control" type="button" aria-label={fr ? 'Changer de thème' : 'Switch theme'}>
+	<Icon name="moon" size="1.25rem" class="moon"/>
+	<Icon name="sun" size="1.25rem" class="sun"/>
+</button>
+
+<script>
+	const root = document.documentElement;
+	const controls = document.querySelectorAll<HTMLButtonElement>('.lu-theme');
+	const sync = () => {
+		for (const button of controls) {
+			const dark = root.dataset.theme === 'dark';
+			const fr = root.lang === 'fr';
+			const label = dark ? (fr ? 'Passer au thème clair' : 'Switch to light theme')
+				: (fr ? 'Passer au thème sombre' : 'Switch to dark theme');
+			button.setAttribute('aria-label', label);
+			button.title = label;
+		}
+	};
+	sync();
+	for (const button of controls) {
+		button.addEventListener('click', () => {
+			const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+			root.dataset.theme = theme;
+			try { localStorage.setItem('starlight-theme', theme); } catch {}
+			sync();
+		});
+	}
+</script>

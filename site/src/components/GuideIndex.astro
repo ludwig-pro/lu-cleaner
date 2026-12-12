@@ -1,0 +1,53 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import PixelIcon from './PixelIcon.astro';
+const { lang, siteTitleHref: root } = Astro.locals.starlightRoute;
+const fr = lang === 'fr';
+const topics = [
+	{
+		icon: 'folder',
+		title: fr ? 'Guides pratiques' : 'Task guides',
+		links: [
+			['getting-started/first-cleanup', 'Your first cleanup', 'Premier nettoyage'],
+			['guides/ai-worktrees', 'Git worktrees', 'Worktrees Git'],
+			['guides/react-native-projects', 'React Native projects', 'Projets React Native'],
+			['guides/ios-simulators-xcode', 'iOS simulators & Xcode', 'Simulateurs iOS et Xcode'],
+			['guides/android', 'Android & Gradle', 'Android et Gradle'],
+		],
+	},
+	{
+		icon: 'shell',
+		title: fr ? 'Référence CLI' : 'CLI reference',
+		links: [
+			['reference/commands/lu-cleaner', 'Commands and flags', 'Commandes et options'],
+			['reference/configuration', 'Configuration', 'Configuration'],
+			['reference/keyboard-shortcuts', 'Keyboard shortcuts', 'Raccourcis clavier'],
+			['reference/json-output', 'JSON output', 'Sortie JSON'],
+			['guides/automation', 'Automation', 'Automatisation'],
+		],
+	},
+	{
+		icon: 'shield',
+		title: fr ? 'Sécurité' : 'Safety & behavior',
+		links: [
+			['concepts/safety', 'Safety checks', 'Protections'],
+			['concepts/risk-and-smart-select', 'Risk levels & smart select', 'Risques et sélection intelligente'],
+			['reference/scanners', 'What gets scanned', 'Ce qui est analysé'],
+			['guides/disk-space-not-freed', 'Missing disk space', 'Espace non récupéré'],
+			['about/faq', 'Frequently asked questions', 'Questions fréquentes'],
+		],
+	},
+] as const;
+---
+<nav id="guides" class="lu-inner guide-index" aria-label={fr ? 'Parcourir la documentation' : 'Browse documentation'}>
+	{topics.map((topic, index) => (
+		<div class="topic" id={index === 0 ? (fr ? 'la-bonne-trajectoire-pour-commencer' : 'find-your-starting-line') : undefined}>
+			<h2><PixelIcon name={topic.icon} />{topic.title}</h2>
+			<ul>
+				{topic.links.map(([path, enLabel, frLabel]) => (
+					<li><a href={root + path + '/'}>{fr ? frLabel : enLabel}<Icon name="right-caret" size="1rem" /></a></li>
+				))}
+			</ul>
+		</div>
+	))}
+</nav>

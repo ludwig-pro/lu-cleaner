@@ -93,7 +93,7 @@ The full list, item kind by item kind, is in the [scanners reference](/lu-cleane
 
 ```bash
 lu-cleaner scan --smart                        # what smart select would pick, nothing deleted
-lu-cleaner clean --yes --smart --dry-run       # the same, as a cleaning plan with re-checks
+lu-cleaner clean --dry-run --yes --smart       # the same, as a cleaning plan with re-checks
 lu-cleaner clean --yes --smart -c artifacts    # clean only the recommended project artifacts
 ```
 
@@ -110,9 +110,9 @@ Smart select is a starting point you opt into, never a requirement.
 - **Script it without smart select.** `clean --yes` accepts any narrowing filter instead of `--smart`:
 
 ```bash
-lu-cleaner clean --yes -c artifacts --older-than 30d --dry-run   # every stale artifact, recommended or not
+lu-cleaner clean --dry-run --yes -c artifacts --older-than 30d   # every stale artifact, recommended or not
 lu-cleaner clean --yes -k node_modules --min-size 200MB --dry-run
-lu-cleaner clean --yes -c worktrees --risk caution --dry-run     # caution and warned items need an explicit --risk
+lu-cleaner clean --dry-run --yes -c worktrees --risk caution     # caution and warned items need an explicit --risk
 ```
 
 All keys are listed in [Keyboard shortcuts](/lu-cleaner/reference/keyboard-shortcuts/).

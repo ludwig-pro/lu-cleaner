@@ -259,13 +259,13 @@ These fixed locations come from the [catalog](/lu-cleaner/reference/catalog/):
 
 ```bash
 # The plan smart select would run; nothing is deleted
-lu-cleaner clean --yes --smart -c android --dry-run
+lu-cleaner clean --dry-run --yes --smart -c android
 
 # Unused system images (x86 images on Apple Silicon included)
 lu-cleaner clean --yes --smart -k android-system-image
 
 # Gradle distributions and per-version caches no project needs
-lu-cleaner clean --yes --smart -k android-gradle-dist,android-gradle-version-cache --dry-run
+lu-cleaner clean --dry-run --yes --smart -k android-gradle-dist,android-gradle-version-cache
 
 # Gradle temp files and daemon logs
 lu-cleaner clean --yes -k android-gradle-tmp,android-gradle-daemon-logs

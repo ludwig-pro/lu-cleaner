@@ -3,85 +3,79 @@ title: lu-cleaner
 description: Free disk space on a macOS developer machine — AI agent worktrees, node_modules, Pods, iOS/Android builds, simulators, emulators, package-manager caches and AI tools data.
 template: splash
 hero:
-  tagline: Reclaim the space taken by worktrees, dependencies and builds. A precise tool for developers moving fast — without leaving their Mac behind.
-
+  tagline: Free up space on your Mac from the command line. Find unused worktrees, build artifacts, simulators, and caches, then choose what to remove.
 ---
 
-import { Card, CardGrid, LinkCard, Tabs, TabItem } from '@astrojs/starlight/components';
+import { Card, CardGrid, Icon, Tabs, TabItem } from '@astrojs/starlight/components';
 
 <figure className="lu-demo" id="demo">
 	<div className="lu-demo-heading">
-		<p className="lu-section-label">[ DEMO ] THE DASHBOARD</p>
-		<p className="lu-demo-hint">Scan. Select. Breathe.</p>
+		<h2>See the dashboard in action</h2>
+		<span>Demo with sample data</span>
 	</div>
-	<div className="lu-demo-frame">
 	<video preload="none" playsinline controls poster="/lu-cleaner/demos/dashboard.jpg" width="1200" height="720" aria-label="Demo of the lu-cleaner dashboard: the scan streams in and nothing is selected, the Worktrees category shows the details of each AI agent worktree, the a key smart-selects the recommended project artifacts and space adds one more by hand, the confirmation dialog lists what will be cleaned, and the summary shows the freed space." style={{ display: 'block', width: '100%', height: 'auto' }}>
 		<source src="/lu-cleaner/demos/dashboard.mp4" type="video/mp4" />
 		<img src="/lu-cleaner/demos/dashboard.gif" alt="Demo of the lu-cleaner dashboard: the scan streams in and nothing is selected, the Worktrees category shows the details of each AI agent worktree, the a key smart-selects the recommended project artifacts and space adds one more by hand, the confirmation dialog lists what will be cleaned, and the summary shows the freed space." width="1200" height="720" />
 	</video>
-	</div>
-	<figcaption><code>lu-cleaner</code> on a demo home folder: scan, AI agent worktrees, project artifacts, confirmation, summary. The data is synthetic, hence sizes in MB; on a real machine, count in GB.</figcaption>
+	<figcaption><code>lu-cleaner</code> before the Rust rewrite. This recording shows how to select items and confirm a cleanup. The current interface looks a little different.</figcaption>
 </figure>
 
-## Your stack moves fast. So should your cleanup.
+<span id="your-stack-moves-fast-so-should-your-cleanup"></span>
 
-AI coding agents changed what fills a developer's disk. Every Codex, Cursor, Conductor or Claude Code task can spawn a **git worktree** with its own `node_modules`, `ios/Pods` and Android build. Simulators silently collect gigabytes of UI-test recordings. Package managers keep several global caches and node versions. General-purpose cleaners either don't know these places, or deliberately stay away from them.
+## What lu-cleaner scans
 
-lu-cleaner knows them — and knows which ones are safe to remove.
+One project can take up space in several worktrees, simulators, and build caches. The report groups these files by category so you can decide what to keep.
 
 <CardGrid>
-	<Card title="AI agent worktrees" icon="seti:git">
-		Finds every linked worktree (Codex, Cursor, Conductor, Claude Code, manual), shows its branch and status — clean, dirty, unpushed, merged, orphaned — and removes finished ones with `git worktree remove`. Branches are always kept.
+	<Card title="Git worktrees" icon="seti:git">
+		Find linked worktrees created by you or by agents such as Codex and Claude Code. Check the branch and local changes before removing a worktree.
 	</Card>
-	<Card title="React Native aware" icon="seti:react">
-		npkill-style scan of `node_modules`, `ios/Pods`, `ios/build`, `android/app/build`, `.gradle`, `.cxx`, `.expo`… with marker files and git-ignore checks so a folder named `build` that is source code is never touched.
+	<Card title="React Native projects" icon="seti:react">
+		Locate dependencies and build output in `node_modules`, `ios/Pods`, `ios/build`, and `android/app/build`. Allow time to rebuild them.
 	</Card>
-	<Card title="Simulators & emulators" icon="laptop">
-		iOS simulators, runtimes, orphan device folders, XCTest recordings and unified logs; Android AVDs, unused system images, NDKs and Gradle distributions — including SDKs on external drives.
+	<Card title="Simulators and emulators" icon="laptop">
+		Review iOS devices and runtimes, XCTest recordings, Android emulators, system images, and Gradle distributions.
 	</Card>
-	<Card title="Safe by design" icon="approve-check">
-		Every path is re-checked right before deletion: protected credentials and configs, inode identity, running apps, open databases, processes working inside, uncommitted work. Dry-run everywhere.
+	<Card title="Checks before deletion" icon="approve-check">
+		lu-cleaner rechecks paths, active processes, and Git status before removal. Review the [safety checks](/lu-cleaner/concepts/safety/) before cleaning.
 	</Card>
-	<Card title="Fast" icon="rocket">
+	<Card title="Scan speed" icon="rocket">
 		Rust workers read macOS metadata in batches. Scans use `fast` by default. Choose `--scan-mode eco` to leave more resources for other apps.
 	</Card>
-	<Card title="Scriptable & LLM-friendly" icon="document">
-		`--json` everywhere, strict rules for non-interactive `--yes`, and this documentation is available as [llms.txt](/lu-cleaner/llms.txt) for your coding assistant.
+	<Card title="Scripts and coding assistants" icon="document">
+		Add `--json` to the `scan` command for a machine-readable report. Coding assistants can read this documentation through [llms.txt](/lu-cleaner/llms.txt).
 	</Card>
 </CardGrid>
 
-## Take the wheel.
+<span id="take-the-wheel"></span>
+
+## Command examples
 
 <Tabs>
 	<TabItem label="Interactive">
-		```bash
-		cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
+		```bash wrap
+		brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git && brew install ludwig-pro/tap/lu-cleaner
 		lu-cleaner            # dashboard: you pick what to remove, nothing is preselected
 		lu-cleaner clean --smart   # same, but starts with the recommended items selected
 		```
 	</TabItem>
 	<TabItem label="One category">
-		```bash
+		```bash wrap
 		lu-cleaner clean              # the picker again, nothing preselected
 		lu-cleaner worktrees          # only git worktrees
 		lu-cleaner artifacts          # only node_modules, Pods, builds…
 		```
 	</TabItem>
 	<TabItem label="Scripted">
-		```bash
+		```bash wrap
 		lu-cleaner scan --json > report.json
-		lu-cleaner clean --yes --smart --dry-run   # the plan, nothing deleted
-		lu-cleaner clean --yes --smart             # clean the recommended items
+		lu-cleaner clean --dry-run --yes --smart   # the plan, nothing deleted
 		```
-		<img src="/lu-cleaner/demos/scan.gif" alt="Demo of lu-cleaner scan --summary followed by lu-cleaner clean --yes --smart --dry-run, which prints the plan and deletes nothing." loading="lazy" width="1200" height="720" style={{ display: 'block', width: '100%', height: 'auto' }} />
+
+		This preview leaves files in place. Removing `--dry-run` runs the cleanup **without another confirmation**. Read the [scripting guide](/lu-cleaner/guides/automation/) before automating it.
+
+		<img src="/lu-cleaner/demos/scan.gif" alt="Demo of lu-cleaner scan --summary followed by lu-cleaner clean --dry-run --yes --smart, which prints the plan and deletes nothing." loading="lazy" width="1200" height="720" style={{ display: 'block', width: '100%', height: 'auto' }} />
 	</TabItem>
 </Tabs>
 
-## Find your starting line.
-
-<CardGrid>
-	<LinkCard title="Installation" href="/lu-cleaner/getting-started/installation/" description="Cargo, from source, shell alias." />
-	<LinkCard title="Your first cleanup" href="/lu-cleaner/getting-started/first-cleanup/" description="A guided tour of the dashboard." />
-	<LinkCard title="Clean up AI agent worktrees" href="/lu-cleaner/guides/ai-worktrees/" description="Remove finished worktrees, strip the rest." />
-	<LinkCard title="Safety model" href="/lu-cleaner/concepts/safety/" description="What lu-cleaner will never delete, and why." />
-</CardGrid>
+<a className="more return" href="https://github.com/ludwig-pro/lu-cleaner"><Icon name="github" size="1.1rem" /> View lu-cleaner on GitHub</a>

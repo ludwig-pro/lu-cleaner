@@ -2,16 +2,30 @@
 import SiteTitle from '@astrojs/starlight/components/SiteTitle.astro';
 import Search from '@astrojs/starlight/components/Search.astro';
 import LanguageSelect from '@astrojs/starlight/components/LanguageSelect.astro';
+import { Icon } from '@astrojs/starlight/components';
+import ThemeSelect from './ThemeSelect.astro';
 
-const fr = Astro.locals.starlightRoute.lang === 'fr';
-const root = `${import.meta.env.BASE_URL}${fr ? 'fr/' : ''}`;
+const { lang, siteTitleHref: root } = Astro.locals.starlightRoute;
+const fr = lang === 'fr';
+const section = Astro.url.pathname.slice(root.length).split('/')[0];
+const links = [
+	{ label: 'Docs', href: root, active: !['guides', 'reference'].includes(section) },
+	{ label: 'Guides', href: root + '#guides', active: section === 'guides' },
+	{ label: fr ? 'Référence CLI' : 'CLI reference', href: root + 'reference/commands/lu-cleaner/', active: section === 'reference' },
+];
 ---
 
 <div class="lu-header">
-	<div class="lu-brand"><SiteTitle /><span class="lu-docs-label">DOCS</span></div>
-	<nav class="lu-header-links" aria-label={fr ? 'Navigation principale' : 'Main navigation'}>
-		<a href={`${root}getting-started/installation/`}>{fr ? 'Démarrer' : 'Get started'} <span aria-hidden="true">↗</span></a>
-		<a href="https://github.com/ludwig-pro/lu-cleaner">GitHub <span aria-hidden="true">↗</span></a>
+	<SiteTitle />
+	<nav class="lu-pages" aria-label={fr ? 'Navigation principale' : 'Main navigation'}>
+		{links.map(link => <a href={link.href} aria-current={link.active ? 'location' : undefined}>{link.label}</a>)}
 	</nav>
-	<div class="lu-header-tools"><Search /><div class="lu-language"><LanguageSelect /></div></div>
+	<div class="lu-find"><Search /></div>
+	<div class="lu-tools">
+		<a class="icon-control repo" href="https://github.com/ludwig-pro/lu-cleaner" aria-label="lu-cleaner GitHub" title="GitHub">
+			<Icon name="github" size="1.25rem" />
+		</a>
+		<div class="lu-language"><LanguageSelect /></div>
+		<ThemeSelect />
+	</div>
 </div>

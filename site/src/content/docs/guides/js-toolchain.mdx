@@ -16,7 +16,7 @@ Almost everything here is regenerable. What you pay after cleaning is a re-downl
 ```bash
 lu-cleaner scan -c js                        # what takes space; nothing is touched
 lu-cleaner clean -c js                       # picker: nothing selected, press a for the recommended items
-lu-cleaner clean --yes --smart -c js --dry-run   # the recommended plan, for scripts
+lu-cleaner clean --dry-run --yes --smart -c js   # the recommended plan, for scripts
 ```
 
 A typical scan (sizes are illustrative):
@@ -270,13 +270,13 @@ The [catalog](/lu-cleaner/reference/catalog/) also covers node-gyp headers, nvm,
 
 ```bash
 # The plan smart select would run; nothing is deleted
-lu-cleaner clean --yes --smart -c js --dry-run
+lu-cleaner clean --dry-run --yes --smart -c js
 
 # Only Metro, Haste and Jest caches
 lu-cleaner clean --yes -k js-metro-cache,js-metro-file-maps,js-jest-cache
 
 # Unreferenced Node versions only
-lu-cleaner clean --yes --smart -k node-version --dry-run
+lu-cleaner clean --dry-run --yes --smart -k node-version
 ```
 
 :::caution[Always narrow clean --yes]

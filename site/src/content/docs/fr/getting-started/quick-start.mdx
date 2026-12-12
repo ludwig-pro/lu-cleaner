@@ -1,190 +1,116 @@
 ---
 title: Démarrage rapide
-description: Un tour de lu-cleaner en cinq minutes, qui analyse votre disque, ouvre le tableau de bord, répète un nettoyage en simulation, nettoie les éléments recommandés et vérifie le résultat.
+description: Lisez les résultats de la première analyse, explorez le tableau de bord et simulez un nettoyage avant de choisir quoi supprimer.
 sidebar:
   order: 2
 ---
 
-import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
+import { LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Ce tour prend environ cinq minutes. Rien n'est supprimé avant l'étape 4, et l'étape 4 ne retire que les éléments que recommande la sélection intelligente (des caches sans risque et des données régénérables que vous n'avez pas utilisés depuis un moment), parce que vous le demandez avec `--smart`. Si vous préférez choisir élément par élément, le tableau de bord de l'étape 2 s'ouvre sans rien de sélectionné.
+Après avoir [installé lu-cleaner](/lu-cleaner/fr/getting-started/installation/), lancez une analyse pour estimer l'espace récupérable. Vous pouvez vous arrêter après la simulation sans supprimer un seul fichier.
 
-Il suppose que lu-cleaner est [installé](/lu-cleaner/fr/getting-started/installation/). Les tailles ci-dessous sont données à titre d'illustration.
+## Lire le rapport
 
-<Steps>
+```bash wrap
+lu-cleaner scan --summary
+```
 
-1. **Voir où part l'espace**
+L'analyse utilise le mode `fast` par défaut. Elle laisse vos fichiers en place et affiche une ligne par catégorie contenant des résultats. Voici un exemple de rapport.
 
-   ```bash
-   lu-cleaner scan --summary
-   ```
+<div class="terminal sample">
+<span class="acc">Worktrees</span> 3.2 GB   2 items
+<span class="acc">Project artifacts</span> 2.9 GB   5 items
+<span class="acc">Xcode</span> 1.1 GB   3 items
+10 items · <span class="cy">7.2 GB reclaimable</span> · <span class="ok">4.0 GB recommended</span> · 824 ms
+</div>
 
-   `scan` fonctionne en lecture seule. Il lance tous les scanners et affiche une ligne par catégorie :
+- **Reclaimable** indique l'espace que vous pourriez récupérer en nettoyant tous les éléments admissibles. Le nombre d'éléments inclut aussi ceux qui sont signalés à titre informatif, mais leur taille est exclue de l'estimation.
+- **Recommended** indique la part retenue par la [sélection intelligente](/lu-cleaner/fr/concepts/risk-and-smart-select/). Ici, elle représente 4 Go sur les 7,2 Go récupérables. Rien n'a été supprimé.
+- **ms** indique la durée de l'analyse en millisecondes. La première analyse peut prendre plus de temps sur un Mac avec de nombreux projets.
 
-   <div class="terminal">
-   <span class="dim">$ </span>lu-cleaner scan \-\-summary
-   <span class="dim">CATEGORY                 SIZE  ITEMS   RECOMMENDED</span>
-   <span class="acc">🌳 Worktrees        </span>  42.8 GB     31  <span class="cy"> 11.6 GB (9)</span>
-   <span class="acc">📦 Project artifacts</span>  36.4 GB    118  <span class="cy">9.20 GB (38)</span>
-   <span class="acc">📱 iOS Simulators   </span>  24.1 GB     14  <span class="cy"> 8.70 GB (6)</span>
-   <span class="acc">🔨 Xcode            </span>  18.6 GB     12  <span class="cy"> 15.2 GB (5)</span>
-   <span class="acc">🤖 Android          </span>  14.3 GB     19  <span class="cy"> 3.40 GB (7)</span>
-   <span class="acc">🧠 AI tools         </span>  12.9 GB     57  <span class="cy">4.10 GB (22)</span>
-   <span class="acc">🟨 JS toolchain     </span>  17.2 GB     48  <span class="cy">12.3 GB (27)</span>
-   <span class="acc">🧩 IDEs             </span>  3.10 GB     15  <span class="cy">2.60 GB (11)</span>
-   <span class="acc">💻 System           </span>  6.40 GB     25  <span class="cy"> 1.90 GB (6)</span>
-   &nbsp;
-   Total 176 GB in 331 items · <span class="cy">★ 69.0 GB</span> recommended (131 items)
-   <span class="dim">Disk: 43.0 GB free of 494 GB (91% used)</span>
-   → run: lu-cleaner clean \-\-smart
-   </div>
+Retirez `--summary` pour voir les 15 éléments les plus volumineux de chaque catégorie. Une étoile ★ signale les recommandations. Ajoutez `--all` pour tout afficher ou utilisez `-c` pour cibler certaines catégories.
 
-   - **SIZE** correspond à l'espace que libérerait le nettoyage de tous les éléments de la catégorie (hors entrées en rapport seul).
-   - **RECOMMENDED** correspond à ce que la *sélection intelligente* (smart select) choisirait, avec le nombre d'éléments. Le ★ signale les mêmes éléments dans le rapport détaillé.
+```bash wrap
+lu-cleaner scan -c worktrees,artifacts
+```
 
-   La première analyse peut prendre une minute ou plus sur une machine chargée : elle mesure des milliers de dossiers. Retirez `--summary` pour lister les 15 plus gros éléments de chaque catégorie, ajoutez `--all` pour tout lister, ou restreignez avec `-c` :
+## Explorer le tableau de bord
 
-   ```bash
-   lu-cleaner scan -c worktrees,artifacts
-   ```
+Essayez le tableau de bord interactif en mode simulation. Même si vous confirmez votre sélection, les fichiers restent en place.
 
-2. **Ouvrir le tableau de bord**
+```bash wrap
+lu-cleaner --dry-run
+```
 
-   ```bash
-   lu-cleaner
-   ```
+Après l'analyse, l'en-tête indique **0 selected**. Ouvrez une catégorie pour examiner les chemins des fichiers.
 
-   Sans commande, lu-cleaner ouvre le tableau de bord interactif. Les catégories se remplissent au fur et à mesure que les scanners terminent. Une fois l'analyse finie, **rien n'est sélectionné** : le pied de page indique « nothing selected » et la ligne d'état vous rappelle comment choisir. Sélectionnez ce que vous voulez supprimer avec `space` (un élément, ou une catégorie entière), ou appuyez sur `a` pour sélectionner les éléments recommandés et voir ce qu'elle a choisi. Appuyez ensuite sur `d`. Rien n'est supprimé tant que vous ne confirmez pas.
+| Touche | Action |
+| --- | --- |
+| `↑` `↓` / `Entrée` | Se déplacer / ouvrir une catégorie |
+| `Espace` | Sélectionner ou désélectionner un élément dans une catégorie |
+| `a` / `u` | Ajouter les recommandations de la vue actuelle / vider la sélection |
+| `d` / `Échap` | Vérifier la sélection / annuler la confirmation |
+| `?` / `q` | Afficher l'aide / quitter |
 
-   | Touche | Action |
-   | --- | --- |
-   | `↑` `↓` / `enter` | Se déplacer / ouvrir une catégorie |
-   | `space` | Sélectionner ou désélectionner l'élément sous le curseur (sur une catégorie : tout sauf les éléments caution) |
-   | `a` | Sélection intelligente sur la vue actuelle : sélectionne les éléments recommandés |
-   | `d` | Nettoyer la sélection (affiche le total et demande une confirmation) |
-   | `?` / `q` | Aide / quitter |
+Appuyez sur `q` pour quitter le tableau de bord. Pour un nettoyage interactif réel, lancez `lu-cleaner` et vérifiez chaque élément avant de confirmer. Consultez [Votre premier nettoyage](/lu-cleaner/fr/getting-started/first-cleanup/) et les [raccourcis clavier](/lu-cleaner/fr/reference/keyboard-shortcuts/).
 
-   Appuyez sur `q` pour sortir sans rien toucher. [Votre premier nettoyage](/lu-cleaner/fr/getting-started/first-cleanup/) détaille chaque écran, et [Raccourcis clavier](/lu-cleaner/fr/reference/keyboard-shortcuts/) liste toutes les touches.
+## Simuler un nettoyage
 
-   :::tip
-   `lu-cleaner --dry-run` ouvre le même tableau de bord en mode simulation : vous pouvez sélectionner et « nettoyer » librement, rien n'est touché.
-   :::
+Vous pouvez aussi simuler le nettoyage directement dans le terminal. `--yes` évite le sélecteur interactif, `--smart` retient les recommandations et **`--dry-run` empêche toute suppression**.
 
-3. **Répéter le nettoyage recommandé**
+```bash wrap
+lu-cleaner clean --dry-run --yes --smart
+```
 
-   ```bash
-   lu-cleaner clean --yes --smart --dry-run
-   ```
+lu-cleaner vérifie à nouveau les chemins sélectionnés. Il recherche les processus actifs, les changements survenus depuis l'analyse et les risques liés aux worktrees Git, comme les modifications non validées et les commits sans branche. Voici un exemple de simulation.
 
-   `--yes` nettoie sans passer par le sélecteur, `--smart` ne garde que les éléments recommandés, et `--dry-run` (`-n`) ne supprime rien. La sortie affiche le plan exact, suivi de ce qui se passerait :
+<div class="terminal sample">
+<span class="cy">dry-run</span>       2.5 GB  shop › feature/login
+<span class="warn">skipped</span>       1.5 GB  web › node_modules  process in use or unavailable
+2 items · 2.5 GB estimated freed · 0 B to Trash
+</div>
 
-   <div class="terminal">
-   <span class="dim">$ </span>lu-cleaner clean \-\-yes \-\-smart \-\-dry-run
-   <span class="acc">🌳 Worktrees</span>  11.6 GB · 9 items · <span class="cy">★ 11.6 GB</span> recommended
-   &nbsp; <span class="dim">NAME                             SIZE  AGE  RISK      RECO  PATH</span>
-   &nbsp; my-app · feature/login        2.40 GB   3w  <span class="warn">moderate</span>  <span class="cy">★   </span><span class="dim">  \~/.codex/worktrees/a1b2/my-app</span>
-   &nbsp; shop-app · fix/cart-badge     1.90 GB   2w  <span class="warn">moderate</span>  <span class="cy">★   </span><span class="dim">  \~/.cursor/worktrees/shop-app/k3m</span>
-   &nbsp; <span class="dim">…</span>
-   &nbsp;
-   <span class="acc">📦 Project artifacts</span>  9.20 GB · 38 items · <span class="cy">★ 9.20 GB</span> recommended
-   &nbsp; <span class="dim">NAME                             SIZE  AGE  RISK      RECO  PATH</span>
-   &nbsp; shop-app › node_modules       1.42 GB  3mo  <span class="warn">moderate</span>  <span class="cy">★   </span><span class="dim">  \~/dev/shop-app/node_modules</span>
-   &nbsp; shop-app › android/app/build  1.20 GB  3mo  <span class="ok">safe    </span>  <span class="cy">★   </span><span class="dim">  \~/dev/shop-app/android/app/build</span>
-   &nbsp; <span class="dim">…</span>
-   &nbsp;
-   Plan: 131 items · 69.0 GB (dry run)
-   &nbsp;
-   <span class="acc">Dry run:</span> nothing was deleted — 130 items would free 67.7 GB.
-   &nbsp; <span class="dim">iPhone 11 · iOS 16.4 (unavailable): would run: xcrun simctl delete 5A1F0C2E-7B3D-4E8A-9C61-2F4B8D0E1A37</span>
-   <span class="warn">Skipped:</span> 1
-   &nbsp; - codex:my-app › node_modules: in use: process 51234 runs a program or library from \~/.codex/worktrees/a1b2/my-app/node_modules
-   </div>
+Le premier élément permettrait de récupérer environ 2,5 Go. La vérification des processus a échoué pour le second. lu-cleaner l'a donc ignoré (`skipped`). Les deux éléments figurent dans le décompte final.
 
-   Une simulation rejoue toutes les vérifications de dernière minute d'un vrai nettoyage sans rien supprimer : le garde-fou de sécurité, les applications en cours d'exécution, les fichiers utilisés, et les vérifications git de la suppression d'un worktree (verrou, modifications non commitées, commits sur aucune branche, dépôts imbriqués). C'est pour cela qu'elle peut déjà signaler des éléments ignorés : ici, un agent a lancé des tests dans un worktree après l'analyse, donc son `node_modules` est utilisé.
+Pour limiter la simulation aux fichiers générés par les projets et aux outils JavaScript, ajoutez un filtre par catégorie.
 
-   :::note[Garde-fous]
-   Le nettoyage non interactif est volontairement strict. Il refuse de s'exécuter sans filtre qui restreint la sélection (`--smart`, `--category`/`-c` ou `--kind`/`-k`) : un simple `lu-cleaner clean --yes` se termine donc par une erreur au lieu de tout nettoyer. Il n'inclut jamais les éléments de risque <span class="risk caution">caution</span> (worktrees modifiés, sessions, données utilisateur), ni les éléments que l'analyse a signalés par un avertissement (utilisés par un processus, fichiers `.env` ignorés par git qui seraient perdus…), sauf si vous passez `--risk caution` : ceux-là sont listés sous **Held back** à la place. Les raisons sont expliquées dans [Niveaux de risque et sélection intelligente](/lu-cleaner/fr/concepts/risk-and-smart-select/).
-   :::
+```bash wrap
+lu-cleaner clean --dry-run --yes --smart -c artifacts,js
+```
 
-4. **Nettoyer**
+:::note[Protections en mode non interactif]
+`lu-cleaner clean --yes` exige `--smart`, une catégorie (`-c`) ou un type précis (`-k`). Par défaut, la commande exclut les éléments de niveau <span class="risk caution">caution</span> ou accompagnés d'un avertissement. Leur inclusion exige l'option `--risk caution`. Les autres vérifications restent actives.
+:::
 
-   ```bash
-   lu-cleaner clean --yes --smart
-   ```
+## Nettoyer les éléments recommandés
 
-   lu-cleaner relance l'analyse, affiche de nouveau le plan, puis nettoie. Le récapitulatif se termine par deux chiffres :
+:::caution
+Lancez cette commande uniquement si vous souhaitez supprimer des fichiers. Elle relance l'analyse et nettoie **sans nouvelle confirmation**. La sélection peut changer entre deux analyses. Conservez les filtres de catégorie ou de type utilisés lors de la simulation.
+:::
 
-   <div class="terminal">
-   <span class="dim">$ </span>lu-cleaner clean \-\-yes \-\-smart
-   &nbsp; <span class="dim">…</span>
-   <span class="ok">✓</span> 130 items cleaned · 67.7 GB freed (estimated)
-   &nbsp; Disk free: 43.0 GB → 110 GB (67.2 GB measured)
-   <span class="warn">Skipped:</span> 1
-   &nbsp; - codex:my-app › node_modules: in use: process 51234 runs a program or library from \~/.codex/worktrees/a1b2/my-app/node_modules
-   </div>
+```bash wrap
+lu-cleaner clean --yes --smart
+```
 
-   *Estimated* (estimé) est la somme de ce que les éléments nettoyés devaient libérer. *Measured* (mesuré) est la variation de l'espace libre signalée par le système de fichiers entre avant et après. Un léger écart est normal (d'autres applications écrivent sur le disque pendant ce temps). Un écart important signifie que quelque chose retient encore l'espace : voir l'étape suivante.
+Le bilan distingue l'espace libéré estimé du volume déplacé dans la Corbeille. Avec `--trash`, lu-cleaner y déplace les fichiers et dossiers admissibles. Il ignore les worktrees et les opérations qui nécessitent une commande externe. Videz la Corbeille pour récupérer cet espace.
 
-   Avec `--trash`, les fichiers et dossiers sont déplacés dans la Corbeille à la place : le récapitulatif les compte à part (`moved to the Trash`), jamais comme libérés, et les worktrees et les éléments de type commande sont ignorés, puisqu'ils ne peuvent pas être annulés.
+Pour les scripts, la [sortie JSON](/lu-cleaner/fr/reference/json-output/) fournit `estimated_freed` et `measured_freed`. Le second champ représente la variation de l'espace libre pendant le nettoyage. D'autres applications peuvent écrire sur le disque en même temps, ce qui explique certains écarts.
 
-   Pour ne nettoyer qu'une partie de la recommandation, combinez `--smart` avec une catégorie :
+## Vérifier l'espace libre
 
-   ```bash
-   lu-cleaner clean --yes --smart -c artifacts,js
-   ```
+```bash wrap
+lu-cleaner doctor
+```
 
-5. **Vérifier le résultat avec `doctor`**
+`doctor` indique l'occupation du disque, la taille de la Corbeille, les instantanés locaux et les dernières estimations par catégorie. Il ne supprime rien. Si l'espace libre n'a pas augmenté comme prévu, [vérifiez ce qui occupe encore le disque](/lu-cleaner/fr/guides/disk-space-not-freed/).
 
-   ```bash
-   lu-cleaner doctor
-   ```
+## Consulter l'historique
 
-   `doctor` explique pourquoi l'espace libéré n'apparaît pas toujours : instantanés locaux APFS, fichiers en attente dans la Corbeille, applications qui gardent ouverts des fichiers supprimés. Il reprend aussi le récapitulatif de l'analyse par catégorie, et ne supprime jamais rien.
+```bash wrap
+lu-cleaner history
+```
 
-   <div class="terminal">
-   <span class="dim">$ </span>lu-cleaner doctor
-   <span class="acc">Disk</span>
-   &nbsp; <span class="warn">██████████████████████</span><span class="dim">░░░░░░░░</span> <span class="warn">78%</span> used · 110 GB free of 494 GB
-   &nbsp;
-   <span class="acc">APFS local snapshots (1)</span>
-   &nbsp; <span class="dim">com.apple.TimeMachine.2026-09-29-093012.local</span>
-   &nbsp; They pin the blocks of deleted files: that space comes back only when they
-   &nbsp; expire (about 24h) or are thinned. To reclaim it now (lu-cleaner never runs these):
-   &nbsp;   tmutil thinlocalsnapshots / 999999999999 4
-   &nbsp;   sudo tmutil deletelocalsnapshots 2026-09-29-093012
-   &nbsp;
-   <span class="acc">Trash</span>
-   &nbsp; 4.20 GB in 312 files — empty it to free the space
-   &nbsp;
-   <span class="acc">Running apps that block cleaning</span>
-   &nbsp; <span class="warn">Xcode</span><span class="dim">  DerivedData, Archives and device support are in use</span>
-   <span class="dim">…</span>
-   </div>
-
-6. **Revoir ce qui a été fait**
-
-   ```bash
-   lu-cleaner history
-   ```
-
-   Chaque vrai nettoyage, depuis le tableau de bord ou depuis `clean --yes`, est ajouté à `~/.local/state/lu-cleaner/history.jsonl`. Les simulations ne sont pas enregistrées. Les 30 entrées les plus récentes sont affichées ; `--limit` modifie ce nombre, et `--limit 0` affiche tout.
-
-   <div class="terminal">
-   <span class="dim">$ </span>lu-cleaner history \-\-limit 4
-   <span class="dim">TIME              STATUS   METHOD       SIZE    FREED  NAME                                  PATH/COMMAND</span>
-   <span class="dim">2026-09-29 10:42</span>  <span class="ok">done   </span>  delete    1.42 GB  1.42 GB  shop-app › node_modules               <span class="dim">\~/dev/shop-app/node_modules</span>
-   <span class="dim">2026-09-29 10:42</span>  <span class="ok">done   </span>  worktree  2.40 GB  2.40 GB  my-app · feature/login                <span class="dim">\~/.codex/worktrees/a1b2/my-app</span>
-   <span class="dim">2026-09-29 10:42</span>  <span class="ok">done   </span>  command    310 MB   310 MB  iPhone 11 · iOS 16.4 (unavailable)    <span class="dim">$ xcrun simctl delete 5A1F0C2E-7B3D-4E8A-9C61-2F4B8D0E1A37</span>
-   <span class="dim">2026-09-29 10:42</span>  <span class="warn">skipped</span>  delete    1.28 GB           codex:my-app › node_modules           <span class="dim">\~/.codex/worktrees/a1b2/my-app/node_modules</span>
-   &nbsp;   <span class="warn">! in use: process 51234 runs a program or library from \~/.codex/worktrees/a1b2/my-app/node_modules</span>
-   &nbsp;
-   <span class="dim">Showing the last 4 of 131 entries (\-\-limit 0 for all).</span>
-   Total freed: 67.7 GB over 130 cleaned items (\~/.local/state/lu-cleaner/history.jsonl)
-   </div>
-
-   **FREED** est ce qui a réellement été libéré : moins que **SIZE** quand les données sont partagées avec d'autres fichiers (liens physiques ou clones APFS), vide pour les éléments ignorés. Les déplacements vers la Corbeille ne libèrent rien tant que vous ne l'avez pas vidée : ils sont donc totalisés à part.
-
-</Steps>
+Par défaut, lu-cleaner consigne les opérations réussies et les échecs dans `~/.local/state/lu-cleaner/history.jsonl`. Il omet les simulations et les éléments ignorés. Utilisez `--limit 4` pour voir les quatre dernières entrées ou `--limit 0` pour tout l'historique conservé. La limite par défaut est de 30 entrées.
 
 ## Pour aller plus loin
 

@@ -1,26 +1,43 @@
 ---
-import RacingFlag from './RacingFlag.astro';
+import { Image } from 'astro:assets';
+import { Icon } from '@astrojs/starlight/components';
+import mac from '../assets/mac.png';
+import QuickStart from './QuickStart.astro';
+import GuideIndex from './GuideIndex.astro';
 
 const { lang, entry } = Astro.locals.starlightRoute;
 const fr = lang === 'fr';
-const root = `${import.meta.env.BASE_URL}${fr ? 'fr/' : ''}`;
 ---
 
 <section class="lu-hero" aria-labelledby="_top">
-	<div class="lu-hero-copy">
-		<p class="lu-eyebrow"><span class="lu-status-dot" aria-hidden="true"></span> {fr ? 'LE STAND DE VOTRE MAC' : 'THE PIT STOP FOR YOUR MAC'}</p>
-		<h1 id="_top" data-page-title>{fr ? 'Moins de poids.' : 'Less clutter.'}<br /><span>{fr ? 'Plus d’élan.' : 'More momentum.'}</span></h1>
-		<p class="lu-hero-description">{entry.data.hero?.tagline}</p>
-		<div class="lu-hero-actions">
-			<a class="lu-button" href={`${root}getting-started/installation/`}>{fr ? 'Prendre le départ' : 'Get on track'} <span aria-hidden="true">↗</span></a>
-			<a class="lu-text-link" href="#demo">{fr ? 'Voir en action' : 'See it in action'} <span aria-hidden="true">↓</span></a>
+	<div class="lu-inner hero-row">
+		<div class="hero-copy">
+			<h1 id="_top" data-page-title translate="no">lu-cleaner<span class="cursor" aria-hidden="true"></span></h1>
+			<p>{entry.data.hero?.tagline}</p>
+			<div class="hero-actions">
+				<a class="lu-button primary" href="#quick-start">
+					{fr ? 'Démarrer' : 'Get started'} <Icon name="right-arrow" size="1.25rem" />
+				</a>
+				<a class="lu-button secondary" href="#demo">
+					<svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M5 3 16 10 5 17Z"/></svg>
+					{fr ? 'Voir la démo' : 'Watch demo'}
+				</a>
+			</div>
 		</div>
-		<p class="lu-hero-note">macOS <span aria-hidden="true">/</span> Open source <span aria-hidden="true">/</span> {fr ? 'Vous gardez le contrôle.' : 'You stay in control.'}</p>
+		<div class="hero-art" aria-hidden="true">
+			<Image src={mac} alt="" widths={[420, 680, 960, 1280]} sizes="(max-width: 720px) 80vw, (max-width: 1152px) 42vw, 480px" format="webp" quality={90} priority />
+		</div>
 	</div>
-	<RacingFlag />
 </section>
+<QuickStart />
+<GuideIndex />
 
-<div class="lu-track-strip" aria-label={fr ? 'Écosystèmes pris en charge' : 'Supported ecosystems'}>
-	<span class="lu-track-intro">{fr ? 'FAIT POUR VOTRE STACK' : 'BUILT FOR YOUR STACK'} <span aria-hidden="true">↗</span></span>
-	<span>Git worktrees</span><span>React Native</span><span>iOS / Android</span><span>AI agents</span>
-</div>
+<script>
+	const video = document.querySelector<HTMLVideoElement>('#demo video');
+	document.querySelector('.hero-actions a[href="#demo"]')?.addEventListener('click', () => {
+		if (video) {
+			video.focus({preventScroll:true});
+			video.play().catch(() => { /* Keep native controls available if playback is blocked. */ });
+		}
+	});
+</script>

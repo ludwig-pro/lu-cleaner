@@ -146,6 +146,8 @@ pub enum Cmd {
         #[command(subcommand)]
         action: Option<DiagCmd>,
     },
+    /// Install a verified macOS release or configure automatic updates
+    Update(UpdateArgs),
     /// Print the installed build version
     Version,
     #[command(hide = true)]
@@ -215,4 +217,29 @@ impl Cli {
                 )
             )
     }
+}
+
+#[derive(Debug, Args, Default)]
+#[group(multiple = false)]
+pub struct UpdateArgs {
+    /// Check for a newer stable release without installing it
+    #[arg(long)]
+    pub check: bool,
+    /// Show the update mode and installation type
+    #[arg(long)]
+    pub status: bool,
+    /// Install verified releases automatically (default)
+    #[arg(long)]
+    pub auto: bool,
+    /// Ask before installing a newer release
+    #[arg(long)]
+    pub prompt: bool,
+    /// Disable automatic checks
+    #[arg(long)]
+    pub off: bool,
+    /// Restore the previous direct installation and switch to prompt mode
+    #[arg(long)]
+    pub rollback: bool,
+    #[arg(long, hide = true)]
+    pub background: bool,
 }

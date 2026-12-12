@@ -23,10 +23,20 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          make universal
+          version=$(cargo metadata --locked --format-version 1 --no-deps | jq -r '.packages[0].version')
+          LU_VERSION="$version" make universal
+          packaging/package.sh "$version"
+          packaging/test-install.sh
           lipo -info bin/lu-cleaner-universal
           ./bin/lu-cleaner-universal version
       - name: Check generated docs
         run: |
           make docs
           git diff --exit-code -- site/src/content/docs/reference
+      - name: Install for the current macOS user
+        if: runner.os == 'macOS'
+        run: |
+          test ! -e "$HOME/.local/bin/lu-cleaner"
+          /usr/sbin/installer -pkg dist/lu-cleaner_macOS_universal.pkg -target CurrentUserHomeDirectory
+          "$HOME/.local/bin/lu-cleaner" version --json | jq -e '.runtime == "rust"'
+          "$HOME/.local/bin/lu-cleaner" update --status --json | jq -e '.eligible and .mode == "auto"'

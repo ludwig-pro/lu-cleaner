@@ -2,7 +2,7 @@
 title: "lu-cleaner version"
 description: "Print the version"
 sidebar:
-  order: 20
+  order: 21
   label: "version"
 ---
 

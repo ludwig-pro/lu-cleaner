@@ -252,13 +252,13 @@ lu-cleaner reads each tool's state to warn you before you remove a worktree the 
 
 ```bash
 # Preview: recommended worktrees only, nothing is removed
-lu-cleaner worktrees --yes --smart --dry-run
+lu-cleaner worktrees --dry-run --yes --smart
 
 # Remove them
 lu-cleaner worktrees --yes --smart
 
 # Codex worktrees idle for a month (preview)
-lu-cleaner clean --yes -k codex-worktree --older-than 30d --dry-run
+lu-cleaner clean --dry-run --yes -k codex-worktree --older-than 30d
 ```
 
 :::caution[Always add `--smart` or `--older-than`]

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>lu-cleaner</title>
+  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+  <allowed-os-versions><os-version min="12.0"/></allowed-os-versions>
+  <welcome file="welcome.txt"/>
+  <conclusion file="conclusion.txt"/>
+  <choices-outline><line choice="cli"/></choices-outline>
+  <choice id="cli" title="lu-cleaner" visible="false">
+    <pkg-ref id="pro.ludwig.lu-cleaner"/>
+  </choice>
+  <pkg-ref id="pro.ludwig.lu-cleaner" auth="none">cli.pkg</pkg-ref>
+</installer-gui-script>

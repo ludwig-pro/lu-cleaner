@@ -1,0 +1,3 @@
+Install the lu-cleaner command-line tool in ~/.local/bin for your account.
+
+This package does not run a scan or delete files. Interactive sessions install verified stable updates automatically. To turn this off, run ~/.local/bin/lu-cleaner update --off in Terminal.

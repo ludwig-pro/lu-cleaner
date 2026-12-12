@@ -57,14 +57,14 @@ Nothing is selected when the picker opens. Press `a` to select the recommended i
 For scripts, start with a dry run:
 
 ```bash
-lu-cleaner clean --yes --smart -c ai --dry-run   # the plan, nothing deleted
+lu-cleaner clean --dry-run --yes --smart -c ai   # the plan, nothing deleted
 lu-cleaner clean --yes --smart -c ai             # clean the recommended items
 ```
 
 `clean --yes` leaves out <span class="risk caution">caution</span> items, and items with a warning (an app running, for example), unless you pass `--risk caution`. The plan lists the warned items under `Held back`. To remove old Claude Code transcripts on purpose, name their kind:
 
 ```bash
-lu-cleaner clean --yes -k claude-code-old-sessions --risk caution --dry-run
+lu-cleaner clean --dry-run --yes -k claude-code-old-sessions --risk caution
 ```
 
 :::tip[Quit the apps first]

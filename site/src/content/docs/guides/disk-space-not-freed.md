@@ -89,7 +89,7 @@ To empty the Trash, use Finder, or let lu-cleaner do it. The Trash is an item of
 
 ```bash
 lu-cleaner clean -c system          # select "Trash (N items)"
-lu-cleaner clean --yes -k trash --dry-run
+lu-cleaner clean --dry-run --yes -k trash
 ```
 
 :::note[Full Disk Access]
@@ -170,7 +170,7 @@ A <span class="risk safe">safe</span> item is a cache that its tool rebuilds aut
 That is expected. Removing a cache you use every day only buys you a slower next start. Smart select focuses on stale items for this reason: <span class="risk moderate">moderate</span> items are recommended only after `stale_after` (14 days by default) without use. To target only what you have not touched for a while:
 
 ```bash
-lu-cleaner clean --yes --smart --older-than 30d --dry-run
+lu-cleaner clean --dry-run --yes --smart --older-than 30d
 ```
 
 ## Swap and staged updates

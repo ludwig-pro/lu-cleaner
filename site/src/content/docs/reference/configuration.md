@@ -293,7 +293,7 @@ extra_artifacts = ["tmp-build", ".cache-loader"]
 - Matches are listed in **Project artifacts** with the kind `extra-artifact` and the risk <span class="risk moderate">moderate</span>.
 - Inside a git repository, a folder only matches if git ignores it, so a tracked folder that happens to have the same name is never proposed. Outside git, any folder with that name matches.
 
-To clean only these: `lu-cleaner clean --yes -k extra-artifact --dry-run`.
+To clean only these: `lu-cleaner clean --dry-run --yes -k extra-artifact`.
 
 ## Environment variables
 

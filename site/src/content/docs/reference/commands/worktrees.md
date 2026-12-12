@@ -2,7 +2,7 @@
 title: "lu-cleaner worktrees"
 description: "Git worktrees left by Codex, Cursor, Conductor, Claude Code…"
 sidebar:
-  order: 21
+  order: 22
   label: "worktrees"
 ---
 

@@ -252,13 +252,13 @@ lu-cleaner lit l'état de chaque outil pour vous avertir avant que vous ne suppr
 
 ```bash
 # Simulation : worktrees recommandés uniquement, rien n'est supprimé
-lu-cleaner worktrees --yes --smart --dry-run
+lu-cleaner worktrees --dry-run --yes --smart
 
 # Les supprimer
 lu-cleaner worktrees --yes --smart
 
 # Worktrees Codex inactifs depuis un mois (simulation)
-lu-cleaner clean --yes -k codex-worktree --older-than 30d --dry-run
+lu-cleaner clean --dry-run --yes -k codex-worktree --older-than 30d
 ```
 
 :::caution[Ajoutez toujours `--smart` ou `--older-than`]

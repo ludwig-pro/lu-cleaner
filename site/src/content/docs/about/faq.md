@@ -18,7 +18,7 @@ Scanning is read-only: `lu-cleaner`, `scan`, `doctor` and the pickers never dele
 Start with a dry run to see exactly what would happen:
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run
+lu-cleaner clean --dry-run --yes --smart
 ```
 
 ### Can I undo a cleanup?

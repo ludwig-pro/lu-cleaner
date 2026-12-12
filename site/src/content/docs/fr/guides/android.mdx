@@ -259,13 +259,13 @@ Ces emplacements fixes proviennent du [catalogue](/lu-cleaner/reference/catalog/
 
 ```bash
 # Le plan que la sélection intelligente exécuterait ; rien n'est supprimé
-lu-cleaner clean --yes --smart -c android --dry-run
+lu-cleaner clean --dry-run --yes --smart -c android
 
 # Images système inutilisées (images x86 sur Apple Silicon comprises)
 lu-cleaner clean --yes --smart -k android-system-image
 
 # Distributions Gradle et caches par version dont aucun projet n'a besoin
-lu-cleaner clean --yes --smart -k android-gradle-dist,android-gradle-version-cache --dry-run
+lu-cleaner clean --dry-run --yes --smart -k android-gradle-dist,android-gradle-version-cache
 
 # Fichiers temporaires de Gradle et journaux des démons
 lu-cleaner clean --yes -k android-gradle-tmp,android-gradle-daemon-logs

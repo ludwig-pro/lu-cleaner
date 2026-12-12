@@ -1,5 +1,10 @@
-{/* The documentation has one light identity, independent of OS or saved theme. */}
-<meta name="color-scheme" content="light" />
 <script is:inline>
-	document.documentElement.dataset.theme = 'light';
+	(() => {
+		let theme;
+		try { theme = localStorage.getItem('starlight-theme'); } catch {}
+		if (theme !== 'dark' && theme !== 'light') {
+			theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+		}
+		document.documentElement.dataset.theme = theme;
+	})();
 </script>

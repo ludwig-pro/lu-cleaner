@@ -9,7 +9,7 @@ Toutes les commandes qui produisent un rapport acceptent `--json`. Utilisez-le d
 
 ```bash
 lu-cleaner scan --json | jq '.totals'
-lu-cleaner clean --yes --smart --dry-run --json | jq '.results | length'
+lu-cleaner clean --dry-run --yes --smart --json | jq '.results | length'
 ```
 
 ## Règles générales
@@ -216,7 +216,7 @@ lu-cleaner scan --json | jq '.totals.by_category'
 Le résultat d'un nettoyage non interactif ou d'une simulation. `--json` exige `--yes` (le sélecteur interactif n'a pas de sortie JSON). `artifacts`, `worktrees` et `devices` produisent le même document avec `--yes --json`. Les éléments retenus à cause d'un avertissement ne figurent pas dans le document : une ligne `warning: N items with a warning left out (…)` est écrite sur stderr à la place.
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run --json
+lu-cleaner clean --dry-run --yes --smart --json
 lu-cleaner clean --yes -c artifacts --older-than 30d --json
 ```
 
@@ -248,7 +248,7 @@ lu-cleaner clean --yes -c artifacts --older-than 30d --json
 
 ### Exemple
 
-`lu-cleaner clean --yes -c js,xcode --risk caution --dry-run --json` avec Xcode ouvert, abrégé à deux résultats. Sans `--risk caution`, l'élément DerivedData, qui porte un avertissement, serait retenu au lieu d'être ignoré :
+`lu-cleaner clean --dry-run --yes -c js,xcode --risk caution --json` avec Xcode ouvert, abrégé à deux résultats. Sans `--risk caution`, l'élément DerivedData, qui porte un avertissement, serait retenu au lieu d'être ignoré :
 
 ```json
 {
@@ -309,7 +309,7 @@ lu-cleaner clean --yes -c artifacts --older-than 30d --json
 En simulation, additionnez les valeurs `freed` des résultats pour obtenir ce que l'exécution libérerait (et `trashed` pour ce qu'elle déplacerait dans la Corbeille) :
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run --json \
+lu-cleaner clean --dry-run --yes --smart --json \
   | jq '[.results[] | select(.status == "dry-run") | .freed] | add'
 ```
 

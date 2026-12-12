@@ -89,7 +89,7 @@ Pour vider la Corbeille, utilisez le Finder, ou laissez lu-cleaner s'en charger.
 
 ```bash
 lu-cleaner clean -c system          # sélectionnez "Trash (N items)"
-lu-cleaner clean --yes -k trash --dry-run
+lu-cleaner clean --dry-run --yes -k trash
 ```
 
 :::note[Accès complet au disque]
@@ -170,7 +170,7 @@ Un élément <span class="risk safe">safe</span> est un cache que son outil reco
 C'est normal. Supprimer un cache que vous utilisez tous les jours ne vous apporte qu'un prochain démarrage plus lent. C'est pourquoi la sélection intelligente se concentre sur les éléments inactifs : les éléments <span class="risk moderate">moderate</span> ne sont recommandés qu'après `stale_after` (14 jours par défaut) sans utilisation. Pour ne cibler que ce que vous n'avez pas touché depuis un moment :
 
 ```bash
-lu-cleaner clean --yes --smart --older-than 30d --dry-run
+lu-cleaner clean --dry-run --yes --smart --older-than 30d
 ```
 
 ## Swap et mises à jour en attente

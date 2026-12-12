@@ -7,10 +7,14 @@ sidebar:
 
 import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-Le tableau de bord interactif est la façon la plus sûre de nettoyer : vous voyez chaque élément avant que quoi que ce soit ne soit supprimé, rien n'est sélectionné tant que vous ne l'avez pas choisi, et chaque suppression est revérifiée au dernier moment. Cette visite suit un nettoyage complet, écran par écran. Les projets, chemins et tailles sont donnés à titre d'illustration.
+Commencez par une simulation dans le tableau de bord Rust. Vous pouvez examiner chaque élément, vérifier votre sélection et confirmer la simulation sans rien supprimer.
+
+:::note[À propos des exemples]
+Les captures, les vidéos et certains raccourcis qui y figurent datent de la version précédente et utilisent des données fictives. Suivez les instructions du texte pour la CLI Rust actuelle. Pour une première analyse, consultez le [démarrage rapide](/lu-cleaner/fr/getting-started/quick-start/).
+:::
 
 <figure style={{ margin: '1rem 0 1.5rem' }}>
-	<video autoplay loop muted playsinline controls poster="/lu-cleaner/demos/dashboard.jpg" width="1200" height="720" aria-label="Démonstration d'un nettoyage complet dans le tableau de bord de lu-cleaner : vue d'ensemble des catégories, détails d'une worktree, artefacts de projets, sélection, fenêtre de confirmation et récapitulatif." style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '0.6rem' }}>
+	<video preload="none" playsinline controls poster="/lu-cleaner/demos/dashboard.jpg" width="1200" height="720" aria-label="Démonstration d'un nettoyage complet dans le tableau de bord de lu-cleaner : vue d'ensemble des catégories, détails d'une worktree, artefacts de projets, sélection, fenêtre de confirmation et récapitulatif." style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '0.6rem' }}>
 		<source src="/lu-cleaner/demos/dashboard.mp4" type="video/mp4" />
 		<img src="/lu-cleaner/demos/dashboard.gif" alt="Démonstration d'un nettoyage complet dans le tableau de bord de lu-cleaner : vue d'ensemble des catégories, détails d'une worktree, artefacts de projets, sélection, fenêtre de confirmation et récapitulatif." width="1200" height="720" />
 	</video>
@@ -20,20 +24,19 @@ Le tableau de bord interactif est la façon la plus sûre de nettoyer : vous voy
 ## Lancer le tableau de bord
 
 ```bash
-lu-cleaner
+lu-cleaner --dry-run
 ```
 
-`lu-cleaner clean` ouvre le même sélecteur. Les deux nécessitent un terminal interactif (au moins 40 × 10 ; 32 lignes ou plus pour voir le panneau de détails).
+Exécutez cette commande dans un terminal interactif. Vérifiez que l'en-tête indique **dry run**. Pour un nettoyage réel, relancez `lu-cleaner` pour supprimer définitivement les éléments par défaut, ou `lu-cleaner --trash` pour déplacer les fichiers admissibles dans la Corbeille.
 
-:::tip[Commencez par une répétition]
-Lancez d'abord `lu-cleaner --dry-run`. Tout ce qui est décrit ici fonctionne de la même façon, le pied de page affiche **○ dry-run**, et le récapitulatif final indique ce qui *aurait* été libéré. Rien n'est touché.
-:::
-
-Les filtres habituels préfiltrent le tableau de bord, par exemple `lu-cleaner -c artifacts,worktrees --older-than 30d`. Rien n'est présélectionné : le tableau de bord s'ouvre toujours avec une sélection vide, et c'est vous qui décidez de ce qui sera supprimé. Pour démarrer avec les éléments recommandés déjà sélectionnés, demandez-le explicitement avec `lu-cleaner clean --smart`.
+Vous pouvez limiter la simulation avec `lu-cleaner --dry-run -c artifacts,worktrees --older-than 30d`. Pour ouvrir directement la liste avec les recommandations présélectionnées, lancez `lu-cleaner clean --smart --dry-run`.
 
 ## 1. Lire la vue d'ensemble des catégories
 
-Les scanners tournent en parallèle et transmettent leurs résultats au fil de l'eau : les catégories apparaissent et grossissent pendant que l'en-tête affiche `scanning 5/8 providers`. Quand le dernier scanner a terminé, la ligne d'état vous dit comment choisir : rien n'est encore sélectionné.
+Attendez la fin de l'analyse (`Scanning…`). Le tableau de bord s'ouvre avec **0 selected**. Chaque catégorie affiche l'espace récupérable estimé, le nombre d'éléments et le nombre d'éléments sélectionnés. L'en-tête indique la taille totale de la sélection et le mode actif.
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="acc">🧹 lu-cleaner</span> <span class="ok">✓</span><span class="dim"> scan done in 21.4s · 339 items · </span>176 GB<span class="dim"> reclaimable</span>
@@ -53,23 +56,16 @@ Les scanners tournent en parallèle et transmettent leurs résultats au fil de l
 <span class="dim">nothing selected</span><span class="dim"> │ </span><span class="bad">delete permanently</span><span class="dim"> │ </span><span class="cy">enter</span><span class="dim"> open  </span><span class="cy">␣</span><span class="dim"> select  </span><span class="cy">a</span><span class="dim"> smart  </span><span class="cy">d</span><span class="dim"> clean  </span><span class="cy">t</span><span class="dim"> trash  </span><span class="cy">/</span><span class="dim"> filter  </span><span class="cy">?</span><span class="dim"> help  </span><span class="cy">q</span><span class="dim"> quit</span>
 </div>
 
-| Zone | Signification |
-| --- | --- |
-| En-tête | État de l'analyse, nombre d'éléments listés et total récupérable. |
-| Ligne 💾 | Occupation du volume qui contient votre dossier personnel, actualisée après chaque nettoyage. |
-| SIZE | Ce que libérerait le nettoyage de tous les éléments de la catégorie. Les entrées en rapport seul ne sont pas comptées. |
-| SELECTED | Taille de la sélection actuelle dans cette catégorie. Vide tant que vous n'avez rien sélectionné. |
-| `[✓]` `[~]` `[ ]` `[·]` | Tout est sélectionné, une partie, rien, ou rien n'est nettoyable (entrées en rapport seul). |
-| Ligne d'état | Le dernier message (ici, comment sélectionner), ou à défaut une description de la catégorie sous le curseur. |
-| Pied de page | Nombre et taille des éléments sélectionnés (`nothing selected` pour l'instant), mode de nettoyage et principales touches. |
+</details>
 
-Le mode affiché dans le pied de page compte : **delete permanently** libère l'espace immédiatement, **🗑 Trash mode** (activé ou désactivé avec `t`) déplace les fichiers et dossiers dans `~/.Trash`, ne libère rien tant que vous ne l'avez pas vidée et ignore les worktrees et les commandes (ils ne peuvent pas être annulés), et **○ dry-run** ne touche à rien.
-
-Appuyez sur `s` pour trier les catégories par taille, et sur `space` pour sélectionner une catégorie entière d'un coup (ou, si une partie est déjà sélectionnée, pour la vider). Cette sélection groupée ignore volontairement les éléments de risque <span class="risk caution">caution</span> : vous devez ouvrir la catégorie et les choisir un par un.
+En mode **Trash**, lu-cleaner ignore les worktrees et les opérations qui nécessitent une commande externe. Choisissez le mode au lancement de la CLI. L'ancien raccourci `t` ne permet plus de le changer.
 
 ## 2. Ouvrir une catégorie
 
-Placez-vous sur **Project artifacts** et appuyez sur `enter` (ou `→`) :
+Placez-vous sur **Project artifacts** avec les flèches et appuyez sur `Entrée` ou `→`.
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="acc">🧹 lu-cleaner</span> <span class="ok">✓</span><span class="dim"> scan done in 21.4s · 339 items · </span>176 GB<span class="dim"> reclaimable</span>
@@ -96,39 +92,28 @@ shop-app › node_modules<span class="dim"> · </span><span class="warn">moderat
 <span class="dim">nothing selected</span><span class="dim"> │ </span><span class="bad">delete permanently</span><span class="dim"> │ </span><span class="cy">␣</span><span class="dim"> select  </span><span class="cy">a</span><span class="dim"> smart  </span><span class="cy">d</span><span class="dim"> clean  </span><span class="cy">s</span><span class="dim"> sort  </span><span class="cy">/</span><span class="dim"> filter  </span><span class="cy">←</span><span class="dim"> back  </span><span class="cy">?</span><span class="dim"> help  </span><span class="cy">q</span><span class="dim"> quit</span>
 </div>
 
+</details>
+
 Chaque ligne est un élément : quelque chose que lu-cleaner peut supprimer d'un seul bloc (un dossier `node_modules`, un worktree, un cache, un simulateur…).
 
-| Colonne | Signification |
-| --- | --- |
-| NAME | `projet › chemin` pour les artefacts de projet ; le préfixe `codex:` signifie que le projet se trouve dans un worktree Codex. |
-| LOCATION | Emplacement sur le disque. |
-| SIZE | Espace alloué sur le disque. `…` signifie que l'élément est encore en cours de mesure. |
-| AGE | Temps écoulé depuis la dernière utilisation de l'élément. La valeur passe en jaune, avec l'étiquette `stale`, au bout de 14 jours (`stale_after`). |
-| RISK | <span class="risk safe">safe</span>, <span class="risk moderate">moderate</span>, <span class="risk caution">caution</span> ou <span class="risk never">never</span>. Voir [Niveaux de risque et sélection intelligente](/lu-cleaner/fr/concepts/risk-and-smart-select/). |
-| Étiquettes | `stale`, `⚠` (un avertissement), et des indications comme `dirty`, `↑2` (commits non poussés), `locked`, `running`, l'outil et `⎇ branche` pour les worktrees. |
+Lisez la taille, le [niveau de risque](/lu-cleaner/fr/concepts/risk-and-smart-select/), le nom et les avertissements éventuels. Une étoile ★ signale une recommandation. Les lignes marquées d'un tiret sont uniquement informatives.
 
-Les lignes grisées marquées `[·]` sont listées à titre informatif et ne peuvent pas être sélectionnées. Appuyez sur `space` sur l'une d'elles pour savoir pourquoi.
-
-Utilisez `tab` / `shift+tab` pour passer à la catégorie suivante ou précédente, `←` pour revenir à la vue d'ensemble, `/` pour filtrer par texte et `s` pour trier par taille, âge ou nom.
+Appuyez sur `/` pour filtrer par texte, puis sur `Entrée` pour terminer la saisie. Utilisez `Échap` pour vider le filtre ou `←` pour revenir à la vue d'ensemble une fois le filtre vide.
 
 ## 3. Sélectionner ce qu'il faut nettoyer
 
-Rien n'est sélectionné tant que vous n'avez pas choisi. Il y a deux façons de le faire, et vous pouvez les combiner :
-
-- **À la main.** Placez-vous sur une ligne et appuyez sur `space`. Sur la vue d'ensemble des catégories, `space` sélectionne une catégorie entière (sauf ses éléments caution).
-- **Avec la sélection intelligente.** Appuyez sur `a` : lu-cleaner sélectionne les éléments *recommandés* de la vue actuelle, rien de plus, et indique combien dans la ligne d'état. C'est votre demande explicite, vous voyez donc ce qu'il a choisi avant que quoi que ce soit puisse être nettoyé.
-
 | Touche | Effet |
 | --- | --- |
-| `space` | Sélectionne ou désélectionne l'élément sous le curseur. |
-| `a` | Sélection intelligente sur la vue actuelle : les éléments recommandés sont sélectionnés, tous les autres désélectionnés. |
-| `A` | Sélectionne tous les éléments nettoyables de la vue, éléments <span class="risk caution">caution</span> compris. |
-| `n` | Ne sélectionne rien dans la vue. |
-| `i` | Inverse la sélection dans la vue. |
+| `Espace` | Sélectionner ou désélectionner un élément dans une catégorie. |
+| `a` | Ajouter les recommandations de la vue actuelle à votre sélection. |
+| `u` | Vider la sélection dans toutes les catégories. |
 
 Dans une catégorie, « la vue » est la liste affichée, après un éventuel filtre `/`. Sur la vue d'ensemble des catégories, ce sont tous les éléments visibles. La sélection est conservée quand vous passez d'une catégorie à l'autre.
 
 Essayez : dans **Project artifacts**, appuyez sur `a`.
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="acc">📦 Project artifacts</span><span class="dim"> (118)</span><span class="dim"> · sort: size ↓ · ← back · tab next</span>
@@ -145,41 +130,27 @@ Essayez : dans **Project artifacts**, appuyez sur `a`.
 <span class="ok">✓ </span>38 selected · 9.20 GB<span class="dim"> │ </span><span class="bad">delete permanently</span><span class="dim"> │ </span><span class="cy">␣</span><span class="dim"> select  </span><span class="cy">a</span><span class="dim"> smart  </span><span class="cy">d</span><span class="dim"> clean  </span><span class="cy">s</span><span class="dim"> sort  </span><span class="cy">/</span><span class="dim"> filter  </span><span class="cy">←</span><span class="dim"> back  </span><span class="cy">?</span><span class="dim"> help  </span><span class="cy">q</span><span class="dim"> quit</span>
 </div>
 
+</details>
+
 Remarquez ce que la sélection intelligente a laissé de côté :
 
 - `my-app › ios/build` a été utilisé il y a 5 heures. La sélection intelligente ne choisit jamais les artefacts d'un projet utilisé au cours des dernières 24 heures : vous êtes probablement en train de travailler dessus.
 - `my-app › node_modules` et `my-app › ios/Pods` sont <span class="risk moderate">moderate</span> : les reconstruire prend du temps, ils ne sont donc recommandés qu'après 14 jours sans utilisation.
 
-Vous pouvez toujours ajuster : `space` désélectionne un élément recommandé ou en sélectionne un qu'elle a laissé de côté. Pour continuer avec les éléments recommandés de toutes les catégories, appuyez sur `←` pour revenir à la vue d'ensemble, puis sur `a` : la suite de cette visite nettoie cette sélection (131 éléments, 69.0 GB).
-
-Quand vous sélectionnez un élément <span class="risk caution">caution</span>, la ligne d'état vous indique ce qui est en jeu, par exemple `⚠ caution: my-app · spike/old-ui — 3 uncommitted changes`.
-
-Deux sortes d'éléments ne peuvent pas encore être sélectionnés, et `space` vous dit pourquoi :
-
-- un élément encore en cours de mesure (`…` dans SIZE) : ses vérifications ne sont pas terminées, sélectionnez-le une fois sa taille affichée ;
-- un élément qui exige `--force`, comme un dossier de worktree orphelin dont git ne voit plus le travail non commité. Lancez lu-cleaner avec `--force` pour le supprimer, ou passez en mode Corbeille (`t`), qui le déplace dans la Corbeille où vous pouvez encore le récupérer.
+Ajustez la sélection avec `Espace`. Pour ajouter les recommandations de toutes les catégories, revenez à la vue d'ensemble et appuyez sur `a`. Vérifiez la sélection avant de confirmer, en particulier les éléments marqués <span class="risk caution">caution</span>.
 
 ## 4. Lire les détails
 
-Sur un terminal de 32 lignes ou plus, un panneau de détails présente l'élément sous le curseur (en bas de l'écran ci-dessus). `enter` l'affiche ou le masque : appuyez dessus pour afficher le panneau sur un terminal plus petit, ou pour le masquer sur un grand.
-
-| Ligne | Ce qu'elle vous apprend |
-| --- | --- |
-| Première ligne | Nom, risque, type, scanner et nombre de fichiers. |
-| Path / Paths / Location | Exactement ce qui sera supprimé. Les éléments groupés (par exemple « Metro / Haste file maps (18) ») listent leurs premiers chemins. |
-| Method | `delete`, `trash (Trash mode)`, `command: …` (le nettoyage propre à l'outil, comme `xcrun simctl delete <UDID>`), `worktree` (`git worktree remove`) ou `report`. En mode Corbeille, les worktrees et les commandes affichent `skipped in Trash mode`. |
-| Blocked / Force | Affichée pour un élément qui exige `--force`, avec la raison. |
-| Reclaim | Affichée quand une partie des données est partagée avec d'autres fichiers (liens physiques ou clones APFS) et que la suppression libère moins que la taille. |
-| Age | Date de dernière utilisation, et si l'élément est inactif (stale). |
-| Warning | Pourquoi un élément est risqué ou n'a pas été recommandé. |
-| Note | Ce qu'est l'élément et comment il revient si vous en avez de nouveau besoin. |
-| Project, Meta | Le projet auquel il appartient et des détails fournis par le scanner (branche, gestionnaire de paquets, niveau d'API…). |
-
-Appuyez sur `o` pour afficher l'élément dans le Finder.
+Dans une catégorie, placez-vous sur un élément pour voir son chemin. Appuyez sur `i` ou `Entrée` pour passer du chemin à la note associée. En cas de doute sur un chemin, désélectionnez l'élément avant de poursuivre.
 
 ## 5. Nettoyer et confirmer
 
-Appuyez sur `d` (ou `x`). Si rien n'est sélectionné, `d` vous rappelle seulement de sélectionner quelque chose. Sinon, une fenêtre de confirmation montre ce qui va se passer, avec le total :
+Une fois un élément sélectionné, appuyez sur `d` pour vérifier les chemins et les avertissements. La liste inclut aussi les éléments masqués par le filtre ou sélectionnés dans une autre catégorie. Vérifiez le mode indiqué. **Seul le mode `dry run` simule le nettoyage**.
+
+Si le terminal demande `y`, tapez `y` puis appuyez sur `Entrée`. Appuyez sur `Échap` pour annuler. La touche `Entrée` seule annule aussi la confirmation.
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="acc">╭──────────────────────────────────────────────────────────────────────────╮</span>
@@ -198,19 +169,14 @@ Appuyez sur `d` (ou `x`). Si rien n'est sélectionné, `d` vous rappelle seuleme
 <span class="acc">╰──────────────────────────────────────────────────────────────────────────╯</span>
 </div>
 
-- **Répartition par risque** : combien d'éléments de chaque niveau de risque, et leur taille. Les éléments situés dans un autre élément sélectionné sont nettoyés avec lui et comptés une seule fois.
-- **Method** : suppression définitive, déplacement vers la Corbeille, ou simulation.
-- **Skipped** (mode Corbeille uniquement) : les worktrees et les éléments de type commande, qui ne peuvent pas être déplacés dans la Corbeille et seraient supprimés définitivement. Appuyez sur `t` pour revenir au mode suppression si vous les voulez.
-- **Commands** : les commandes externes qui seront lancées, comme `xcrun simctl delete <UDID>` ou `git worktree remove`.
-- **Running** : certains éléments refusent d'être nettoyés tant qu'une application les utilise (Xcode pour DerivedData, Simulator pour les simulateurs…). lu-cleaner vérifie ces applications à ce moment-là ; les éléments protégés par une application en cours d'exécution seront ignorés, sauf si vous avez lancé lu-cleaner avec `--force`.
-- **Largest** : les plus gros éléments de la sélection (sur les terminaux de 24 lignes ou plus).
-- **Hidden** : les éléments sélectionnés que le filtre `/` actuel masque. Ils sont nettoyés eux aussi.
-
-Appuyez sur `y` ou `enter` pour confirmer, sur `n` ou `esc` pour annuler. Vous pouvez aussi nettoyer avant la fin de l'analyse : la fenêtre signale alors que les tailles peuvent être partielles.
+</details>
 
 ### Quand la sélection contient des éléments caution
 
-Si la sélection contient au moins un élément <span class="risk caution">caution</span>, qu'il soit sélectionné ou situé dans un élément sélectionné (nettoyer le parent le supprime aussi, et la fenêtre le liste), ou un élément nettoyé uniquement grâce à `--force`, la fenêtre passe au rouge et une seule touche ne suffit plus :
+Si la sélection contient un élément de niveau <span class="risk caution">caution</span>, un avertissement ou un élément qui exige `--force`, le terminal demande de taper le mot entier `yes` puis d'appuyer sur `Entrée`. Ces éléments peuvent contenir des données irremplaçables. En cas de doute, appuyez sur `Échap`.
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="bad">╭──────────────────────────────────────────────────────────────────────────╮</span>
@@ -229,12 +195,12 @@ Si la sélection contient au moins un élément <span class="risk caution">cauti
 <span class="bad">╰──────────────────────────────────────────────────────────────────────────╯</span>
 </div>
 
-Tapez `yes` puis appuyez sur `enter`, ou sur `esc` pour annuler. Les éléments caution peuvent contenir quelque chose que vous ne pourrez pas régénérer : du travail non commité dans un worktree, des sessions d'agent, des données d'application. Une confirmation en une touche se déclenche facilement par réflexe ; taper un mot vous oblige à vous arrêter et à relire la liste.
+</details>
 
-La confirmation n'est pas la dernière vérification. Un worktree verrouillé, qui contient des modifications non commitées ou des fichiers non suivis, qui porte des commits sur aucune branche ou qui contient un autre dépôt est encore refusé au moment de la suppression, sauf si vous avez lancé lu-cleaner avec `--force`. Voir [Modèle de sécurité](/lu-cleaner/fr/concepts/safety/).
+Après confirmation, lu-cleaner vérifie à nouveau les éléments sélectionnés. Un commit détaché qui n'appartient à aucune branche bloque toujours la suppression, même avec `--force`. Consultez le [modèle de sécurité](/lu-cleaner/fr/concepts/safety/).
 
 <figure style={{ margin: '1rem 0 1.5rem' }}>
-	<video autoplay loop muted playsinline controls poster="/lu-cleaner/demos/worktrees.jpg" width="1200" height="720" aria-label="Démonstration de lu-cleaner worktrees : la liste montre chaque worktree avec son outil, sa branche et son état ; une worktree Codex mergée et une worktree Cursor avec des modifications non commitées sont sélectionnées ; après avoir tapé yes, la première est retirée et la seconde refusée." style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '0.6rem' }}>
+	<video preload="none" playsinline controls poster="/lu-cleaner/demos/worktrees.jpg" width="1200" height="720" aria-label="Démonstration de lu-cleaner worktrees : la liste montre chaque worktree avec son outil, sa branche et son état ; une worktree Codex mergée et une worktree Cursor avec des modifications non commitées sont sélectionnées ; après avoir tapé yes, la première est retirée et la seconde refusée." style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '0.6rem' }}>
 		<source src="/lu-cleaner/demos/worktrees.mp4" type="video/mp4" />
 		<img src="/lu-cleaner/demos/worktrees.gif" alt="Démonstration de lu-cleaner worktrees : la liste montre chaque worktree avec son outil, sa branche et son état ; une worktree Codex mergée et une worktree Cursor avec des modifications non commitées sont sélectionnées ; après avoir tapé yes, la première est retirée et la seconde refusée." width="1200" height="720" />
 	</video>
@@ -242,6 +208,9 @@ La confirmation n'est pas la dernière vérification. Un worktree verrouillé, q
 </figure>
 
 ## 6. Suivre la progression
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="acc">🧹 lu-cleaner</span> <span class="ok">✓</span><span class="dim"> scan done in 21.4s · 339 items · </span>176 GB<span class="dim"> reclaimable</span>
@@ -259,18 +228,23 @@ La confirmation n'est pas la dernière vérification. Un worktree verrouillé, q
 <span class="ok">✓</span> my-app · feature/login               2.40 GB <span class="ok">git worktree removed (branch kept)</span>
 </div>
 
-Les suppressions de chemins s'exécutent quatre à la fois ; les commandes et les suppressions de worktrees s'exécutent l'une après l'autre. Chaque élément terminé reçoit une ligne :
+</details>
 
-| Marque | Signification |
+Après confirmation, le sélecteur se ferme. Le terminal affiche un état pour chaque résultat.
+
+| État | Signification |
 | --- | --- |
-| `✓` | Terminé. |
-| `↷` | Ignoré, avec la raison : une application tourne, un processus travaille dans le dossier, le chemin a changé depuis l'analyse, le garde-fou de sécurité l'a refusé… |
-| `✗` | Échec, avec l'erreur. |
-| `○` | Simulation : ce qui aurait été fait. |
+| `dry-run` | L'élément a passé les contrôles de la simulation. Rien n'a été supprimé. |
+| `done` | L'opération a réussi. |
+| `skipped` | Une vérification a bloqué l'opération. Le motif figure sur la ligne. |
+| `failed` | Une opération a échoué. Lisez l'erreur avant de réessayer. |
 
-Appuyez sur `ctrl+c` pour annuler : les éléments en cours se terminent, les autres sont ignorés avec le motif `cancelled`.
+`Ctrl+C` demande l'arrêt du nettoyage. Les opérations déjà terminées restent effectives.
 
 ## 7. Lire le récapitulatif
+
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="acc">╭──────────────────────────────────────────────────────────────╮</span>
@@ -291,18 +265,14 @@ Appuyez sur `ctrl+c` pour annuler : les éléments en cours se terminent, les au
 <span class="dim">…</span>
 </div>
 
-Les problèmes sont listés en premier. Deux chiffres comptent :
+</details>
 
-- **Estimated freed** additionne ce que chaque élément nettoyé devait libérer.
-- **Measured freed** est la différence d'espace libre sur le volume de votre dossier personnel entre avant et après le nettoyage, telle que la signale le système de fichiers.
+La dernière ligne distingue l'espace libéré estimé (`estimated freed`) des fichiers déplacés dans la Corbeille (`to Trash`). Une simulation indique ce qui se passerait. Après un nettoyage réel, consultez les opérations réussies ou en échec avec `lu-cleaner history`.
 
-Ils sont rarement identiques, puisque d'autres applications continuent d'écrire sur le disque. Quand la valeur mesurée est inférieure à la moitié de l'estimation, le récapitulatif suggère de lancer `lu-cleaner doctor` (section suivante).
+Pour réessayer sur un élément ignoré, corrigez le problème signalé et relancez une simulation avec `lu-cleaner --dry-run`.
 
-En mode Corbeille, ce qui a été déplacé dans la Corbeille n'est jamais compté comme libéré : cela apparaît sur sa propre ligne, **Moved to Trash … (not freed yet)**, avec un rappel de vider la Corbeille.
-
-Appuyez sur n'importe quelle touche pour revenir aux listes. Les éléments nettoyés disparaissent ; les éléments ignorés ou en échec restent listés et sélectionnés. Pour réessayer, quittez l'application qui les bloquait et appuyez de nouveau sur `d`.
-
-Chaque nettoyage est enregistré dans l'historique (`lu-cleaner history`), et quand vous quittez avec `q`, le récapitulatif du dernier s'affiche dans votre terminal :
+<details>
+<summary>Voir la capture de la version précédente</summary>
 
 <div class="terminal">
 <span class="ok">✓</span> 129 items cleaned · 65.4 GB freed (estimated)
@@ -312,21 +282,23 @@ Chaque nettoyage est enregistré dans l'historique (`lu-cleaner history`), et qu
 &nbsp; - shop-app: Xcode is running — quit it first (or use \-\-force)
 </div>
 
+</details>
+
 ## Si l'espace n'est pas libéré
 
 macOS ne rend pas toujours l'espace supprimé immédiatement. Voici ce qu'il faut vérifier, dans l'ordre :
 
 <Steps>
 
-1. **Lancez le diagnostic.** `doctor` liste les instantanés locaux APFS, la taille de la Corbeille et les applications en cours d'exécution qui bloquent le nettoyage :
+1. **Lancez le diagnostic.** Vérifiez l'occupation du disque, la taille de la Corbeille et le nombre d'instantanés locaux.
 
    ```bash
    lu-cleaner doctor
    ```
 
-2. **Les instantanés locaux** (Time Machine) conservent les blocs des fichiers supprimés jusqu'à leur expiration, au bout d'environ 24 heures. `doctor` affiche les commandes `tmutil` pour les alléger ou les supprimer. lu-cleaner ne les lance jamais à votre place.
+2. **Instantanés locaux.** Les instantanés de Time Machine peuvent conserver les blocs des fichiers supprimés jusqu'à leur expiration.
 
-3. **La Corbeille.** Si vous avez nettoyé en mode Corbeille (`t`, `--trash` ou `use_trash = true`), rien n'est libéré tant que la Corbeille n'est pas vidée. La catégorie System propose de la vider.
+3. **Corbeille.** Les fichiers déplacés avec `--trash` ou `use_trash = true` occupent de l'espace tant que vous n'avez pas vidé la Corbeille dans le Finder.
 
 4. **Les fichiers ouverts.** Un processus en cours d'exécution garde les fichiers supprimés alloués jusqu'à ce qu'il se termine : Simulator, Xcode, les daemons Gradle (`./gradlew --stop`), Docker, un agent qui travaille dans un worktree. Quittez-les.
 

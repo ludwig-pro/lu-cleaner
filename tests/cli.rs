@@ -418,3 +418,28 @@ fn history_keeps_one_previous_file_and_ignores_invalid_lines() {
     assert_eq!(latest["entries"].as_array().unwrap().len(), 1);
     assert_eq!(latest["entries"][0]["status"], "done");
 }
+
+#[test]
+fn update_modes_persist_and_never_grant_cleanup() {
+    let h = Home::new();
+    let project = h.project();
+    let status = h.json(&["update", "--status"]);
+    assert_eq!(status["mode"], "auto");
+    assert_eq!(status["eligible"], false);
+    for mode in ["off", "prompt", "auto"] {
+        assert!(h.run(&["update", &format!("--{mode}")]).status.success());
+        assert_eq!(h.json(&["update", "--status"])["mode"], mode);
+    }
+    for flags in [
+        &["update", "--check", "--rollback"][..],
+        &["update", "--auto", "--off"],
+        &["update", "--dry-run", "--off"],
+        &["update", "--yes", "--smart", "--off"],
+        &["update", "--rollback"],
+        &["update"],
+    ] {
+        assert!(!h.run(flags).status.success(), "{flags:?}");
+    }
+    assert_eq!(h.json(&["update", "--status"])["mode"], "auto");
+    assert!(project.join("pkg/file.js").is_file());
+}

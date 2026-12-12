@@ -16,7 +16,7 @@ Presque tout ici peut être régénéré. Après le nettoyage, vous payez un nou
 ```bash
 lu-cleaner scan -c js                        # ce qui prend de la place ; rien n'est modifié
 lu-cleaner clean -c js                       # sélecteur : rien n'est sélectionné, appuyez sur a pour les éléments recommandés
-lu-cleaner clean --yes --smart -c js --dry-run   # le plan recommandé, pour les scripts
+lu-cleaner clean --dry-run --yes --smart -c js   # le plan recommandé, pour les scripts
 ```
 
 Un scan typique (tailles données à titre d'exemple) :
@@ -270,13 +270,13 @@ Le [catalogue](/lu-cleaner/reference/catalog/) couvre aussi les en-têtes de nod
 
 ```bash
 # Le plan que la sélection intelligente exécuterait ; rien n'est supprimé
-lu-cleaner clean --yes --smart -c js --dry-run
+lu-cleaner clean --dry-run --yes --smart -c js
 
 # Uniquement les caches de Metro, Haste et Jest
 lu-cleaner clean --yes -k js-metro-cache,js-metro-file-maps,js-jest-cache
 
 # Uniquement les versions de Node non référencées
-lu-cleaner clean --yes --smart -k node-version --dry-run
+lu-cleaner clean --dry-run --yes --smart -k node-version
 ```
 
 :::caution[Restreignez toujours clean --yes]
