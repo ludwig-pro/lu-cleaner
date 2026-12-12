@@ -17,9 +17,12 @@
 </p>
 
 <p align="center">
-  <img src="https://ludwig-pro.github.io/lu-cleaner/demos/dashboard.gif" width="900" alt="lu-cleaner dashboard demo: the scan streams in and nothing is selected, AI agent worktrees with their status and details, the recommended project artifacts smart-selected with the a key and one more picked by hand with space, confirmation, cleaning and the freed-space summary">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="site/public/demos/dashboard-rust-dark.png">
+    <img src="site/public/demos/dashboard-rust.png" width="900" alt="Rust dashboard in dry-run mode, showing reclaimable space per category and the largest worktrees with their paths and warnings">
+  </picture>
   <br>
-  <sub>Recorded on a synthetic home folder (<a href="demo/">demo/</a>), hence sizes in MB. More: <a href="https://ludwig-pro.github.io/lu-cleaner/demos/worktrees.gif">worktrees</a> · <a href="https://ludwig-pro.github.io/lu-cleaner/demos/scan.gif">scan &amp; dry-run</a></sub>
+  <sub>Sample data. Run <code>lu-cleaner --dry-run</code> to explore your Mac without removing files.</sub>
 </p>
 
 ---
@@ -28,19 +31,7 @@ AI coding agents changed what fills a developer's disk. Every Codex, Cursor, Con
 
 **lu-cleaner** knows them — and knows which ones are safe to remove.
 
-```
-🧹 lu-cleaner  Macintosh HD ███████████████████░ 97% · 16 GB free   ✓ scan done in 39s · 560 items · 238 GB reclaimable
-
-  CATEGORY                      SIZE   ITEMS   SELECTED
-▸ 🌳 Worktrees                 45.3 GB      75
-  📦 Project artifacts         63.2 GB     228
-  📱 iOS Simulators            70.0 GB      23
-  🧠 AI tools                  42.2 GB     139
-  🟨 JS toolchain              33.3 GB      76
-  …
-Nothing is selected — space picks an item, a picks the recommended ones, d cleans the selection
-nothing selected · delete                      space select · a smart · / filter · d clean · ? help
-```
+Use the arrow keys to preview the largest items in each category. Press `Enter` to open a list and `Space` to select an item. Press `a` to add recommendations and `d` to review the selection before confirming. The bars compare estimated savings, with the selected portion in green. See the [keyboard shortcuts](https://ludwig-pro.github.io/lu-cleaner/reference/keyboard-shortcuts/).
 
 ## Native Rust CLI
 
@@ -49,7 +40,7 @@ The application builds as one Rust executable. The default `fast` profile uses e
 - Inspect Git worktrees, project artifacts, simulators, Android devices, developer tools, caches and logs. See the [catalog](data/catalog.json) and [artifact rules](data/artifacts.json).
 - Browse the interactive dashboard, request JSON or run a dry run. The cleaner checks target identity, protected paths, project markers, active processes and Git status before removal.
 - On macOS the scanner uses bulk metadata reads, APFS clone information and FSEvents history. A missing or incomplete history triggers a fresh measurement. Cleanup always remeasures on disk.
-- See the [benchmark protocol and measurements](docs/SCAN_NATIVE_RUST.md) for the comparison with the previous CLI. The older demos above illustrate the previous interface.
+- See the [benchmark protocol and measurements](docs/SCAN_NATIVE_RUST.md) for the comparison with the previous CLI. The [older recordings](demo/) illustrate the previous interface.
 
 Some tools offer fewer cleanup actions than earlier versions. For example, Conda package caches and unidentified simulators require manual review.
 

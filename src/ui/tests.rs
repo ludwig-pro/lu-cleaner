@@ -1,0 +1,247 @@
+use super::*;
+use clap::Parser;
+use unicode_width::UnicodeWidthStr;
+use KeyCode::*;
+
+fn with_picker(args: &[&str], test: impl FnOnce(&mut Picker<'_>)) {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"].iter().chain(args));
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let mut items = vec![];
+    for (cat, path, size, risk) in [
+        ("worktrees", "dev/café", 9_000_000_000, Risk::Caution),
+        (
+            "artifacts",
+            "dev/café/node_modules",
+            3_000_000_000,
+            Risk::Safe,
+        ),
+        (
+            "artifacts",
+            "dev/さくら/Pods",
+            2_000_000_000,
+            Risk::Moderate,
+        ),
+        ("android", "sdk/device", 1_000_000_000, Risk::Never),
+    ] {
+        let mut item = Item::new(cat, cat, "test", path, dir.path().join(path), risk);
+        item.size = size;
+        item.freed = size / 2;
+        item.recommended = risk <= Risk::Moderate;
+        item.note = "Dependencies can be reinstalled.".into();
+        if risk == Risk::Caution {
+            item.warn = "Uncommitted changes".into()
+        }
+        items.push(item)
+    }
+    let report = Report {
+        items,
+        ms: 1900,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    let mut picker = Picker::new(&cli, &settings, &report);
+    picker.disk = serde_json::json!({"used":98_000_000_000_u64,"free":2_000_000_000_u64,"total":100_000_000_000_u64});
+    test(&mut picker);
+}
+
+fn keys(p: &mut Picker<'_>, keys: &[KeyCode]) {
+    for k in keys {
+        assert!(matches!(p.handle(*k, 10), Action::Continue))
+    }
+}
+
+fn lines(p: &Picker<'_>, w: usize, h: usize) -> Vec<String> {
+    let (frame, page) = p.render(w, h, true);
+    assert_eq!(frame.len(), h);
+    assert!(page > 0);
+    frame
+        .iter()
+        .map(|line| {
+            let text = line.text();
+            assert!(text.width() <= w, "{w}×{h} {text:?}");
+            assert!(!text.chars().any(char::is_control));
+            text
+        })
+        .collect()
+}
+
+#[test]
+fn dashboard_has_adjacent_headings_and_live_preview() {
+    with_picker(&[], |p| {
+        let rows = lines(p, 180, 40);
+        let header = rows.iter().position(|l| l.contains("CATEGORY")).unwrap();
+        let data = rows.iter().position(|l| l.contains("› Worktrees")).unwrap();
+        assert!((1..=2).contains(&(data - header)));
+        assert!(rows[header].contains("RECLAIMABLE"));
+        assert!(rows[data].contains("4.5 GB"));
+        let screen = rows.join("\n");
+        assert!(screen.contains("98% used"));
+        assert!(screen.contains("0 selected"));
+        assert!(screen.contains("9.0 GB"));
+        assert!(screen.contains("Uncommitted changes"));
+        assert_eq!(p.reclaimable, 5_500_000_000);
+        keys(p, &[Down]);
+        let next = lines(p, 180, 40).join("\n");
+        assert!(next.contains("dev/さくら/Pods"));
+        assert!(!next.contains("Uncommitted changes"));
+        assert!(lines(p, 79, 24).join("\n").contains("dev/さくら/Pods"));
+        keys(p, &[Enter, Esc]);
+        assert_eq!(p.pos, 1);
+        assert!(p.grouped());
+    });
+}
+
+#[test]
+fn smart_filter_and_review_keep_a_global_deduplicated_selection() {
+    with_picker(&[], |p| {
+        assert!(p.selection.items.is_empty());
+        keys(
+            p,
+            &[
+                Char('/'),
+                Char('/'),
+                Char('P'),
+                Char('o'),
+                Char('D'),
+                Enter,
+                Char('a'),
+            ],
+        );
+        assert_eq!(p.selection.items.len(), 1);
+        assert_eq!(p.selection.estimate, 1_000_000_000);
+        keys(p, &[Esc, Char('a')]);
+        assert_eq!(p.selection.items.len(), 2);
+        assert_eq!(p.groups[1].selected_size, 2_500_000_000);
+        keys(p, &[Enter, Char(' '), Char('d')]);
+        assert_eq!(p.selection.items.len(), 3);
+        assert_eq!(p.selection.estimate, 5_500_000_000);
+        let display = lines(p, 80, 24).join("\n");
+        assert!(display.contains("Type yes"));
+        assert!(display.contains("node_modules"));
+        keys(p, &[Char('y'), Enter]);
+        assert!(!matches!(p.input, Input::Review { .. }));
+        keys(p, &[Char('d'), Down, Down]);
+        assert!(lines(p, 80, 24).join("\n").contains("3 / 3"));
+        keys(p, &[Esc]);
+        assert_eq!(p.pos, 0);
+        keys(p, &[Char('d'), Char('y'), Char('e'), Char('s')]);
+        assert!(matches!(p.handle(Enter, 10), Action::Confirm));
+    });
+}
+
+#[test]
+fn read_only_items_and_empty_filters_do_not_create_actions() {
+    with_picker(&[], |p| {
+        keys(p, &[End, Enter, Char(' '), Char('a'), Char('d')]);
+        assert!(p.selection.items.is_empty());
+        assert!(lines(p, 120, 21).join("\n").contains("View only"));
+        // This name exists only in another category. The random temporary
+        // home path is also searchable, so avoid single ASCII letters.
+        keys(
+            p,
+            &[Char('/'), Char('さ'), Enter, PageDown, Char(' '), Char('d')],
+        );
+        assert!(lines(p, 80, 24).join("\n").contains("No matching items"));
+        assert!(p.selection.items.is_empty());
+        keys(p, &[Esc, Esc, Char('a'), Char('u'), Char('d')]);
+        assert!(matches!(p.input, Input::Browse));
+        assert!(matches!(p.handle(Char('q'), 10), Action::Quit));
+    });
+}
+
+#[test]
+fn command_picker_and_confirmation_preserve_mode_and_note() {
+    with_picker(&["artifacts", "--smart", "--dry-run"], |p| {
+        assert!(!p.grouped());
+        assert_eq!(p.selection.items.len(), 2);
+        keys(p, &[Down, Enter]);
+        assert!(lines(p, 83, 20)
+            .join("\n")
+            .contains("Dependencies can be reinstalled."));
+        keys(p, &[Char('d')]);
+        assert!(lines(p, 78, 20).join("\n").contains("Dry run"));
+        keys(p, &[Char('y')]);
+        assert!(matches!(p.handle(Enter, 10), Action::Confirm));
+    });
+    with_picker(&["--trash", "--smart"], |p| {
+        keys(p, &[Char('d')]);
+        assert!(lines(p, 78, 22).join("\n").contains("Move to Trash"));
+    });
+}
+
+#[test]
+fn every_view_fits_after_resizing_and_hides_terminal_controls() {
+    with_picker(&[], |p| {
+        for k in [
+            Null,
+            Enter,
+            Char('i'),
+            Char('?'),
+            Esc,
+            Char(' '),
+            Char('d'),
+            Esc,
+            Char('/'),
+            Char('界'),
+            Char('\x1b'),
+            Char('\n'),
+        ] {
+            keys(p, &[k]);
+            for (w, h) in [
+                (1, 1),
+                (3, 2),
+                (10, 4),
+                (27, 6),
+                (40, 11),
+                (52, 18),
+                (55, 23),
+                (79, 24),
+                (90, 32),
+                (111, 29),
+                (119, 30),
+                (140, 30),
+                (180, 42),
+            ] {
+                lines(p, w, h);
+            }
+        }
+        let no_color = p.render(180, 40, false).0;
+        assert!(no_color.iter().all(|l| !l.text().contains('▀')));
+    });
+}
+
+#[test]
+fn disk_explorer_handles_empty_and_untrusted_names() {
+    let entry = serde_json::json!({"name":"workspace\n\u{1b}[2J","size":1000,"dir":true});
+    for entries in [&[][..], &[entry][..]] {
+        for (w, h) in [(1, 1), (45, 8), (120, 24)] {
+            let (lines, page) = view::explorer(w, h, Path::new("/tmp"), entries, 0);
+            assert!(page > 0);
+            for l in lines {
+                assert!(l.text().width() <= w);
+                assert!(!l.text().chars().any(char::is_control))
+            }
+        }
+    }
+}
+
+#[test]
+fn incomplete_scan_directs_the_user_to_the_provider_warning() {
+    with_picker(&[], |p| {
+        p.issues
+            .push("catalog  ·  some entries could not be inspected".into());
+        for w in [79, 118, 180] {
+            let frame = lines(p, w, 36).join("\n");
+            assert!(frame.contains("Partial scan"));
+            assert!(!frame.contains("✓ Fast scan"));
+        }
+        keys(p, &[Char('?')]);
+        assert!(lines(p, 98, 22)
+            .join("\n")
+            .contains("some entries could not be inspected"));
+        keys(p, &[Esc]);
+        assert!(p.grouped());
+    });
+}

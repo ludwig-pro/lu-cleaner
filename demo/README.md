@@ -1,9 +1,15 @@
 # Demos
 
-Animated demos of lu-cleaner, recorded with [VHS](https://github.com/charmbracelet/vhs)
-on a **synthetic** home folder. They are served by the documentation site from
-`site/public/demos/` (`https://ludwig-pro.github.io/lu-cleaner/demos/…`) and used by
-`README.md`, the site home page and *Your first cleanup*.
+The [light](../site/public/demos/dashboard-rust.png) and
+[dark](../site/public/demos/dashboard-rust-dark.png) screenshots show the Rust
+dashboard in dry-run mode. Both use a synthetic scan with 161 items and the
+same 131 × 35 terminal, rendered with xterm.js and JetBrains Mono.
+
+## Earlier recordings
+
+The animated demos show the previous interface. They were recorded with
+[VHS](https://github.com/charmbracelet/vhs) on a synthetic home folder and
+are served from [the demos directory](../site/public/demos/).
 
 | Tape | Shows | Outputs |
 | --- | --- | --- |

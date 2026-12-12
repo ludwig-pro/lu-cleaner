@@ -177,7 +177,7 @@ fn run(c: &Cli) -> Result<()> {
         return clean::clean(c, &s, &report.items, None);
     }
     if c.picker() {
-        if let Some(selected) = ui::pick(c, &s, &report.items)? {
+        if let Some(selected) = ui::pick(c, &s, &report)? {
             return clean::clean(c, &s, &report.items, Some(&selected));
         }
         return Ok(());

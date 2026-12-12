@@ -9,16 +9,11 @@ import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
 Commencez par une simulation dans le tableau de bord Rust. Vous pouvez examiner chaque élément, vérifier votre sélection et confirmer la simulation sans rien supprimer.
 
-:::note[À propos des exemples]
-Les captures, les vidéos et certains raccourcis qui y figurent datent de la version précédente et utilisent des données fictives. Suivez les instructions du texte pour la CLI Rust actuelle. Pour une première analyse, consultez le [démarrage rapide](/lu-cleaner/fr/getting-started/quick-start/).
-:::
-
-<figure style={{ margin: '1rem 0 1.5rem' }}>
-	<video preload="none" playsinline controls poster="/lu-cleaner/demos/dashboard.jpg" width="1200" height="720" aria-label="Démonstration d'un nettoyage complet dans le tableau de bord de lu-cleaner : vue d'ensemble des catégories, détails d'une worktree, artefacts de projets, sélection, fenêtre de confirmation et récapitulatif." style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '0.6rem' }}>
-		<source src="/lu-cleaner/demos/dashboard.mp4" type="video/mp4" />
-		<img src="/lu-cleaner/demos/dashboard.gif" alt="Démonstration d'un nettoyage complet dans le tableau de bord de lu-cleaner : vue d'ensemble des catégories, détails d'une worktree, artefacts de projets, sélection, fenêtre de confirmation et récapitulatif." width="1200" height="720" />
-	</video>
-	<figcaption style={{ marginTop: '0.4rem', fontSize: 'var(--sl-text-sm)', color: 'var(--sl-color-gray-3)', textAlign: 'center' }}>Toute la visite en moins de 40 secondes, sur un dossier personnel de démonstration (données fictives, d'où les petites tailles).</figcaption>
+<figure>
+	<a href="/lu-cleaner/demos/dashboard-rust.png">
+		<img src="/lu-cleaner/demos/dashboard-rust.png" width="1199" height="718" alt="Le tableau de bord Rust en simulation affiche les tailles par catégorie et les plus grands worktrees, dont un avec des modifications non validées." />
+	</a>
+	<figcaption>Simulation avec des données fictives. Ouvrez la capture pour l’agrandir.</figcaption>
 </figure>
 
 ## Lancer le tableau de bord
@@ -27,7 +22,7 @@ Les captures, les vidéos et certains raccourcis qui y figurent datent de la ver
 lu-cleaner --dry-run
 ```
 
-Exécutez cette commande dans un terminal interactif. Vérifiez que l'en-tête indique **dry run**. Pour un nettoyage réel, relancez `lu-cleaner` pour supprimer définitivement les éléments par défaut, ou `lu-cleaner --trash` pour déplacer les fichiers admissibles dans la Corbeille.
+Exécutez cette commande dans un terminal interactif. Vérifiez que l'en-tête indique **Dry run**. Pour un nettoyage réel, relancez `lu-cleaner` pour supprimer définitivement les éléments par défaut, ou `lu-cleaner --trash` pour déplacer les fichiers admissibles dans la Corbeille.
 
 Vous pouvez limiter la simulation avec `lu-cleaner --dry-run -c artifacts,worktrees --older-than 30d`. Pour ouvrir directement la liste avec les recommandations présélectionnées, lancez `lu-cleaner clean --smart --dry-run`.
 
@@ -35,28 +30,11 @@ Vous pouvez limiter la simulation avec `lu-cleaner --dry-run -c artifacts,worktr
 
 Attendez la fin de l'analyse (`Scanning…`). Le tableau de bord s'ouvre avec **0 selected**. Chaque catégorie affiche l'espace récupérable estimé, le nombre d'éléments et le nombre d'éléments sélectionnés. L'en-tête indique la taille totale de la sélection et le mode actif.
 
-<details>
-<summary>Voir la capture de la version précédente</summary>
+Les barres comparent l’espace récupérable estimé. La partie verte représente votre sélection. Un chemin partagé entre deux catégories compte une seule fois dans le total.
 
-<div class="terminal">
-<span class="acc">🧹 lu-cleaner</span> <span class="ok">✓</span><span class="dim"> scan done in 21.4s · 339 items · </span>176 GB<span class="dim"> reclaimable</span>
-💾 <span class="bad">██████████████████████</span><span class="dim">░░</span> <span class="bad">91% used</span><span class="dim"> · </span>43.0 GB<span class="dim"> free of 494 GB</span>
-<span class="acc">Categories</span><span class="dim"> · enter to open</span>
-&nbsp;        <span class="dim">CATEGORY                                          SIZE       ITEMS      SELECTED</span>
-<span class="acc">› </span>[ ] <span class="acc">🌳 Worktrees                                   </span>   42.8 GB<span class="dim">    31 items</span>
-&nbsp; [ ] 📦 Project artifacts                              36.4 GB<span class="dim">   118 items</span>
-&nbsp; [ ] 📱 iOS Simulators                                 24.1 GB<span class="dim">    14 items</span>
-&nbsp; [ ] 🔨 Xcode                                          18.6 GB<span class="dim">    12 items</span>
-&nbsp; [ ] 🤖 Android                                        14.3 GB<span class="dim">    19 items</span>
-&nbsp; [ ] 🧠 AI tools                                       12.9 GB<span class="dim">    57 items</span>
-&nbsp; [ ] 🟨 JS toolchain                                   17.2 GB<span class="dim">    48 items</span>
-&nbsp; [ ] 🧩 IDEs                                           3.10 GB<span class="dim">    15 items</span>
-&nbsp; [ ] 💻 System                                         6.40 GB<span class="dim">    25 items</span>
-<span class="dim">Nothing is selected — space picks an item, a picks the recommended ones, d cleans the selection</span>
-<span class="dim">nothing selected</span><span class="dim"> │ </span><span class="bad">delete permanently</span><span class="dim"> │ </span><span class="cy">enter</span><span class="dim"> open  </span><span class="cy">␣</span><span class="dim"> select  </span><span class="cy">a</span><span class="dim"> smart  </span><span class="cy">d</span><span class="dim"> clean  </span><span class="cy">t</span><span class="dim"> trash  </span><span class="cy">/</span><span class="dim"> filter  </span><span class="cy">?</span><span class="dim"> help  </span><span class="cy">q</span><span class="dim"> quit</span>
-</div>
+Déplacez le curseur avec les flèches. L’aperçu indique les plus gros éléments de la catégorie et leur taille sur le disque. Selon la place disponible, il apparaît à droite ou sous la liste. Une étoile indique une recommandation et un point d’exclamation attire votre attention sur un risque ou une restriction.
 
-</details>
+Les exemples dépliables plus bas montrent l’ancienne interface. Les [raccourcis clavier](/lu-cleaner/fr/reference/keyboard-shortcuts/) décrivent la version Rust.
 
 En mode **Trash**, lu-cleaner ignore les worktrees et les opérations qui nécessitent une commande externe. Choisissez le mode au lancement de la CLI. L'ancien raccourci `t` ne permet plus de le changer.
 

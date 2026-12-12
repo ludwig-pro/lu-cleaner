@@ -386,7 +386,7 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
             return crate::output(&json!({"root":dir,"entries":entries,"total":sum}));
         }
         if crate::interactive() {
-            if let Some(next) = crate::ui::explore(&dir, &entries)? {
+            if let Some(next) = crate::ui::explore(&dir, &entries, c.no_color)? {
                 dir = next;
                 continue;
             }
