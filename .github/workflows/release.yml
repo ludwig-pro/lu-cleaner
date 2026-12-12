@@ -25,16 +25,13 @@ jobs:
           LU_DIAGNOSTICS_DSN: ${{ vars.LU_DIAGNOSTICS_DSN }}
         run: |
           set -euo pipefail
-          tag=${GITHUB_REF_NAME%+build.1}
-          [[ "$tag" == "$GITHUB_REF_NAME" || "$GITHUB_REF_NAME" == "v0.6.0+build.1" ]]
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           git merge-base --is-ancestor HEAD origin/main
           rustup default stable
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          test "v$(cargo metadata --locked --format-version 1 --no-deps | jq -r '.packages[0].version')" = "$tag"
+          test "v$(cargo metadata --locked --format-version 1 --no-deps | jq -r '.packages[0].version')" = "$GITHUB_REF_NAME"
           make test
-          LU_VERSION="${tag#v}" make universal
+          LU_VERSION="${GITHUB_REF_NAME#v}" make universal
       - name: Package archive, installer and Homebrew formula
         env:
           APPLE_CERTIFICATES_P12: ${{ secrets.APPLE_CERTIFICATES_P12 }}
@@ -43,7 +40,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
-          packaging/package.sh "${RELEASE_TAG#v}"
+          packaging/package.sh "${GITHUB_REF_NAME#v}"
           if [[ -z "$APPLE_CERTIFICATES_P12" ]]; then
             echo "The macOS package is not signed with Developer ID or notarized. Gatekeeper may block it. Homebrew is recommended." >> release-notes.md
           fi
@@ -58,35 +55,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == "v0.6.0+build.1" ]]; then
-            packaging/rebuild-0.6.0.sh
-          else
-            touch release-notes.md
-            gh release create "$RELEASE_TAG" --verify-tag --generate-notes --notes-file release-notes.md dist/*
-          fi
-          packaging/publish-tap.sh "${RELEASE_TAG#v}"
+          touch release-notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes-file release-notes.md dist/*
+          packaging/publish-tap.sh "${GITHUB_REF_NAME#v}"
 
   verify-update:
     needs: release
-    runs-on: macos-latest
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: rustup default stable
-      - name: Install the public release automatically and roll back
-        run: |
-          tag=${GITHUB_REF_NAME%+build.1}
-          packaging/test-auto-update.sh "${tag#v}"
-      - name: Follow the published Homebrew quick start
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-          HOMEBREW_NO_ANALYTICS: '1'
-        run: |
-          brew tap ludwig-pro/tap https://github.com/ludwig-pro/lu-cleaner.git
-          brew install ludwig-pro/tap/lu-cleaner
-          brew test ludwig-pro/tap/lu-cleaner
-          lu-cleaner update --status --json | jq -e '.eligible and .mode == "auto" and .installation == "homebrew"'
-          lu-cleaner scan --summary
+    uses: ./.github/workflows/verify-update.yml
