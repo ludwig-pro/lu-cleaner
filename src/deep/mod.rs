@@ -364,8 +364,9 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
 impl Inventory {
     pub fn display(&self, summary: bool, top: usize) {
         println!(
-            "\nDeep scan · {} files · review only · sizes may overlap",
-            self.files
+            "\nDeep scan · {} {} · review only · sizes may overlap",
+            self.files,
+            if self.files == 1 { "file" } else { "files" }
         );
         let mut groups = BTreeMap::<_, Vec<_>>::new();
         for f in &self.findings {
@@ -374,9 +375,21 @@ impl Inventory {
         if groups.is_empty() {
             println!("No matching findings.");
         }
-        for (kind, group) in groups {
-            let size: u64 = group.iter().map(|f| f.size).sum();
-            println!("{kind:<24} {:>12}   {} findings", human(size), group.len());
+        let mut ranked: Vec<_> = groups
+            .into_iter()
+            .map(|(kind, group)| {
+                let bytes: u64 = group.iter().map(|f| f.size).sum();
+                (bytes, kind, group)
+            })
+            .collect();
+        ranked.sort_by_key(|(bytes, _, _)| std::cmp::Reverse(*bytes));
+        for (size, kind, group) in ranked {
+            let unit = if group.len() == 1 {
+                "finding"
+            } else {
+                "findings"
+            };
+            println!("{kind:<24} {:>12}   {} {unit}", human(size), group.len());
             if !summary {
                 for f in group.iter().take(if top == 0 { usize::MAX } else { top }) {
                     println!(
