@@ -229,13 +229,16 @@ fn latest() -> Result<Option<String>> {
     Ok(Some(tag.into()))
 }
 
-// Anchor the checksum outside the mutable release assets. GitHub verifies
-// the Actions bot's signature on the commit publishing our tap formula.
+// The Contents API attributes the formula to Actions and signs the commit
+// as GitHub (web-flow). Both identities and the signature must match.
 fn signed_digest(commits: &Value, tag: &str) -> Result<String> {
     let entry = &commits[0];
     let commit = &entry["commit"];
     ensure!(
-        entry["committer"]["login"] == "github-actions[bot]"
+        entry["author"]["login"] == "github-actions[bot]"
+            && entry["author"]["id"] == 41898282
+            && entry["committer"]["login"] == "web-flow"
+            && entry["committer"]["id"] == 19864447
             && commit["verification"]["verified"] == true,
         "unverified release commit"
     );
@@ -592,7 +595,8 @@ mod tests {
     fn release_digest_requires_the_signed_bot_commit_for_this_version() {
         let hash = "a".repeat(64);
         let mut commits = json!([{
-            "committer": {"login": "github-actions[bot]"},
+            "author": {"login": "github-actions[bot]", "id": 41898282},
+            "committer": {"login": "web-flow", "id": 19864447},
             "commit": {
                 "message": format!("brew: lu-cleaner v0.6.1 sha256 {hash}"),
                 "verification": {"verified": true}
@@ -603,8 +607,14 @@ mod tests {
         commits[0]["commit"]["verification"]["verified"] = json!(false);
         assert!(signed_digest(&commits, "v0.6.1").is_err());
         commits[0]["commit"]["verification"]["verified"] = json!(true);
-        commits[0]["committer"]["login"] = json!("somebody");
-        assert!(signed_digest(&commits, "v0.6.1").is_err());
+        for field in ["author", "committer"] {
+            let mut forged = commits.clone();
+            forged[0][field]["login"] = json!("somebody");
+            assert!(signed_digest(&forged, "v0.6.1").is_err());
+            forged[0][field] = commits[0][field].clone();
+            forged[0][field]["id"] = json!(1);
+            assert!(signed_digest(&forged, "v0.6.1").is_err());
+        }
     }
 
     #[test]

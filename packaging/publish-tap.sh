@@ -16,7 +16,7 @@ gh api -X PUT "$repo/contents/$file" -f branch=main -f "message=$message" \
 for wait in 1 3 6 10 20; do
   sleep "$wait"
   if gh api "$repo/commits?sha=main&path=Formula%2Flu-cleaner.rb&per_page=1" | jq -e --arg msg "$message" \
-    '.[0] | .committer.login == "github-actions[bot]" and .commit.message == $msg and .commit.verification.verified'; then
+    -f packaging/verify-tap.jq; then
     exit 0
   fi
 done

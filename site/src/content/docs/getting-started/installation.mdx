@@ -123,7 +123,7 @@ Every command you run in that terminal inherits Full Disk Access. Grant it only 
 | `lu-cleaner update --off` | Disable automatic checks |
 | `lu-cleaner update --auto` | Resume automatic updates |
 
-**Homebrew** installations delegate to `brew upgrade --formula ludwig-pro/tap/lu-cleaner` and respect pins. For **.pkg or script** installations, the updater compares the SHA-256 digest against the published checksum and the signed GitHub Actions formula commit. It verifies both architectures and the macOS signature, keeps a backup and atomically replaces the executable. This trusts GitHub and the release repository.
+**Homebrew** installations delegate to `brew upgrade --formula ludwig-pro/tap/lu-cleaner` and respect pins. For **.pkg or script** installations, the updater compares the SHA-256 digest against the published checksum and the formula commit authored by GitHub Actions and signed by GitHub. It verifies both architectures and the macOS signature, keeps a backup and atomically replaces the executable. This trusts GitHub and the release repository.
 
 Reports such as `scan` and `doctor`, simulations, scripts, JSON output, CI and root sessions skip automatic checks. Use `LU_NO_UPDATE=1 lu-cleaner` to skip a single check. Preferences live in the private state directory under `update`.
 
