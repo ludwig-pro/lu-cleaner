@@ -27,12 +27,12 @@ Le rapport d'analyse. Le même document est produit par `lu-cleaner --json` sans
 
 ```bash
 lu-cleaner scan --json                    # tous les éléments
-lu-cleaner scan --json --top 5            # au plus 5 éléments par catégorie
+lu-cleaner scan --json | jq '.items[:5]' # les 5 premiers éléments, toutes catégories confondues
 lu-cleaner scan --json --smart            # éléments recommandés uniquement
 lu-cleaner scan --json -c worktrees,artifacts --older-than 30d
 ```
 
-Sans `--top`, le JSON liste **tous** les éléments qui passent les filtres (le rapport texte en affiche 15 par catégorie). Comme dans le rapport texte, les éléments plus petits que `min_size` (1 Mo par défaut) sont masqués, sauf si vous passez `--min-size 0`, et les éléments en rapport seul sont inclus.
+Le JSON contient **tous** les éléments correspondant aux filtres, y compris ceux signalés à titre informatif. `--top`, `--all` et `--summary` concernent uniquement le rapport texte. Pour limiter les résultats JSON, extrayez une partie du tableau dans votre script. L’analyse habituelle applique `min_size` (1 Mo par défaut), sauf si vous remplacez cette valeur avec `--min-size`.
 
 ### Champs de premier niveau
 
@@ -41,17 +41,31 @@ Sans `--top`, le JSON liste **tous** les éléments qui passent les filtres (le 
 | `version` | string | Version de lu-cleaner qui a produit le document |
 | `generated_at` | string | Heure de l'analyse, en UTC, à la seconde près |
 | `disk` | object | Volume personnel : `total`, `free` (disponible pour vous), `used`, en octets |
-| `items` | array | Éléments, groupés par catégorie dans l'ordre d'affichage, triés par `--sort` (la taille par défaut) au sein de chaque catégorie |
-| `totals.size` | integer | Ce que libérerait le nettoyage de tous les éléments nettoyables correspondants (tailles réellement libérées, chemins imbriqués comptés une fois) |
+| `items` | array | Éléments de l’analyse habituelle correspondant aux filtres, triés selon `--sort` (par taille par défaut) |
+| `totals.size` | integer | Estimation des octets récupérables sur les éléments admissibles, en comptant les chemins imbriqués une seule fois |
 | `totals.recommended` | integer | La même chose pour les éléments recommandés |
-| `totals.items` | integer | Nombre d'éléments nettoyables |
+| `totals.items` | integer | Nombre d’éléments correspondant aux filtres, y compris ceux signalés à titre informatif |
 | `totals.by_category` | object | Octets libérables par identifiant de catégorie. Les valeurs se recouvrent quand des éléments d'une catégorie se trouvent dans des éléments d'une autre (artefacts dans des worktrees) |
 | `totals.shared_by_category` | object | Pour chaque catégorie concernée par un tel recouvrement, la part de ses octets située dans des éléments d'une autre catégorie. `size` compte ces octets une seule fois. Toujours présent, `{}` s'il n'y en a pas |
+| `totals.recommended_by_category` | object | Estimation des octets récupérables par catégorie avec les éléments recommandés |
+| `totals.review_by_category` | object | Octets observés par catégorie pour les éléments signalés à titre informatif, exclus du gain estimé |
 | `errors` | object | Identifiant de scanner → message d'erreur, pour les scanners qui ont échoué. Toujours présent, `{}` s'il n'y en a aucun |
 | `timing_ms` | object | Identifiant de scanner → durée d'analyse en millisecondes |
 | `took_ms` | integer | Durée totale de l'analyse en millisecondes |
 
-Les totaux sont calculés sur tous les éléments correspondants, même quand `--top` raccourcit `items`.
+### Analyse approfondie et comparaison
+
+```bash
+lu-cleaner scan --deep --json | jq '.deep.findings[] | select(.kind == "duplicate")'
+lu-cleaner scan --save before.json
+lu-cleaner scan --compare before.json --json | jq '.comparison.delta'
+```
+
+`--deep` ajoute un tableau distinct, `deep.findings`. Chaque entrée contient un type (`kind`), un chemin (`path`), une taille en octets (`size`) et une explication (`note`). Les types possibles sont `large-file`, `large-folder`, `duplicate`, `inactive-project`, `ai-model`, `virtual-machine`, `xcode-app`, `simulator-runtime` et `app-leftover`. Les résultats peuvent se recouper et n’entrent jamais dans `totals.size`. Consultez `deep.roots` pour les dossiers parcourus et `deep.unreadable` pour le nombre d’entrées illisibles.
+
+`--save` crée un nouveau fichier JSON privé avec les totaux et une empreinte du périmètre analysé. Utilisez ce fichier avec `--compare`. Le rapport complet de `--json` contient les chemins individuels et utilise un format différent.
+
+`comparison.delta` donne la différence en octets entre l’estimation actuelle de l’espace récupérable et l’estimation enregistrée. `comparison.categories` détaille l’écart par catégorie. `comparison.deep` suit les variations de taille par type si [les deux analyses approfondies couvrent le même périmètre](/lu-cleaner/fr/guides/deep-scan/). Vérifiez `comparison.partial` avant de conclure. La valeur `true` indique qu’au moins une mesure est incomplète.
 
 ### Champs d'un élément
 

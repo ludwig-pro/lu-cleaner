@@ -19,6 +19,7 @@ use std::{
 };
 
 pub struct Report {
+    pub deep: Option<crate::deep::Inventory>,
     pub items: Vec<Item>,
     pub errors: BTreeMap<String, String>,
     pub ms: u64,
@@ -192,6 +193,14 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         }
         .then_with(|| a.id.cmp(&b.id))
     });
+    let deep = if matches!(c.cmd, Some(Cmd::Scan { deep: true, .. })) {
+        let started = Instant::now();
+        let data = crate::deep::inspect(c, s, &g, now)?;
+        timing.insert("deep", started.elapsed().as_millis() as u64);
+        Some(data)
+    } else {
+        None
+    };
     let ms = start.elapsed().as_millis() as u64;
     if c.verbose {
         let (files, dirs) = stats
@@ -205,6 +214,7 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         );
     }
     Ok(Report {
+        deep,
         items,
         errors,
         ms,
@@ -215,6 +225,8 @@ impl Report {
     pub fn totals(&self) -> Value {
         let mut cats = BTreeMap::new();
         let mut shared = BTreeMap::new();
+        let mut recommended = BTreeMap::new();
+        let mut review = BTreeMap::new();
         let mut all = Vec::new();
         for (cat, _) in CATEGORIES {
             let v: Vec<_> = self
@@ -222,26 +234,48 @@ impl Report {
                 .iter()
                 .filter(|x| x.cleanable && x.category == cat)
                 .collect();
+            let observed = model::observed(
+                self.items
+                    .iter()
+                    .filter(|x| !x.cleanable && x.category == cat),
+            );
+            if observed > 0 {
+                review.insert(cat, observed);
+            }
             if v.is_empty() {
                 continue;
             }
             let bytes = total(v.iter().copied());
+            recommended.insert(cat, total(v.iter().copied().filter(|it| it.recommended)));
             let prior = total(all.iter().copied());
             all.extend(v);
-            let overlap = bytes + prior - total(all.iter().copied());
+            let overlap = (bytes + prior)
+                .saturating_sub(total(all.iter().copied()))
+                .min(bytes);
             cats.insert(cat, bytes);
             if overlap > 0 {
                 shared.insert(cat, overlap);
             }
         }
-        json!({"size":total(self.items.iter().filter(|x|x.cleanable)),"recommended":total(self.items.iter().filter(|x|x.recommended)),"items":self.items.len(),"by_category":cats,"shared_by_category":shared})
+        json!({"size":total(self.items.iter().filter(|x|x.cleanable)),"recommended":total(self.items.iter().filter(|x|x.recommended)),"items":self.items.len(),"by_category":cats,"shared_by_category":shared,"recommended_by_category":recommended,"review_by_category":review})
     }
     pub fn display(&self, c: &Cli, s: &Settings) -> Result<()> {
         let totals = self.totals();
+        let comparison = if let Some(Cmd::Scan { save, compare, .. }) = &c.cmd {
+            crate::snapshot::run(self, s, &totals, save.as_deref(), compare.as_deref())?
+        } else {
+            None
+        };
+        let disk = disk(&s.home);
         if c.json {
-            return crate::output(
-                &json!({"version":VERSION,"generated_at":chrono::Utc::now(),"disk":disk(&s.home),"items":self.items,"totals":totals,"errors":self.errors,"timing_ms":self.timing,"took_ms":self.ms}),
-            );
+            let mut out = json!({"version":VERSION,"generated_at":chrono::Utc::now(),"disk":disk,"items":self.items,"totals":totals,"errors":self.errors,"timing_ms":self.timing,"took_ms":self.ms});
+            if let Some(deep) = &self.deep {
+                out["deep"] = serde_json::to_value(deep)?;
+            }
+            if let Some(diff) = comparison {
+                out["comparison"] = diff;
+            }
+            return crate::output(&out);
         }
         let (summary, top) = match c.cmd {
             Some(Cmd::Scan {
@@ -249,19 +283,34 @@ impl Report {
             }) => (summary, if all { 0 } else { top }),
             _ => (false, 0),
         };
+        if summary {
+            println!(
+                "{:<19} {:>12} {:>6} {:>13} {:>11} {:>12}",
+                "CATEGORY", "RECLAIMABLE", "ITEMS", "RECOMMENDED", "SHARED", "REVIEW ONLY"
+            );
+        }
         for (cat, title) in CATEGORIES {
             let rows: Vec<_> = self.items.iter().filter(|i| i.category == cat).collect();
             if rows.is_empty() {
                 continue;
             }
-            println!(
-                "{title:<26} {:>12}   {} items",
-                human(total(rows.iter().copied().filter(|x| x.cleanable))),
-                rows.len()
-            );
+            let bytes = |key: &str| human(totals[key][cat].as_u64().unwrap_or_default());
             if summary {
+                println!(
+                    "{title:<19} {:>12} {:>6} {:>13} {:>11} {:>12}",
+                    bytes("by_category"),
+                    rows.len(),
+                    bytes("recommended_by_category"),
+                    bytes("shared_by_category"),
+                    bytes("review_by_category")
+                );
                 continue;
             }
+            println!(
+                "{title:<26} {:>12} reclaimable   {} items",
+                bytes("by_category"),
+                rows.len()
+            );
             for it in rows.iter().take(if top == 0 { usize::MAX } else { top }) {
                 println!(
                     " {} {:>10}  {:<9} {}  {}  {}",
@@ -284,6 +333,29 @@ impl Report {
             human(totals["recommended"].as_u64().unwrap_or_default()),
             self.ms
         );
+        if summary {
+            println!("Shared bytes count once in the total. Review-only items are excluded.");
+        }
+        if let (Some(free), Some(cap)) = (disk["free"].as_u64(), disk["total"].as_u64()) {
+            let used_pct = (cap.saturating_sub(free) as f64 / cap.max(1) as f64) * 100.;
+            println!(
+                "Disk: {} free of {} ({used_pct:.0}% used)",
+                human(free),
+                human(cap)
+            );
+        }
+        if let Some(inv) = &self.deep {
+            inv.display(summary, top);
+        }
+        if let Some(diff) = comparison {
+            crate::snapshot::display(&diff);
+        }
+        if let Some(Cmd::Scan {
+            save: Some(path), ..
+        }) = &c.cmd
+        {
+            println!("Snapshot saved to {}", crate::safe(&path.to_string_lossy()));
+        }
         for (provider, error) in &self.errors {
             eprintln!("warning: {provider}: {error}")
         }
@@ -337,6 +409,7 @@ pub fn doctor(c: &Cli, s: &Settings, scan: bool) -> Result<()> {
         collect(c, s)?
     } else {
         Report {
+            deep: None,
             items: vec![],
             ms: 0,
             errors: BTreeMap::new(),

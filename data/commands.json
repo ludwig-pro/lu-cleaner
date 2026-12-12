@@ -1,7 +1,7 @@
 {
   "analyze": {
     "description": "Explore a directory tree by size (ncdu-like, default: home)",
-    "body": "Navigate any directory tree sorted by size and delete what you do not need.\nWithout a terminal (or with --json), prints the size of the direct children.\n\n## Usage\n\n```bash\nlu-cleaner analyze [path] [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner analyze\nlu-cleaner analyze ~/Library\nlu-cleaner analyze . --json\n```"
+    "body": "Navigate any directory tree sorted by size in read-only mode.\nWithout a terminal (or with --json), prints the size of the direct children.\n\n## Usage\n\n```bash\nlu-cleaner analyze [path] [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner analyze\nlu-cleaner analyze ~/Library\nlu-cleaner analyze . --json\n```"
   },
   "artifacts": {
     "description": "npkill-like: node_modules, Pods, iOS/Android builds, .expo… per project",
@@ -73,7 +73,7 @@
   },
   "scan": {
     "description": "Report what takes space, grouped by category (non-interactive)",
-    "body": "Scan every provider and print what can be cleaned, grouped by category.\n★ marks the items \"smart select\" recommends (safe caches, stale regenerable data).\n\n## Usage\n\n```bash\nlu-cleaner scan [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner scan\nlu-cleaner scan --summary\nlu-cleaner scan -c artifacts,worktrees --older-than 30d --all\nlu-cleaner scan --json | jq '.totals'\n```"
+    "body": "Scan the known locations and estimate what can be cleaned. ★ marks recommended items. Shared bytes appear in each relevant category and count once in the total.\n\nUse `--deep` for a separate, read-only inventory of large files and folders, duplicate content, inactive projects, models, virtual machines and possible application leftovers. Deep findings never add to the cleanup estimate. [Explore a disk and compare scans](/lu-cleaner/guides/deep-scan/).\n\n## Usage\n\n```bash\nlu-cleaner scan [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner scan --summary\nlu-cleaner scan --deep --root ~/Downloads\nlu-cleaner scan --save before.json\nlu-cleaner scan --compare before.json\nlu-cleaner scan -c artifacts,worktrees --older-than 30d --all\nlu-cleaner scan --json | jq '.totals'\n```"
   },
   "version": {
     "description": "Print the version",

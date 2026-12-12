@@ -68,7 +68,7 @@ Alternatively, download the [universal .pkg](https://github.com/ludwig-pro/lu-cl
 Build the tagged release with Cargo using the following command.
 
 ```bash
-cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.6.0 lu-cleaner
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.7.0 lu-cleaner
 ```
 
 Official binaries **update automatically by default** during interactive sessions, at most once per 24 hours. Homebrew upgrades go through Homebrew. Direct updates verify the release digest against the signed tap commit, check the executable and keep a backup. Run `lu-cleaner update --status`, choose `--prompt`, `--off` or `--auto`, or use `--rollback` after a direct upgrade. Reports and simulations skip automatic checks. Cargo and local builds stay under your control.
@@ -98,6 +98,7 @@ lu-cleaner worktrees                        # only git worktrees
 lu-cleaner artifacts                        # npkill-like: node_modules, Pods, builds…
 lu-cleaner devices                          # simulators, runtimes, emulators
 lu-cleaner scan                             # report, no deletion
+lu-cleaner scan -c js --smart --all         # list every JavaScript toolchain recommendation
 lu-cleaner scan --scan-mode eco             # reduce CPU and disk pressure
 lu-cleaner clean --yes --smart --dry-run    # what the recommended items add up to, nothing deleted
 lu-cleaner doctor                           # why is my disk still full?
@@ -105,6 +106,29 @@ lu-cleaner analyze ~                        # ncdu-like explorer
 ```
 
 Landing page and full documentation: [Français](https://ludwig-pro.github.io/lu-cleaner/fr/) · [English](https://ludwig-pro.github.io/lu-cleaner/).
+
+### Find large files and compare scans
+
+Start with `lu-cleaner scan --summary` to see estimated savings and recommendations by category. Shared bytes, such as a build folder inside a worktree, count once in the total.
+
+```bash
+lu-cleaner scan --deep
+lu-cleaner scan --deep --root ~/Downloads --min-size 500MB
+```
+
+`--deep` adds a **read-only** search of your home folder, `/Applications` and `/Library/Developer/CoreSimulator/Images`. It reports large folders and files (1 GB or more), verified duplicates (100 MB or more), dormant projects, possible app leftovers, AI models, virtual machines and Xcode installations. These findings never become cleanup targets. `--root` limits the extra search and project artifacts. Other targeted scanners keep their usual scope. `--min-size` overrides both thresholds.
+
+To see what changed during a build, save a baseline to a new file, run the build, then compare.
+
+```bash
+lu-cleaner scan --save before.json
+# Run your build here.
+lu-cleaner scan --compare before.json
+```
+
+Keep the same roots and filters. Add `--deep` to both commands to compare observed sizes separately from estimated savings. A drop in either figure doesn't guarantee more free disk space. See [Find large files and compare scans](https://ludwig-pro.github.io/lu-cleaner/guides/deep-scan/).
+
+### Scan settings and diagnostics
 
 If your `config.toml` already contains `scan_mode = "eco"`, that setting still applies. Remove the line to use the `fast` default, or use `--scan-mode fast` for a single run. `lu-cleaner config show` displays the effective limits. `LU_WALKERS=<positive integer>` overrides the shared I/O limit (2 in eco, 8 in fast); invalid values fall back to the profile and are reported with `--verbose`.
 

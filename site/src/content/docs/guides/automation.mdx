@@ -35,7 +35,7 @@ Add `--json` to get machine-readable output on stdout:
 
 Sizes are integers in bytes. In `scan --json`, each item has `risk`, `method`, `recommended`, `cleanable`, `freed` and `age_days`, and a `meta` object with scanner-specific details, such as a worktree's `status` and `branch` or the `package_manager` of a `node_modules`. The [JSON output reference](/lu-cleaner/reference/json-output/) documents every field.
 
-The usual filters (`-c`, `-k`, `--older-than`, `--risk`, `--smart`, `--min-size`) apply to the JSON output too. Unlike the text table, `scan --json` lists every item unless you pass `--top`.
+The usual filters (`-c`, `-k`, `--older-than`, `--risk`, `--smart`, `--min-size`) apply to `items` in JSON too. `scan --json` lists every match, even with `--top`. For [before-and-after comparisons](/lu-cleaner/guides/deep-scan/), save a baseline with `scan --save before.json`.
 
 ```bash
 # Free space, reclaimable total and the recommended part, in bytes

@@ -35,7 +35,7 @@ Ajoutez `--json` pour obtenir une sortie exploitable par une machine sur la sort
 
 Les tailles sont des entiers en octets. Dans `scan --json`, chaque élément possède `risk`, `method`, `recommended`, `cleanable`, `freed` et `age_days`, ainsi qu'un objet `meta` contenant des détails propres au scanner, comme le `status` et la `branch` d'un worktree ou le `package_manager` d'un `node_modules`. La [référence de la sortie JSON](/lu-cleaner/fr/reference/json-output/) documente chaque champ.
 
-Les filtres habituels (`-c`, `-k`, `--older-than`, `--risk`, `--smart`, `--min-size`) s'appliquent aussi à la sortie JSON. Contrairement au tableau texte, `scan --json` liste tous les éléments, sauf si vous passez `--top`.
+Les filtres habituels (`-c`, `-k`, `--older-than`, `--risk`, `--smart`, `--min-size`) s'appliquent aussi au tableau JSON `items`. `scan --json` liste tous les résultats, même avec `--top`. Pour [comparer deux analyses](/lu-cleaner/fr/guides/deep-scan/), enregistrez un état de référence avec `scan --save before.json`.
 
 ```bash
 # Espace libre, total récupérable et part recommandée, en octets
