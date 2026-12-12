@@ -140,7 +140,8 @@ roots = ["~/dev", "~/work/clients"]
 - Folders that do not exist are ignored.
 - A folder nested in another root is dropped: the outer one already covers it.
 - Every root is protected as a whole: lu-cleaner cleans inside it, never the root itself nor a folder containing it.
-- `lu-cleaner --root <dir>` (repeatable) and the positional arguments of `lu-cleaner artifacts <dir>…` replace `roots` for one run, **for the project artifacts scan only**: exactly those folders are scanned, without the worktree roots and the built-in extra folders. The other scanners keep your configured roots, since they read them to learn what your projects use (Node, Ruby and Android SDK versions, main repositories of worktrees). Those folders must exist, relative paths are resolved from the current directory, and `/` is refused.
+- Use `--root <dir>` or pass directories to `lu-cleaner artifacts` to limit the artifact scan for one run. Repeat `--root` for several folders. Each directory must exist. Relative paths start at the current directory. lu-cleaner refuses `/`.
+- With [`scan --deep`](/lu-cleaner/guides/deep-scan/), `--root` also replaces the default deep search locations. Setting `roots` in the configuration file alone leaves those locations unchanged. The other targeted scanners retain their normal scope so they can check which tool versions your projects use.
 
 #### Auto-detection
 

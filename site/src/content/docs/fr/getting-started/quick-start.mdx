@@ -15,24 +15,27 @@ Après avoir [installé lu-cleaner](/lu-cleaner/fr/getting-started/installation/
 lu-cleaner scan --summary
 ```
 
-L'analyse utilise le mode `fast` par défaut. Elle laisse vos fichiers en place et affiche une ligne par catégorie contenant des résultats. Voici un exemple de rapport.
+L'analyse utilise le mode `fast` par défaut et laisse vos fichiers en place. Après le tableau des estimations par catégorie, vous verrez un récapitulatif comme celui-ci.
 
 <div class="terminal sample">
-<span class="acc">Worktrees</span> 3.2 GB   2 items
-<span class="acc">Project artifacts</span> 2.9 GB   5 items
-<span class="acc">Xcode</span> 1.1 GB   3 items
 10 items · <span class="cy">7.2 GB reclaimable</span> · <span class="ok">4.0 GB recommended</span> · 824 ms
+<span class="dim">Shared bytes count once in the total. Review-only items are excluded.</span>
+Disk: 26.4 GB free of 500.0 GB
 </div>
 
 - **Reclaimable** indique l'espace que vous pourriez récupérer en nettoyant tous les éléments admissibles. Le nombre d'éléments inclut aussi ceux qui sont signalés à titre informatif, mais leur taille est exclue de l'estimation.
 - **Recommended** indique la part retenue par la [sélection intelligente](/lu-cleaner/fr/concepts/risk-and-smart-select/). Ici, elle représente 4 Go sur les 7,2 Go récupérables. Rien n'a été supprimé.
+- **Shared** indique les octets déjà comptés dans une autre catégorie, par exemple un dossier de compilation dans un worktree. Le total les compte une seule fois. **Review only** indique la taille des éléments signalés à titre informatif.
 - **ms** indique la durée de l'analyse en millisecondes. La première analyse peut prendre plus de temps sur un Mac avec de nombreux projets.
 
-Retirez `--summary` pour voir les 15 éléments les plus volumineux de chaque catégorie. Une étoile ★ signale les recommandations. Ajoutez `--all` pour tout afficher ou utilisez `-c` pour cibler certaines catégories.
+Retirez `--summary` pour afficher jusqu'à 15 éléments par catégorie. Une étoile ★ signale les recommandations. Pour voir toutes les recommandations concernant les outils JavaScript, filtrez avec `-c js --smart` et levez la limite d'affichage avec `--all`.
 
 ```bash wrap
 lu-cleaner scan -c worktrees,artifacts
+lu-cleaner scan -c js --smart --all
 ```
+
+Si le rapport n'explique qu'une partie de l'espace occupé, utilisez `lu-cleaner scan --deep` pour [repérer les gros fichiers et comparer deux analyses](/lu-cleaner/fr/guides/deep-scan/).
 
 ## Explorer le tableau de bord
 

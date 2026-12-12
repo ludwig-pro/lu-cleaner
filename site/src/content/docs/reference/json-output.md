@@ -27,12 +27,12 @@ The scan report. The same document is produced by `lu-cleaner --json` without a 
 
 ```bash
 lu-cleaner scan --json                    # every item
-lu-cleaner scan --json --top 5            # at most 5 items per category
+lu-cleaner scan --json | jq '.items[:5]' # first 5 items overall
 lu-cleaner scan --json --smart            # recommended items only
 lu-cleaner scan --json -c worktrees,artifacts --older-than 30d
 ```
 
-Without `--top`, the JSON lists **every** item that passes the filters (the text report shows 15 per category). As in the text report, items smaller than `min_size` (1 MB by default) are hidden unless you pass `--min-size 0`, and report-only items are included.
+JSON includes **every** matching item, including report-only items. `--top`, `--all` and `--summary` affect only the text report. To limit JSON results, slice the array in your script. The regular scan applies `min_size` (1 MB by default) unless you override it with `--min-size`.
 
 ### Top-level fields
 
@@ -41,17 +41,31 @@ Without `--top`, the JSON lists **every** item that passes the filters (the text
 | `version` | string | lu-cleaner version that produced the document |
 | `generated_at` | string | Scan time, UTC, to the second |
 | `disk` | object | Home volume: `total`, `free` (available to you), `used`, in bytes |
-| `items` | array | Items, grouped by category in display order, sorted by `--sort` (size by default) within each category |
-| `totals.size` | integer | What cleaning every matching cleanable item would free (really-freed sizes, nested paths counted once) |
+| `items` | array | Matching items from the regular scan, sorted by `--sort` (size by default) |
+| `totals.size` | integer | Estimated reclaimable bytes across eligible items, counting nested paths once |
 | `totals.recommended` | integer | The same for recommended items |
-| `totals.items` | integer | Number of cleanable items |
+| `totals.items` | integer | Number of matching items, including report-only items |
 | `totals.by_category` | object | Freeable bytes per category ID. Values overlap when items of one category lie inside items of another (artifacts inside worktrees) |
 | `totals.shared_by_category` | object | For each category with such an overlap, the part of its bytes inside items of another category. `size` counts those bytes once. Always present, `{}` when none |
+| `totals.recommended_by_category` | object | Estimated reclaimable bytes from recommended items by category |
+| `totals.review_by_category` | object | Observed bytes in report-only items by category, excluded from estimated savings |
 | `errors` | object | Scanner ID → error message, for scanners that failed. Always present, `{}` when none |
 | `timing_ms` | object | Scanner ID → scan duration in milliseconds |
 | `took_ms` | integer | Total scan duration in milliseconds |
 
-Totals are computed over all matching items, even when `--top` shortens `items`.
+### Deep findings and comparisons
+
+```bash
+lu-cleaner scan --deep --json | jq '.deep.findings[] | select(.kind == "duplicate")'
+lu-cleaner scan --save before.json
+lu-cleaner scan --compare before.json --json | jq '.comparison.delta'
+```
+
+`--deep` adds a separate `deep.findings` array. Each entry has `kind`, `path`, `size` in bytes and a `note`. The kinds are `large-file`, `large-folder`, `duplicate`, `inactive-project`, `ai-model`, `virtual-machine`, `xcode-app`, `simulator-runtime` and `app-leftover`. Findings can overlap and never contribute to `totals.size`. Check `deep.roots` for the directories searched and `deep.unreadable` for the count of entries that could not be inspected.
+
+`--save` creates a new, private JSON snapshot with aggregate totals and a fingerprint of the scan scope. Use this file with `--compare`. The full `--json` report includes individual paths and has a different format.
+
+`comparison.delta` is the current reclaimable estimate minus the saved estimate, in bytes. `comparison.categories` breaks down the change by category. `comparison.deep` tracks observed sizes by type when [both scans use the same deep search](/lu-cleaner/guides/deep-scan/). Check `comparison.partial` before drawing conclusions. A value of `true` means at least one measurement was incomplete.
 
 ### Item fields
 

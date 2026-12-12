@@ -140,7 +140,8 @@ roots = ["~/dev", "~/work/clients"]
 - Les dossiers qui n'existent pas sont ignorés.
 - Un dossier imbriqué dans une autre racine est écarté : la racine englobante le couvre déjà.
 - Chaque racine est protégée en tant que telle : lu-cleaner nettoie à l'intérieur, jamais la racine elle-même ni un dossier qui la contient.
-- `lu-cleaner --root <dir>` (répétable) et les arguments positionnels de `lu-cleaner artifacts <dir>…` remplacent `roots` le temps d'une exécution, **pour l'analyse des artefacts de projet uniquement** : exactement ces dossiers sont analysés, sans les racines de worktrees ni les dossiers supplémentaires intégrés. Les autres scanners gardent vos racines configurées, puisqu'ils les lisent pour savoir ce qu'utilisent vos projets (versions de Node, de Ruby et du SDK Android, dépôts principaux des worktrees). Ces dossiers doivent exister, les chemins relatifs sont résolus depuis le dossier courant, et `/` est refusé.
+- L’option `--root <dossier>` (répétable) et les dossiers passés à `lu-cleaner artifacts` limitent la recherche des artefacts à ces dossiers pour une exécution. Chaque dossier doit exister. Les chemins relatifs partent du dossier courant. lu-cleaner refuse `/`.
+- Avec [`scan --deep`](/lu-cleaner/fr/guides/deep-scan/), `--root` remplace aussi les emplacements par défaut de l’analyse approfondie. Définir `roots` dans le fichier de configuration laisse ces emplacements inchangés. Les autres scanners conservent leur périmètre habituel pour vérifier quelles versions des outils vos projets utilisent.
 
 #### Détection automatique
 

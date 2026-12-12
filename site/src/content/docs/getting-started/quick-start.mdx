@@ -15,24 +15,27 @@ Once you've [installed lu-cleaner](/lu-cleaner/getting-started/installation/), r
 lu-cleaner scan --summary
 ```
 
-The scan runs in `fast` mode by default. It leaves your files in place and shows one line per category with results. Here's a sample report.
+The scan runs in `fast` mode by default and leaves your files in place. After the table of estimates by category, you'll see a summary like this one.
 
 <div class="terminal sample">
-<span class="acc">Worktrees</span> 3.2 GB   2 items
-<span class="acc">Project artifacts</span> 2.9 GB   5 items
-<span class="acc">Xcode</span> 1.1 GB   3 items
 10 items · <span class="cy">7.2 GB reclaimable</span> · <span class="ok">4.0 GB recommended</span> · 824 ms
+<span class="dim">Shared bytes count once in the total. Review-only items are excluded.</span>
+Disk: 26.4 GB free of 500.0 GB
 </div>
 
 - **Reclaimable** is the estimated space you could free by cleaning all eligible items. The count includes report-only items, but their sizes don't contribute to this estimate.
 - **Recommended** is the portion picked by [smart select](/lu-cleaner/concepts/risk-and-smart-select/). Here, 4.0 GB of the 7.2 GB qualify. Nothing has been removed.
+- **Shared** marks bytes already counted in another category, such as a build folder inside a worktree. Use the total to avoid counting them twice. **Review only** shows the size of items kept for inspection.
 - **ms** is the scan time in milliseconds. The first scan can take longer on a Mac with many projects.
 
-To see the largest items, omit `--summary`. The detailed report shows up to 15 items per category and marks recommendations with a ★. Add `--all` for the full list or use `-c` to focus on specific categories.
+Omit `--summary` to see up to 15 items per category. A ★ marks each recommendation. To list every recommendation for JavaScript tools, filter with `-c js --smart` and remove the display limit with `--all`.
 
 ```bash wrap
 lu-cleaner scan -c worktrees,artifacts
+lu-cleaner scan -c js --smart --all
 ```
+
+If the report leaves some disk usage unexplained, [find large files and compare scans](/lu-cleaner/guides/deep-scan/) with `lu-cleaner scan --deep`.
 
 ## Explore the dashboard
 

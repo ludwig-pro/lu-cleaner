@@ -10,7 +10,7 @@ sidebar:
 This page is generated from the CLI itself (`make docs`). Do not edit it by hand.
 :::
 
-Navigate any directory tree sorted by size and delete what you do not need.
+Navigate any directory tree sorted by size in read-only mode.
 Without a terminal (or with --json), prints the size of the direct children.
 
 ## Usage
