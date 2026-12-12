@@ -9,16 +9,11 @@ import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
 Start with a simulation in the Rust dashboard. You can inspect each item, review your selection and confirm the preview without deleting anything.
 
-:::note[About the examples]
-The screenshots, videos and some keyboard shortcuts shown in them are from the previous version, using sample data. Follow the instructions in the text for the current Rust CLI. For a first scan, see [Quick start](/lu-cleaner/getting-started/quick-start/).
-:::
-
-<figure style={{ margin: '1rem 0 1.5rem' }}>
-	<video preload="none" playsinline controls poster="/lu-cleaner/demos/dashboard.jpg" width="1200" height="720" aria-label="Demo of a complete cleanup in the lu-cleaner dashboard: category overview, worktree details, project artifacts, selection, confirmation dialog and summary." style={{ display: 'block', width: '100%', height: 'auto', borderRadius: '0.6rem' }}>
-		<source src="/lu-cleaner/demos/dashboard.mp4" type="video/mp4" />
-		<img src="/lu-cleaner/demos/dashboard.gif" alt="Demo of a complete cleanup in the lu-cleaner dashboard: category overview, worktree details, project artifacts, selection, confirmation dialog and summary." width="1200" height="720" />
-	</video>
-	<figcaption style={{ marginTop: '0.4rem', fontSize: 'var(--sl-text-sm)', color: 'var(--sl-color-gray-3)', textAlign: 'center' }}>The whole walkthrough in under 40 seconds, on a demo home folder (synthetic data, hence the small sizes).</figcaption>
+<figure>
+	<a href="/lu-cleaner/demos/dashboard-rust.png">
+		<img src="/lu-cleaner/demos/dashboard-rust.png" width="1199" height="718" alt="The Rust dashboard in dry-run mode shows sizes by category and the largest worktrees, including one with uncommitted changes." />
+	</a>
+	<figcaption>Dry run with sample data. Open the screenshot to enlarge it.</figcaption>
 </figure>
 
 ## Start the dashboard
@@ -27,7 +22,7 @@ The screenshots, videos and some keyboard shortcuts shown in them are from the p
 lu-cleaner --dry-run
 ```
 
-Run this in an interactive terminal. Check that the header says **dry run**. When you're ready to clean, start a new session with `lu-cleaner` for permanent deletion by default or `lu-cleaner --trash` to move eligible files to the Trash.
+Run this in an interactive terminal. Check that the header says **Dry run**. When you're ready to clean, start a new session with `lu-cleaner` for permanent deletion by default or `lu-cleaner --trash` to move eligible files to the Trash.
 
 You can narrow the preview with `lu-cleaner --dry-run -c artifacts,worktrees --older-than 30d`. To start in the item list with recommendations selected, run `lu-cleaner clean --smart --dry-run`.
 
@@ -35,28 +30,11 @@ You can narrow the preview with `lu-cleaner --dry-run -c artifacts,worktrees --o
 
 Wait for `Scanning…` to finish. The dashboard opens with **0 selected**. Each category shows its estimated reclaimable size, item count and selection count. The header shows the overall selection size and the active mode.
 
-<details>
-<summary>View the previous version's screen</summary>
+The bars compare estimated savings. Green shows the selected portion. A path shared between two categories counts once in the total.
 
-<div class="terminal">
-<span class="acc">🧹 lu-cleaner</span> <span class="ok">✓</span><span class="dim"> scan done in 21.4s · 339 items · </span>176 GB<span class="dim"> reclaimable</span>
-💾 <span class="bad">██████████████████████</span><span class="dim">░░</span> <span class="bad">91% used</span><span class="dim"> · </span>43.0 GB<span class="dim"> free of 494 GB</span>
-<span class="acc">Categories</span><span class="dim"> · enter to open</span>
-&nbsp;        <span class="dim">CATEGORY                                          SIZE       ITEMS      SELECTED</span>
-<span class="acc">› </span>[ ] <span class="acc">🌳 Worktrees                                   </span>   42.8 GB<span class="dim">    31 items</span>
-&nbsp; [ ] 📦 Project artifacts                              36.4 GB<span class="dim">   118 items</span>
-&nbsp; [ ] 📱 iOS Simulators                                 24.1 GB<span class="dim">    14 items</span>
-&nbsp; [ ] 🔨 Xcode                                          18.6 GB<span class="dim">    12 items</span>
-&nbsp; [ ] 🤖 Android                                        14.3 GB<span class="dim">    19 items</span>
-&nbsp; [ ] 🧠 AI tools                                       12.9 GB<span class="dim">    57 items</span>
-&nbsp; [ ] 🟨 JS toolchain                                   17.2 GB<span class="dim">    48 items</span>
-&nbsp; [ ] 🧩 IDEs                                           3.10 GB<span class="dim">    15 items</span>
-&nbsp; [ ] 💻 System                                         6.40 GB<span class="dim">    25 items</span>
-<span class="dim">Nothing is selected — space picks an item, a picks the recommended ones, d cleans the selection</span>
-<span class="dim">nothing selected</span><span class="dim"> │ </span><span class="bad">delete permanently</span><span class="dim"> │ </span><span class="cy">enter</span><span class="dim"> open  </span><span class="cy">␣</span><span class="dim"> select  </span><span class="cy">a</span><span class="dim"> smart  </span><span class="cy">d</span><span class="dim"> clean  </span><span class="cy">t</span><span class="dim"> trash  </span><span class="cy">/</span><span class="dim"> filter  </span><span class="cy">?</span><span class="dim"> help  </span><span class="cy">q</span><span class="dim"> quit</span>
-</div>
+Move with the arrow keys to preview the largest items in the highlighted category and their size on disk. The preview appears on the right or below the table when space allows. A star marks a recommendation. An exclamation mark flags a risk or restriction.
 
-</details>
+The expandable examples below show the previous interface. See [keyboard shortcuts](/lu-cleaner/reference/keyboard-shortcuts/) for the Rust version.
 
 In **Trash** mode, lu-cleaner skips worktrees and operations that require an external command. Choose the mode when starting the CLI. The old `t` shortcut no longer changes it.
 
