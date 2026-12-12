@@ -1,32 +1,39 @@
 ---
 title: Installation
-description: Install lu-cleaner on macOS with Cargo or from source, add a short alias, grant Full Disk Access, and update or uninstall it.
+description: Install lu-cleaner on macOS with Cargo, run a first scan without deleting files, and check the results.
 sidebar:
   order: 1
 ---
 
 import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-lu-cleaner is a single Rust binary. It installs no daemon, launch agent or background service, and it never asks for `sudo`. Its [configuration file](/lu-cleaner/reference/configuration/) and private application state are created when needed. Update backups live beside the executable.
-
-## Requirements
-
-| Requirement | Details |
-| --- | --- |
-| **macOS 12 Monterey or later** | Apple Silicon or Intel. lu-cleaner is macOS-only: it relies on APFS, `getattrlistbulk`, `xcrun simctl` and the macOS layout of `~/Library`. |
-| **Stable Rust and Cargo** | Only needed to build and install the binary. |
-| **git** | Used by the worktree scanner (`git worktree list`, `git worktree remove`). Without it, worktrees are simply not scanned. The Xcode Command Line Tools provide it. |
-
-Everything else is optional: Xcode, Android Studio, Docker, Node.js version managers and AI tools are only inspected when they are installed.
+On **macOS 12 or later**, open Terminal. You'll need stable Rust, Cargo and the Xcode Command Line Tools. [Check the requirements](#requirements) if you're missing any of them.
 
 ## Install with Cargo
 
-```bash
+```bash wrap
 cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
-lu-cleaner version
 ```
 
-Cargo installs into `~/.cargo/bin` by default. Add this directory to your `PATH` if needed.
+## Run your first scan
+
+```bash
+lu-cleaner scan --summary
+```
+
+The scan **deletes nothing**. It lists estimated savings by category. The last line shows the total space you could reclaim and the share lu-cleaner recommends cleaning. [Read the sample report](/lu-cleaner/getting-started/quick-start/#read-your-first-scan).
+
+If your shell reports `command not found`, add Cargo's default installation directory, `~/.cargo/bin`, to your `PATH`. Run `lu-cleaner version` to check the installation.
+
+## Requirements
+
+- **Mac with Apple silicon or Intel** running macOS 12 Monterey or later.
+- **[Stable Rust and Cargo](https://rustup.rs/)** to build and install the executable.
+- **Xcode Command Line Tools** for the linker and Git. Run `xcode-select --install` if needed. lu-cleaner uses Git to find and remove worktrees.
+
+The full Xcode app, Android Studio, Docker, Node.js version managers and AI tools are optional.
+
+Cargo builds the development version from GitHub. Test it on a disposable macOS account before cleaning your usual home directory. lu-cleaner runs as a single executable without `sudo` or a background service. It creates its [configuration file](/lu-cleaner/reference/configuration/) and private state as needed.
 
 ## Build from source
 
@@ -34,7 +41,7 @@ Use this to try an unreleased change or to contribute.
 
 <Steps>
 
-1. Clone the repository:
+1. Clone the repository and enter the project directory.
 
    ```bash
    git clone https://github.com/ludwig-pro/lu-cleaner.git
@@ -48,7 +55,7 @@ Use this to try an unreleased change or to contribute.
    ./bin/lu-cleaner scan --summary
    ```
 
-3. Install it into `~/.cargo/bin`:
+3. Install the executable in Cargo’s default directory.
 
    ```bash
    make install
@@ -60,7 +67,7 @@ Use this to try an unreleased change or to contribute.
 
 ## Add a short alias
 
-`lu-cleaner` is long to type. `make install` suggests `luc`:
+To type `luc` instead of `lu-cleaner` in Zsh, add an alias to your shell configuration.
 
 ```bash
 echo 'alias luc=lu-cleaner' >> ~/.zshrc
@@ -72,35 +79,31 @@ The rest of this documentation spells out `lu-cleaner` in full.
 
 ## Grant Full Disk Access (optional)
 
-macOS privacy protection (TCC) prevents any app from reading a few folders unless you grant it **Full Disk Access**. lu-cleaner works without it, but a few folders are then out of reach:
+You can run a first scan without granting extra permissions. macOS may restrict access to the Trash (`~/.Trash`) and Finder backups (`~/Library/Application Support/MobileSync/Backup`). This can make reported sizes incomplete. iPhone and iPad backups are always report-only.
 
-| Folder | Without Full Disk Access |
-| --- | --- |
-| `~/.Trash` | The Trash is listed as *Trash (size unknown — needs Full Disk Access)*. Cleaning it asks Finder to empty it instead of deleting the files directly (Finder may ask you for an Automation permission). `lu-cleaner doctor` reports the Trash size as unknown. |
-| `~/Library/Application Support/MobileSync/Backup` | iPhone and iPad backups made by Finder are listed as *iPhone/iPad backups (size unknown)*. They are report-only either way: lu-cleaner never deletes device backups. |
-| Other apps' containers: `~/Library/Containers/<app>`, `~/Library/Group Containers/<group>` | Never read, measured or cleaned. On macOS 14 and later, touching them would open a system permission prompt and block the scan until someone answers. Catalog entries stored there (Docker Desktop logs, the Microsoft Teams cache, the Apple Music artwork cache…) are listed as report-only with the warning `needs Full Disk Access`, the Docker Desktop and OrbStack disk images are not shown, and `analyze` shows these folders as `🔒 app container — needs Full Disk Access`. |
+The scanner skips app containers in `~/Library/Containers` and `~/Library/Group Containers` even with Full Disk Access.
 
-`lu-cleaner analyze` also warns when some entries are unreadable and their sizes are partial.
-
-To grant it:
+To let your terminal read protected folders, follow these steps.
 
 <Steps>
 
 1. Open **System Settings → Privacy & Security → Full Disk Access**.
-2. Enable the app you run lu-cleaner from: Terminal, iTerm2, Ghostty, Warp, or the editor whose integrated terminal you use. Add it with **+** if it is not listed.
+2. Enable the terminal app you use, such as Terminal, iTerm2, Ghostty or Warp. If you use an integrated terminal, enable your editor. Add the app with **+** if necessary.
 3. Quit and reopen that app so the permission applies.
 
 </Steps>
 
 :::tip
-Full Disk Access is granted to the terminal app, not to lu-cleaner, so every command run from that terminal gets it. Grant it only to a terminal you trust.
+Every command you run in that terminal inherits Full Disk Access. Grant it only to an app you trust.
 :::
 
 ## Update
 
-The dashboard and interactive `clean`, `artifacts`, `worktrees`, `devices` and `analyze` commands check GitHub for a newer stable release at most once every rolling 24 hours. The check runs after optional diagnostic consent. The release lookup times out after 1.5 seconds. An offline failure consumes that day's check and your command continues normally.
+To update a Cargo installation, rerun the [installation command](#install-with-cargo). Development builds skip automatic update checks.
 
-Installation always asks `[y/N]`. Enter, no, invalid input or EOF declines. `--yes` authorizes cleaning only. Reports such as `scan` and `doctor`, `--list`, `--dry-run`, `--json`, redirected streams, CI and root execution skip checks. To opt out:
+For stable releases, the dashboard and interactive `clean`, `artifacts`, `worktrees`, `devices` and `analyze` commands check GitHub for a newer stable release at most once every rolling 24 hours. The check runs after optional diagnostic consent. The release lookup times out after 1.5 seconds. An offline failure consumes that day's check and your command continues normally.
+
+The updater prompts for confirmation with `[y/N]`. Only `y` or `yes` accepts the update. The `--yes` flag authorizes cleaning only. Reports such as `scan` and `doctor`, `--list`, `--dry-run`, `--json`, redirected streams, CI and root execution skip checks. To disable checks for one session, set `LU_NO_UPDATE` when you start the dashboard.
 
 ```bash
 LU_NO_UPDATE=1 lu-cleaner
@@ -110,13 +113,13 @@ Export `LU_NO_UPDATE=1` in your shell configuration to keep checks disabled. Any
 
 Directly installed stable binaries in a directory you own are eligible. Development builds and symlinks skip the check.
 
-The updater downloads only the official release archive and its `checksums.txt`, verifies SHA-256, and validates the universal macOS executable before installation. This verifies integrity against the release account, not an independent publisher signature. Downloads are limited to 60 seconds. Failures before replacement leave the executable intact; cleanup still runs.
+The updater downloads the official release archive and its `checksums.txt`, verifies SHA-256 and validates the universal macOS executable before installation. This check relies on the release account and provides no independent publisher signature. Each download has a 60-second timeout. If a check fails before replacement, the current executable stays in place and cleanup continues.
 
-Before replacing the executable atomically, lu-cleaner creates a unique, verified `.lu-cleaner-backup-*` in the same directory. Its exact path is printed after success. The current invocation continues with its original version. The next invocation runs the new version. Backups are never removed automatically. If directory synchronization fails after replacement, the updater reports that the update is installed with uncertain durability and keeps the backup. It does not overwrite the installed executable with an automatic rollback.
+Before replacing the executable atomically, lu-cleaner creates a unique, verified `.lu-cleaner-backup-*` in the same directory. The updater prints the backup path before replacing the executable. The current invocation continues with its original version. The next invocation runs the new version. Backups are never removed automatically. If directory synchronization fails after replacement, the updater reports that the update is installed with uncertain durability and keeps the backup. It does not overwrite the installed executable with an automatic rollback.
 
 The check timestamp and cross-process locks live in `$XDG_STATE_HOME/lu-cleaner/update`, or `~/.local/state/lu-cleaner/update` by default. They contain no release cache, executable path or credential. Two lu-cleaner processes coordinate checks and installations. Other programs running as your user can still change your writable executable between its final check and replacement.
 
-From a clone, pull and reinstall:
+If you built from a clone, pull the latest changes and reinstall.
 
 ```bash
 git pull
@@ -140,17 +143,18 @@ Run `lu-cleaner version` to verify the restored version. Manage retained backups
 
 ## Uninstall
 
-Before removing the binary, check where your files live. The configuration moves if you set `LU_CLEANER_CONFIG` or `XDG_CONFIG_HOME`, the history if you set `XDG_STATE_HOME`:
+Locate your configuration and history before uninstalling. The configuration path depends on `LU_CLEANER_CONFIG` or `XDG_CONFIG_HOME`. The history path depends on `XDG_STATE_HOME`.
 
 ```bash
 lu-cleaner config path    # the configuration file
-lu-cleaner config show    # also prints the history file
+lu-cleaner config show --json    # see history_file and state_dir
 ```
 
-Then remove the binary, the configuration and the history:
+For a Cargo installation, run `cargo uninstall lu-cleaner`. If you installed with `make install`, remove the executable with `rm "$(command -v lu-cleaner)"`.
+
+To delete your settings and history as well, verify the paths above before removing the directories. These commands assume the default locations.
 
 ```bash
-rm "$(command -v lu-cleaner)"
 rm -rf ~/.config/lu-cleaner        # config.toml, if you created one
 rm -rf ~/.local/state/lu-cleaner   # history and private application state
 ```
@@ -164,6 +168,6 @@ If you cleaned with `--trash` or `use_trash = true`, the files and folders moved
 ## Next steps
 
 <CardGrid>
-	<LinkCard title="Quick start" href="/lu-cleaner/getting-started/quick-start/" description="A five-minute tour: scan, dashboard, dry run, clean." />
+	<LinkCard title="Quick start" href="/lu-cleaner/getting-started/quick-start/" description="Read the scan report and preview a cleanup." />
 	<LinkCard title="Your first cleanup" href="/lu-cleaner/getting-started/first-cleanup/" description="A guided walkthrough of the interactive dashboard." />
 </CardGrid>

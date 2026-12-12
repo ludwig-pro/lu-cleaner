@@ -9,7 +9,7 @@ Every command that reports something accepts `--json`. Use it in scripts, CI job
 
 ```bash
 lu-cleaner scan --json | jq '.totals'
-lu-cleaner clean --yes --smart --dry-run --json | jq '.results | length'
+lu-cleaner clean --dry-run --yes --smart --json | jq '.results | length'
 ```
 
 ## General rules
@@ -216,7 +216,7 @@ lu-cleaner scan --json | jq '.totals.by_category'
 The result of a non-interactive clean or dry run. `--json` requires `--yes` (the interactive picker has no JSON output). `artifacts`, `worktrees` and `devices` produce the same document with `--yes --json`. Items held back because of a warning are not in the document: a `warning: N items with a warning left out (…)` line goes to stderr instead.
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run --json
+lu-cleaner clean --dry-run --yes --smart --json
 lu-cleaner clean --yes -c artifacts --older-than 30d --json
 ```
 
@@ -248,7 +248,7 @@ lu-cleaner clean --yes -c artifacts --older-than 30d --json
 
 ### Example
 
-`lu-cleaner clean --yes -c js,xcode --risk caution --dry-run --json` with Xcode open, abridged to two results. Without `--risk caution`, the DerivedData item, which carries a warning, would be held back instead of skipped:
+`lu-cleaner clean --dry-run --yes -c js,xcode --risk caution --json` with Xcode open, abridged to two results. Without `--risk caution`, the DerivedData item, which carries a warning, would be held back instead of skipped:
 
 ```json
 {
@@ -309,7 +309,7 @@ lu-cleaner clean --yes -c artifacts --older-than 30d --json
 In a dry run, add up the per-result `freed` values to get what the run would free (and `trashed` for what it would move to the Trash):
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run --json \
+lu-cleaner clean --dry-run --yes --smart --json \
   | jq '[.results[] | select(.status == "dry-run") | .freed] | add'
 ```
 

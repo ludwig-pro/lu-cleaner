@@ -93,7 +93,7 @@ La liste complète, type d'élément par type d'élément, se trouve dans la [r�
 
 ```bash
 lu-cleaner scan --smart                        # ce que choisirait la sélection intelligente, rien n'est supprimé
-lu-cleaner clean --yes --smart --dry-run       # la même chose, sous forme de plan de nettoyage avec revérifications
+lu-cleaner clean --dry-run --yes --smart       # la même chose, sous forme de plan de nettoyage avec revérifications
 lu-cleaner clean --yes --smart -c artifacts    # nettoie uniquement les artefacts de projet recommandés
 ```
 
@@ -110,9 +110,9 @@ La sélection intelligente est un point de départ que vous choisissez, jamais u
 - **Scripter sans sélection intelligente.** `clean --yes` accepte n'importe quel filtre restrictif à la place de `--smart` :
 
 ```bash
-lu-cleaner clean --yes -c artifacts --older-than 30d --dry-run   # tous les artefacts inactifs, recommandés ou non
+lu-cleaner clean --dry-run --yes -c artifacts --older-than 30d   # tous les artefacts inactifs, recommandés ou non
 lu-cleaner clean --yes -k node_modules --min-size 200MB --dry-run
-lu-cleaner clean --yes -c worktrees --risk caution --dry-run     # les éléments caution et ceux qui portent un avertissement exigent un --risk explicite
+lu-cleaner clean --dry-run --yes -c worktrees --risk caution     # les éléments caution et ceux qui portent un avertissement exigent un --risk explicite
 ```
 
 Toutes les touches sont listées dans [Raccourcis clavier](/lu-cleaner/fr/reference/keyboard-shortcuts/).

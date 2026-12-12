@@ -154,7 +154,7 @@ Au moment de l'analyse, le scanner worktrees marque aussi comme <span class="ris
 - Les éléments encore en cours de mesure ne sont jamais inclus.
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run   # commencez toujours par ceci
+lu-cleaner clean --dry-run --yes --smart   # commencez toujours par ceci
 lu-cleaner clean --yes --smart
 ```
 

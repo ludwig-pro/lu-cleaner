@@ -18,7 +18,7 @@ Le scan est en lecture seule : `lu-cleaner`, `scan`, `doctor` et les sélecteurs
 Commencez par une simulation pour voir exactement ce qui se passerait :
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run
+lu-cleaner clean --dry-run --yes --smart
 ```
 
 ### Puis-je annuler un nettoyage ?

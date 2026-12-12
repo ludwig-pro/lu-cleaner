@@ -47,7 +47,7 @@ lu-cleaner worktrees --json | jq -r '.items[]
   | [.meta.status, .meta.tool, .meta.branch, .path] | @tsv'
 
 # Nombre d'octets que libérerait le nettoyage recommandé
-lu-cleaner clean --yes --smart --dry-run --json | jq '[.results[] | select(.status == "dry-run") | .freed] | add'
+lu-cleaner clean --dry-run --yes --smart --json | jq '[.results[] | select(.status == "dry-run") | .freed] | add'
 ```
 
 ## Règles de `clean --yes`
@@ -71,7 +71,7 @@ Deux options changent le sens de « nettoyer ». Les scripts ne devraient presqu
 Combinaisons utiles :
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run                 # le plan recommandé, rien n'est supprimé
+lu-cleaner clean --dry-run --yes --smart                 # le plan recommandé, rien n'est supprimé
 lu-cleaner clean --yes --smart --risk safe               # uniquement les caches purs recommandés
 lu-cleaner clean --yes --smart -c js,xcode               # éléments JS et Xcode recommandés
 lu-cleaner clean --yes -k node_modules --older-than 60d  # node_modules des projets inactifs depuis 60 jours
@@ -207,7 +207,7 @@ Si Xcode ou le Simulateur tourne à ce moment-là, les éléments qu'ils protèg
 Les agents de code exécutent des commandes sans terminal, ce qui correspond bien aux règles ci-dessus. Une méthode sûre :
 
 1. **Inspecter.** Lancez `lu-cleaner scan --summary` pour une vue d'ensemble, ou `lu-cleaner scan -c artifacts --json` pour le détail.
-2. **Planifier.** Lancez `lu-cleaner clean --yes --dry-run` avec des **catégories explicites**, par exemple `-c js --smart` ou `-c artifacts --older-than 30d`, et montrez le plan à l'humain.
+2. **Planifier.** Lancez `lu-cleaner clean --dry-run --yes` avec des **catégories explicites**, par exemple `-c js --smart` ou `-c artifacts --older-than 30d`, et montrez le plan à l'humain.
 3. **Nettoyer.** Lancez la même commande sans `--dry-run`, uniquement après accord de l'humain.
 
 Certaines garanties aident ici. Un agent ne peut pas supprimer le worktree dans lequel il s'exécute : lu-cleaner refuse toute cible qui contient son propre répertoire courant. Un worktree dans lequel un autre processus travaille est classé caution, et tout dossier dans lequel un processus travaille est ignoré au moment du nettoyage. Malgré tout, ne laissez jamais un agent ajouter `--force` ou `--risk caution` de sa propre initiative.
@@ -218,7 +218,7 @@ Ajoutez une règle comme celle-ci à votre `AGENTS.md` ou `CLAUDE.md` :
 ## Nettoyage du disque (lu-cleaner)
 - Inspecter d'abord : `lu-cleaner scan --summary`, ou `lu-cleaner scan --json` pour le détail.
 - Toujours prévisualiser avec `--dry-run` et des catégories explicites, par ex.
-  `lu-cleaner clean --yes --dry-run -c js --smart`, et me montrer le plan.
+  `lu-cleaner clean --dry-run --yes -c js --smart`, et me montrer le plan.
 - Lancer la même commande sans `--dry-run` uniquement après mon accord.
 - Ne jamais utiliser `--force`, `--risk caution` ni `--trash`.
 ```

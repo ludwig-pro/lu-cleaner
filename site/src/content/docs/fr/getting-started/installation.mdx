@@ -1,32 +1,39 @@
 ---
 title: Installation
-description: Installez lu-cleaner sur macOS avec Cargo ou depuis les sources, ajoutez un alias court, accordez l'accès complet au disque, puis mettez-le à jour ou désinstallez-le.
+description: Installez lu-cleaner sur macOS avec Cargo, lancez une première analyse sans rien supprimer et vérifiez les résultats.
 sidebar:
   order: 1
 ---
 
 import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-lu-cleaner est un binaire Rust unique. Il n'installe ni daemon, ni agent de lancement, ni service en arrière-plan, et ne demande jamais `sudo`. Son [fichier de configuration](/lu-cleaner/fr/reference/configuration/) et son état privé sont créés selon les besoins. Les sauvegardes de mise à jour restent à côté de l'exécutable.
-
-## Prérequis
-
-| Prérequis | Détails |
-| --- | --- |
-| **macOS 12 Monterey ou plus récent** | Apple Silicon ou Intel. lu-cleaner ne fonctionne que sur macOS : il s'appuie sur APFS, `getattrlistbulk`, `xcrun simctl` et l'organisation de `~/Library` propre à macOS. |
-| **Rust stable et Cargo** | Nécessaire uniquement pour compiler et installer le binaire. |
-| **git** | Utilisé par le scanner de worktrees (`git worktree list`, `git worktree remove`). Sans git, les worktrees ne sont tout simplement pas analysés. Les Command Line Tools de Xcode le fournissent. |
-
-Tout le reste est facultatif : Xcode, Android Studio, Docker, les gestionnaires de versions de Node.js et les outils d'IA ne sont inspectés que s'ils sont installés.
+Sur **macOS 12 ou ultérieur**, ouvrez Terminal. Vous aurez besoin de Rust stable, de Cargo et des outils en ligne de commande de Xcode. [Consultez les prérequis](#prérequis) s'il vous manque un outil.
 
 ## Installer avec Cargo
 
-```bash
+```bash wrap
 cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
-lu-cleaner version
 ```
 
-Le dossier par défaut est `~/.cargo/bin`. Ajoutez-le à votre `PATH` si nécessaire.
+## Lancer la première analyse
+
+```bash
+lu-cleaner scan --summary
+```
+
+L'analyse **ne supprime rien**. Elle estime l'espace récupérable par catégorie. La dernière ligne indique le total et la part que lu-cleaner recommande de nettoyer. [Apprenez à lire le rapport](/lu-cleaner/fr/getting-started/quick-start/#lire-le-rapport).
+
+Si le terminal affiche `command not found`, ajoutez `~/.cargo/bin`, le dossier d'installation par défaut de Cargo, à votre `PATH`. Exécutez `lu-cleaner version` pour vérifier l'installation.
+
+## Prérequis
+
+- **Mac avec puce Apple ou processeur Intel** sous macOS 12 Monterey ou ultérieur.
+- **[Rust stable et Cargo](https://rustup.rs/)** pour compiler et installer le binaire.
+- **Outils en ligne de commande de Xcode** pour l'éditeur de liens et Git. Si nécessaire, lancez `xcode-select --install`. lu-cleaner utilise Git pour repérer et supprimer les worktrees.
+
+L'application Xcode complète, Android Studio, Docker, les gestionnaires de versions de Node.js et les outils d'IA sont facultatifs.
+
+Cargo compile la version de développement depuis GitHub. Testez-la sur un compte macOS temporaire avant de nettoyer votre dossier personnel habituel. lu-cleaner tient dans un seul exécutable et fonctionne sans `sudo` ni service en arrière-plan. Il crée son [fichier de configuration](/lu-cleaner/fr/reference/configuration/) et ses données internes au besoin.
 
 ## Compiler depuis les sources
 
@@ -34,7 +41,7 @@ Utilisez cette méthode pour essayer une modification pas encore publiée ou pou
 
 <Steps>
 
-1. Clonez le dépôt :
+1. Clonez le dépôt et ouvrez le dossier du projet.
 
    ```bash
    git clone https://github.com/ludwig-pro/lu-cleaner.git
@@ -48,7 +55,7 @@ Utilisez cette méthode pour essayer une modification pas encore publiée ou pou
    ./bin/lu-cleaner scan --summary
    ```
 
-3. Installez-le dans `~/.cargo/bin` :
+3. Installez le binaire dans le dossier par défaut de Cargo.
 
    ```bash
    make install
@@ -60,7 +67,7 @@ Utilisez cette méthode pour essayer une modification pas encore publiée ou pou
 
 ## Ajouter un alias court
 
-`lu-cleaner` est long à taper. `make install` suggère `luc` :
+Pour taper `luc` au lieu de `lu-cleaner` dans Zsh, ajoutez un alias à votre configuration.
 
 ```bash
 echo 'alias luc=lu-cleaner' >> ~/.zshrc
@@ -72,35 +79,31 @@ Le reste de cette documentation écrit `lu-cleaner` en entier.
 
 ## Accorder l'accès complet au disque (facultatif)
 
-La protection de la vie privée de macOS (TCC) empêche toute application de lire certains dossiers, sauf si vous lui accordez l'**accès complet au disque**. lu-cleaner fonctionne sans, mais quelques dossiers sont alors hors d'atteinte :
+Vous pouvez lancer une première analyse sans autorisation supplémentaire. macOS peut limiter l'accès à la Corbeille (`~/.Trash`) et aux sauvegardes du Finder (`~/Library/Application Support/MobileSync/Backup`). Les tailles indiquées peuvent alors être incomplètes. lu-cleaner ne supprime jamais les sauvegardes d'iPhone ou d'iPad.
 
-| Dossier | Sans accès complet au disque |
-| --- | --- |
-| `~/.Trash` | La Corbeille est listée sous le nom *Trash (size unknown — needs Full Disk Access)*. La nettoyer demande au Finder de la vider au lieu de supprimer directement les fichiers (le Finder peut vous demander une autorisation d'automatisation). `lu-cleaner doctor` indique que la taille de la Corbeille est inconnue. |
-| `~/Library/Application Support/MobileSync/Backup` | Les sauvegardes d'iPhone et d'iPad faites par le Finder sont listées sous le nom *iPhone/iPad backups (size unknown)*. Elles sont de toute façon en rapport seul : lu-cleaner ne supprime jamais les sauvegardes d'appareils. |
-| Conteneurs des autres applications : `~/Library/Containers/<app>`, `~/Library/Group Containers/<group>` | Jamais lus, mesurés ni nettoyés. Sur macOS 14 et versions ultérieures, y toucher ouvrirait une demande d'autorisation système qui bloquerait l'analyse jusqu'à ce que quelqu'un y réponde. Les entrées du catalogue qui y sont stockées (journaux de Docker Desktop, cache de Microsoft Teams, cache des illustrations d'Apple Music…) sont listées en rapport seul avec l'avertissement `needs Full Disk Access`, les images disque de Docker Desktop et d'OrbStack ne sont pas affichées, et `analyze` affiche ces dossiers sous la forme `🔒 app container — needs Full Disk Access`. |
+Même avec l'accès complet au disque, l'analyse ignore les conteneurs d'applications dans `~/Library/Containers` et `~/Library/Group Containers`.
 
-`lu-cleaner analyze` vous avertit aussi lorsque certaines entrées sont illisibles et que leurs tailles sont partielles.
-
-Pour l'accorder :
+Pour autoriser votre terminal à lire les dossiers protégés, suivez ces étapes.
 
 <Steps>
 
 1. Ouvrez **Réglages Système → Confidentialité et sécurité → Accès complet au disque**.
-2. Activez l'application depuis laquelle vous lancez lu-cleaner : Terminal, iTerm2, Ghostty, Warp, ou l'éditeur dont vous utilisez le terminal intégré. Ajoutez-la avec **+** si elle n'est pas dans la liste.
+2. Activez votre application de terminal, par exemple Terminal, iTerm2, Ghostty ou Warp. Si vous utilisez un terminal intégré, activez votre éditeur. Ajoutez l'application avec **+** si nécessaire.
 3. Quittez puis rouvrez cette application pour que l'autorisation s'applique.
 
 </Steps>
 
 :::tip
-L'accès complet au disque est accordé à l'application de terminal, pas à lu-cleaner : toutes les commandes lancées depuis ce terminal en bénéficient. Ne l'accordez qu'à un terminal de confiance.
+Toutes les commandes lancées depuis ce terminal bénéficient de l'accès complet au disque. Accordez-le uniquement à une application de confiance.
 :::
 
 ## Mettre à jour
 
-Le tableau de bord et les commandes interactives `clean`, `artifacts`, `worktrees`, `devices` et `analyze` recherchent une version stable plus récente sur GitHub au plus une fois par période de 24 heures. Cette vérification suit le consentement éventuel aux rapports techniques. La requête de recherche expire après 1,5 seconde. Un échec hors ligne compte comme la tentative du jour et votre commande continue normalement.
+Si vous avez installé lu-cleaner avec Cargo, relancez la [commande d'installation](#installer-avec-cargo). Les versions de développement ne recherchent pas automatiquement les mises à jour.
 
-L'installation demande toujours une confirmation `[y/N]`. Entrée, non, une réponse invalide ou EOF refusent. `--yes` autorise seulement le nettoyage. Les rapports `scan` et `doctor`, `--list`, `--dry-run`, `--json`, les flux redirigés, la CI et l'exécution avec root désactivent la vérification. Pour la désactiver vous-même :
+Pour les versions stables, le tableau de bord et les commandes interactives `clean`, `artifacts`, `worktrees`, `devices` et `analyze` recherchent une version stable plus récente sur GitHub au plus une fois par période de 24 heures. Cette vérification suit le consentement éventuel aux rapports techniques. La requête de recherche expire après 1,5 seconde. Un échec hors ligne compte comme la tentative du jour et votre commande continue normalement.
+
+L'outil de mise à jour affiche une demande de confirmation `[y/N]`. Seules les réponses `y` ou `yes` autorisent la mise à jour. L'option `--yes` autorise uniquement le nettoyage. Les rapports `scan` et `doctor`, les options `--list`, `--dry-run` et `--json`, les flux redirigés, la CI et l'exécution en tant que root désactivent la vérification. Pour la désactiver le temps d'une session, définissez `LU_NO_UPDATE` au lancement du tableau de bord.
 
 ```bash
 LU_NO_UPDATE=1 lu-cleaner
@@ -110,13 +113,13 @@ Exportez `LU_NO_UPDATE=1` dans votre configuration shell pour conserver ce choix
 
 Seuls les binaires stables installés directement dans un dossier privé sont éligibles. Les compilations de développement et les liens symboliques sont ignorés.
 
-L'outil télécharge uniquement l'archive officielle et son fichier `checksums.txt`, vérifie le SHA-256, puis valide l'exécutable macOS universel. Cette vérification garantit l'intégrité par rapport au compte publiant la release, pas une signature indépendante de l'éditeur. Les téléchargements sont limités à 60 secondes. Un échec avant le remplacement conserve l'exécutable et le nettoyage continue.
+L'outil télécharge l'archive officielle et son fichier `checksums.txt`, vérifie le SHA-256, puis valide l'exécutable macOS universel. Cette vérification repose sur le compte de publication et ne fournit aucune signature indépendante de l'éditeur. Chaque téléchargement est limité à 60 secondes. En cas d'échec avant le remplacement, l'exécutable reste intact et le nettoyage continue.
 
-Avant le remplacement atomique, lu-cleaner crée une sauvegarde unique et vérifiée `.lu-cleaner-backup-*` dans le même dossier. Son chemin exact est affiché après le succès. La commande en cours conserve sa version d'origine. La suivante utilise la nouvelle version. Les sauvegardes ne sont jamais supprimées automatiquement. Si la synchronisation du dossier échoue après le remplacement, l'outil indique que la mise à jour est installée avec une durabilité incertaine et conserve la sauvegarde. Il ne restaure pas automatiquement par-dessus l'exécutable installé.
+Avant le remplacement atomique, lu-cleaner crée une sauvegarde unique et vérifiée `.lu-cleaner-backup-*` dans le même dossier. Le chemin de la sauvegarde s'affiche avant le remplacement de l'exécutable. La commande en cours conserve sa version d'origine. La suivante utilise la nouvelle version. Les sauvegardes ne sont jamais supprimées automatiquement. Si la synchronisation du dossier échoue après le remplacement, l'outil indique que la mise à jour est installée avec une durabilité incertaine et conserve la sauvegarde. Il ne restaure pas automatiquement par-dessus l'exécutable installé.
 
 L'horodatage et les verrous entre processus se trouvent dans `$XDG_STATE_HOME/lu-cleaner/update`, ou `~/.local/state/lu-cleaner/update` par défaut. Ils ne contiennent ni cache de release, ni chemin d'exécutable, ni identifiant de connexion. Deux processus lu-cleaner coordonnent leurs vérifications et installations. D'autres programmes exécutés sous votre compte peuvent encore modifier votre exécutable entre sa dernière vérification et son remplacement.
 
-Depuis un clone, récupérez les changements et réinstallez :
+Si vous avez compilé depuis un clone, récupérez les changements et réinstallez le binaire.
 
 ```bash
 git pull
@@ -140,17 +143,18 @@ Exécutez `lu-cleaner version` pour vérifier la version restaurée. Gérez vous
 
 ## Désinstaller
 
-Avant de supprimer le binaire, vérifiez où se trouvent vos fichiers. La configuration change d'emplacement si vous avez défini `LU_CLEANER_CONFIG` ou `XDG_CONFIG_HOME`, l'historique si vous avez défini `XDG_STATE_HOME` :
+Repérez les fichiers de configuration et d'historique avant de désinstaller lu-cleaner. L'emplacement de la configuration dépend de `LU_CLEANER_CONFIG` ou de `XDG_CONFIG_HOME`. Celui de l'historique dépend de `XDG_STATE_HOME`.
 
 ```bash
 lu-cleaner config path    # le fichier de configuration
-lu-cleaner config show    # affiche aussi le fichier d'historique
+lu-cleaner config show --json    # voir history_file et state_dir
 ```
 
-Supprimez ensuite le binaire, la configuration et l'historique :
+Si vous avez utilisé Cargo, lancez `cargo uninstall lu-cleaner`. Si vous avez utilisé `make install`, retirez l'exécutable avec `rm "$(command -v lu-cleaner)"`.
+
+Pour supprimer aussi vos réglages et votre historique, vérifiez d'abord les chemins obtenus à l'étape précédente. Ces commandes utilisent les dossiers par défaut.
 
 ```bash
-rm "$(command -v lu-cleaner)"
 rm -rf ~/.config/lu-cleaner        # config.toml, si vous en avez créé un
 rm -rf ~/.local/state/lu-cleaner   # historique et état privé
 ```
@@ -164,6 +168,6 @@ Si vous avez nettoyé avec `--trash` ou `use_trash = true`, les fichiers et doss
 ## Étapes suivantes
 
 <CardGrid>
-	<LinkCard title="Démarrage rapide" href="/lu-cleaner/fr/getting-started/quick-start/" description="Un tour en cinq minutes : analyse, tableau de bord, simulation, nettoyage." />
+	<LinkCard title="Démarrage rapide" href="/lu-cleaner/fr/getting-started/quick-start/" description="Interprétez les résultats de l’analyse et simulez un nettoyage." />
 	<LinkCard title="Votre premier nettoyage" href="/lu-cleaner/fr/getting-started/first-cleanup/" description="Une visite guidée du tableau de bord interactif." />
 </CardGrid>

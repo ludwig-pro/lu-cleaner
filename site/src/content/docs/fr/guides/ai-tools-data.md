@@ -57,14 +57,14 @@ Rien n'est sélectionné quand le sélecteur s'ouvre. Appuyez sur `a` pour séle
 Dans un script, commencez par une simulation :
 
 ```bash
-lu-cleaner clean --yes --smart -c ai --dry-run   # le plan, rien n'est supprimé
+lu-cleaner clean --dry-run --yes --smart -c ai   # le plan, rien n'est supprimé
 lu-cleaner clean --yes --smart -c ai             # nettoie les éléments recommandés
 ```
 
 `clean --yes` écarte les éléments <span class="risk caution">caution</span>, ainsi que les éléments qui portent un avertissement (une application en cours d'exécution, par exemple), sauf si vous passez `--risk caution`. Le plan liste les éléments avec avertissement sous `Held back`. Pour supprimer délibérément les anciennes transcriptions de Claude Code, indiquez leur type d'élément :
 
 ```bash
-lu-cleaner clean --yes -k claude-code-old-sessions --risk caution --dry-run
+lu-cleaner clean --dry-run --yes -k claude-code-old-sessions --risk caution
 ```
 
 :::tip[Quittez d'abord les applications]

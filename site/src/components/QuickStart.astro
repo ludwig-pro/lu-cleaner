@@ -1,0 +1,122 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import PixelIcon from './PixelIcon.astro';
+const { lang, siteTitleHref: root } = Astro.locals.starlightRoute;
+const fr = lang === 'fr';
+const steps = [
+	{
+		name: fr ? 'Installer' : 'Install',
+		info: fr ? 'macOS 12+, Rust, Cargo et outils en ligne de commande de Xcode' : 'macOS 12+, Rust, Cargo and Xcode Command Line Tools',
+		guide: fr ? 'Guide d’installation' : 'Installation guide',
+		path: 'installation/',
+		cmd: 'cargo',
+		args: 'install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner',
+	},
+	{
+		name: fr ? 'Analyser' : 'Scan',
+		info: fr ? 'Afficher l’espace récupérable par catégorie, sans rien supprimer' : 'Check reclaimable space by category without deleting files',
+		cmd: 'lu-cleaner',
+		args: 'scan --summary',
+		guide: fr ? 'Lire le rapport' : 'Read the report',
+		path: fr ? 'quick-start/#lire-le-rapport' : 'quick-start/#read-your-first-scan',
+	},
+	{
+		name: fr ? 'Simuler' : 'Dry run',
+		info: fr ? 'Prévisualiser le nettoyage recommandé sans modifier les fichiers' : 'Preview the recommended cleanup without changing any files',
+		cmd: 'lu-cleaner',
+		args: 'clean --dry-run --yes --smart',
+		guide: fr ? 'Comprendre la simulation' : 'How dry runs work',
+		path: fr ? 'quick-start/#simuler-un-nettoyage' : 'quick-start/#preview-a-cleanup',
+	},
+];
+---
+<lu-commands id="quick-start" role="region" aria-labelledby="quick-title" class="lu-inner quick">
+	<div class="block-heading">
+		<h2 id="quick-title"><PixelIcon name="bolt" />{fr ? 'Démarrage rapide' : 'Quick start'}</h2>
+		<div class="guide-links">
+			{steps.map((step,i) => (
+				<a class="more" href={root + 'getting-started/' + step.path} hidden={i !== 0}>
+					{step.guide} <Icon name="right-arrow" size="1.125rem" />
+				</a>
+			))}
+		</div>
+	</div>
+	<div class="command-window">
+		<div class="command-bar" hidden>
+			<div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+			<div class="command-tabs" role="tablist" aria-labelledby="quick-title">
+				{steps.map((step,i) => (
+					<button type="button" id={'step-' + i} role="tab" aria-controls={'example-' + i} aria-selected={i === 0} tabindex={i === 0 ? 0 : -1}>{step.name}</button>
+				))}
+			</div>
+			<button class="copy" type="button" data-label={fr ? 'Copier' : 'Copy'} data-done={fr ? 'Copié' : 'Copied'} data-error={fr ? 'Sélectionné, copiez le texte' : 'Selected, copy text manually'} aria-label={fr ? 'Copier la commande' : 'Copy command'}>
+				<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+					<rect x="7" y="7" width="10.5" height="10.5" rx="2"/><path d="M12.5 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h1"/>
+				</svg>
+				<span aria-live="polite">{fr ? 'Copier' : 'Copy'}</span>
+			</button>
+		</div>
+		{steps.map((step,i) => (
+			<div id={'example-' + i} class="command-example" role="tabpanel" aria-labelledby={'step-' + i} tabindex="0">
+				<p># {step.info}</p>
+				<div class="command-line"><span aria-hidden="true">$</span><code translate="no"><b>{step.cmd}</b>{' ' + step.args}</code></div>
+			</div>
+		))}
+	</div>
+</lu-commands>
+<script>
+	class Commands extends HTMLElement {
+		connectedCallback() {
+			const tabs = [...this.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+			const panels = this.querySelectorAll<HTMLElement>('[role=tabpanel]');
+			const guides = this.querySelectorAll<HTMLAnchorElement>('.guide-links a');
+			const copy = this.querySelector<HTMLButtonElement>('.copy')!;
+			const status = copy.querySelector('span')!;
+			let active = 0;
+			let timer: number;
+
+			function resetCopy() {
+				clearTimeout(timer);
+				delete copy.dataset.feedback;
+				status.textContent = copy.dataset.label!;
+			}
+			function select(index: number) {
+				active = index;
+				for (const [i, tab] of tabs.entries()) {
+					tab.setAttribute('aria-selected', String(i === active));
+					tab.tabIndex = i === active ? 0 : -1;
+					panels[i].hidden = i !== active;
+					guides[i].hidden = i !== active;
+				}
+				resetCopy();
+			}
+			for (const [i, tab] of tabs.entries()) {
+				tab.addEventListener('click', () => select(i));
+				tab.addEventListener('keydown', (event) => {
+					const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
+					if (!(event.key in next)) return;
+					event.preventDefault();
+					select((next[event.key as keyof typeof next] + tabs.length) % tabs.length);
+					tabs[active].focus();
+				});
+			}
+			copy.addEventListener('click', async () => {
+				const code = panels[active].querySelector('code')!;
+				try {
+					await navigator.clipboard.writeText(code.textContent!);
+					copy.dataset.feedback = 'done';
+					status.textContent = copy.dataset.done!;
+				} catch {
+					window.getSelection()?.selectAllChildren(code);
+					copy.dataset.feedback = 'error';
+					status.textContent = copy.dataset.error!;
+				}
+				clearTimeout(timer);
+				timer = window.setTimeout(resetCopy, 2500);
+			});
+			select(0);
+			this.querySelector<HTMLElement>('.command-bar')!.hidden = false;
+		}
+	}
+	customElements.define('lu-commands', Commands);
+</script>

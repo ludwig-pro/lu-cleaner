@@ -1,0 +1,43 @@
+---
+import { Image } from 'astro:assets';
+import ThemeProvider from '../components/ThemeProvider.astro';
+import mac from '../assets/mac.png';
+import '../styles/custom.css';
+import '../styles/home.css';
+
+// GitHub Pages serves a single error page for both locales, at any path depth.
+const root = import.meta.env.BASE_URL;
+---
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<title>404 | lu-cleaner</title>
+		<link rel="icon" href={root + 'favicon.svg'} />
+		<ThemeProvider />
+	</head>
+	<body>
+		<main class="lu-hero">
+			<div class="lu-inner hero-row">
+				<div class="hero-copy">
+					<h1>404<span class="cursor" aria-hidden="true"></span></h1>
+					<p>Page not found. <span lang="fr">Page introuvable.</span></p>
+					<div class="hero-actions">
+						<a class="lu-button primary" href={root}>English docs</a>
+						<a class="lu-button secondary" href={root + 'fr/'} lang="fr">Documentation en français</a>
+					</div>
+				</div>
+				<div class="hero-art">
+					<Image src={mac} width={680} alt="" format="webp" quality={90} priority />
+				</div>
+			</div>
+		</main>
+	</body>
+</html>
+<style>
+	body { margin: 0; font-family: var(--sl-font); }
+	main { display: grid; align-items: center; min-height: 100svh; border: 0; }
+	.lu-button { box-sizing: border-box; }
+</style>

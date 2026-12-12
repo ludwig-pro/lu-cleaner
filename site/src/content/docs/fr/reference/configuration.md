@@ -293,7 +293,7 @@ extra_artifacts = ["tmp-build", ".cache-loader"]
 - Les correspondances sont listées dans **Project artifacts** avec le type `extra-artifact` et le risque <span class="risk moderate">moderate</span>.
 - Dans un dépôt git, un dossier ne correspond que si git l'ignore : un dossier suivi qui porte le même nom par hasard n'est donc jamais proposé. En dehors de git, tout dossier portant ce nom correspond.
 
-Pour ne nettoyer que ceux-ci : `lu-cleaner clean --yes -k extra-artifact --dry-run`.
+Pour ne nettoyer que ceux-ci : `lu-cleaner clean --dry-run --yes -k extra-artifact`.
 
 ## Variables d'environnement
 

@@ -47,7 +47,7 @@ lu-cleaner worktrees --json | jq -r '.items[]
   | [.meta.status, .meta.tool, .meta.branch, .path] | @tsv'
 
 # How many bytes the recommended cleanup would free
-lu-cleaner clean --yes --smart --dry-run --json | jq '[.results[] | select(.status == "dry-run") | .freed] | add'
+lu-cleaner clean --dry-run --yes --smart --json | jq '[.results[] | select(.status == "dry-run") | .freed] | add'
 ```
 
 ## Rules of `clean --yes`
@@ -71,7 +71,7 @@ Two flags change what "clean" means. Scripts should almost never use them:
 Useful combinations:
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run                 # the recommended plan, nothing deleted
+lu-cleaner clean --dry-run --yes --smart                 # the recommended plan, nothing deleted
 lu-cleaner clean --yes --smart --risk safe               # recommended pure caches only
 lu-cleaner clean --yes --smart -c js,xcode               # recommended JS and Xcode items
 lu-cleaner clean --yes -k node_modules --older-than 60d  # node_modules of projects idle for 60 days
@@ -207,7 +207,7 @@ If Xcode or the Simulator is running at that time, the items they guard are held
 Coding agents run commands without a terminal, which suits the rules above. A safe workflow:
 
 1. **Inspect.** Run `lu-cleaner scan --summary` for an overview, or `lu-cleaner scan -c artifacts --json` for details.
-2. **Plan.** Run `lu-cleaner clean --yes --dry-run` with **explicit categories**, for example `-c js --smart` or `-c artifacts --older-than 30d`, and show the plan to the human.
+2. **Plan.** Run `lu-cleaner clean --dry-run --yes` with **explicit categories**, for example `-c js --smart` or `-c artifacts --older-than 30d`, and show the plan to the human.
 3. **Clean.** Run the same command without `--dry-run`, only after the human approves it.
 
 Some guarantees help here. An agent cannot remove the worktree it runs in: lu-cleaner refuses any target that contains its own current directory. A worktree where another process is working is marked caution, and any folder that a process works in is skipped at clean time. Still, never let an agent add `--force` or `--risk caution` on its own.
@@ -218,7 +218,7 @@ Add a rule like this to your `AGENTS.md` or `CLAUDE.md`:
 ## Disk cleanup (lu-cleaner)
 - Inspect first: `lu-cleaner scan --summary`, or `lu-cleaner scan --json` for details.
 - Always preview with `--dry-run` and explicit categories, e.g.
-  `lu-cleaner clean --yes --dry-run -c js --smart`, and show me the plan.
+  `lu-cleaner clean --dry-run --yes -c js --smart`, and show me the plan.
 - Run the same command without `--dry-run` only after I approve it.
 - Never use `--force`, `--risk caution` or `--trash`.
 ```

@@ -1,0 +1,22 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import PageTitle from '@astrojs/starlight/components/PageTitle.astro';
+const { lang, siteTitleHref: root, hasSidebar, sidebar } = Astro.locals.starlightRoute;
+const section = Astro.url.pathname.slice(root.length).split('/')[0];
+const currentGroup = sidebar.find(group => group.type === "group" && group.entries.some(
+	(item) => item.type === "link" && item.href.startsWith(root + section + '/')
+));
+---
+
+{hasSidebar && currentGroup &&
+	<nav aria-label={lang === 'fr' ? 'Fil d’Ariane' : 'Breadcrumb'} class="lu-crumbs">
+		<a href={root}>Docs</a>
+		<Icon name="right-caret" size="1rem" />
+		<span>{currentGroup.label}</span>
+		{Astro.url.pathname.includes('/reference/commands/') && <>
+			<Icon name="right-caret" size="1rem" />
+			<a href={root + 'reference/commands/lu-cleaner/'}>{lang === 'fr' ? 'Commandes' : 'Commands'}</a>
+		</>}
+	</nav>
+}
+<PageTitle />

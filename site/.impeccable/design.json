@@ -1,0 +1,385 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-12T08:33:05Z",
+  "title": "Design System: lu-cleaner documentation",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Cobalt",
+        "canonical": "#304bef",
+        "tonalRamp": [
+          "oklch(15% 0.0489 268.1)",
+          "oklch(26% 0.1026 268.1)",
+          "oklch(38% 0.1735 268.1)",
+          "oklch(49% 0.2444 268.1)",
+          "oklch(61% 0.2053 268.1)",
+          "oklch(72% 0.1466 268.1)",
+          "oklch(84% 0.0880 268.1)",
+          "oklch(95% 0.0244 268.1)"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Deep cobalt",
+        "canonical": "#2339c2",
+        "tonalRamp": [
+          "oklch(15% 0.0423 267.9)",
+          "oklch(26% 0.0889 267.9)",
+          "oklch(38% 0.1503 267.9)",
+          "oklch(49% 0.2117 267.9)",
+          "oklch(61% 0.1778 267.9)",
+          "oklch(72% 0.1270 267.9)",
+          "oklch(84% 0.0762 267.9)",
+          "oklch(95% 0.0212 267.9)"
+        ]
+      },
+      "blue": {
+        "role": "primary",
+        "displayName": "Link blue",
+        "canonical": "#2d45de",
+        "tonalRamp": [
+          "oklch(15% 0.0462 268.3)",
+          "oklch(26% 0.0970 268.3)",
+          "oklch(38% 0.1639 268.3)",
+          "oklch(49% 0.2309 268.3)",
+          "oklch(61% 0.1939 268.3)",
+          "oklch(72% 0.1385 268.3)",
+          "oklch(84% 0.0831 268.3)",
+          "oklch(95% 0.0231 268.3)"
+        ]
+      },
+      "active": {
+        "role": "primary",
+        "displayName": "Current chapter",
+        "canonical": "#ebefff",
+        "tonalRamp": [
+          "oklch(15% 0.0044 274.7)",
+          "oklch(26% 0.0092 274.7)",
+          "oklch(38% 0.0156 274.7)",
+          "oklch(49% 0.0219 274.7)",
+          "oklch(61% 0.0184 274.7)",
+          "oklch(72% 0.0131 274.7)",
+          "oklch(84% 0.0079 274.7)",
+          "oklch(95% 0.0022 274.7)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111731",
+        "tonalRamp": [
+          "oklch(15% 0.0104 271.6)",
+          "oklch(26% 0.0218 271.6)",
+          "oklch(38% 0.0368 271.6)",
+          "oklch(49% 0.0518 271.6)",
+          "oklch(61% 0.0435 271.6)",
+          "oklch(72% 0.0311 271.6)",
+          "oklch(84% 0.0186 271.6)",
+          "oklch(95% 0.0052 271.6)"
+        ]
+      },
+      "body": {
+        "role": "neutral",
+        "displayName": "Body text",
+        "canonical": "#343d56",
+        "tonalRamp": [
+          "oklch(15% 0.0090 268.8)",
+          "oklch(26% 0.0189 268.8)",
+          "oklch(38% 0.0320 268.8)",
+          "oklch(49% 0.0451 268.8)",
+          "oklch(61% 0.0379 268.8)",
+          "oklch(72% 0.0271 268.8)",
+          "oklch(84% 0.0162 268.8)",
+          "oklch(95% 0.0045 268.8)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Supporting text",
+        "canonical": "#59647e",
+        "tonalRamp": [
+          "oklch(15% 0.0087 266.9)",
+          "oklch(26% 0.0184 266.9)",
+          "oklch(38% 0.0311 266.9)",
+          "oklch(49% 0.0437 266.9)",
+          "oklch(61% 0.0367 266.9)",
+          "oklch(72% 0.0262 266.9)",
+          "oklch(84% 0.0157 266.9)",
+          "oklch(95% 0.0044 266.9)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "White paper",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0.0000 89.9)",
+          "oklch(26% 0.0000 89.9)",
+          "oklch(38% 0.0000 89.9)",
+          "oklch(49% 0.0000 89.9)",
+          "oklch(61% 0.0000 89.9)",
+          "oklch(72% 0.0000 89.9)",
+          "oklch(84% 0.0000 89.9)",
+          "oklch(95% 0.0000 89.9)"
+        ]
+      },
+      "subtle": {
+        "role": "neutral",
+        "displayName": "Sidebar tint",
+        "canonical": "#f7f9fd",
+        "tonalRamp": [
+          "oklch(15% 0.0011 264.5)",
+          "oklch(26% 0.0024 264.5)",
+          "oklch(38% 0.0041 264.5)",
+          "oklch(49% 0.0057 264.5)",
+          "oklch(61% 0.0048 264.5)",
+          "oklch(72% 0.0034 264.5)",
+          "oklch(84% 0.0021 264.5)",
+          "oklch(95% 0.0006 264.5)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "canonical": "#e1e5ef",
+        "tonalRamp": [
+          "oklch(15% 0.0028 268.5)",
+          "oklch(26% 0.0060 268.5)",
+          "oklch(38% 0.0101 268.5)",
+          "oklch(49% 0.0142 268.5)",
+          "oklch(61% 0.0119 268.5)",
+          "oklch(72% 0.0085 268.5)",
+          "oklch(84% 0.0051 268.5)",
+          "oklch(95% 0.0014 268.5)"
+        ]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Control border",
+        "canonical": "#cdd4e4",
+        "tonalRamp": [
+          "oklch(15% 0.0047 266.9)",
+          "oklch(26% 0.0098 266.9)",
+          "oklch(38% 0.0166 266.9)",
+          "oklch(49% 0.0234 266.9)",
+          "oklch(61% 0.0196 266.9)",
+          "oklch(72% 0.0140 266.9)",
+          "oklch(84% 0.0084 266.9)",
+          "oklch(95% 0.0023 266.9)"
+        ]
+      },
+      "terminal": {
+        "role": "neutral",
+        "displayName": "Terminal navy",
+        "canonical": "#141a31",
+        "tonalRamp": [
+          "oklch(15% 0.0091 271.3)",
+          "oklch(26% 0.0192 271.3)",
+          "oklch(38% 0.0325 271.3)",
+          "oklch(49% 0.0457 271.3)",
+          "oklch(61% 0.0384 271.3)",
+          "oklch(72% 0.0274 271.3)",
+          "oklch(84% 0.0165 271.3)",
+          "oklch(95% 0.0046 271.3)"
+        ]
+      },
+      "terminal-text": {
+        "role": "neutral",
+        "displayName": "Terminal text",
+        "canonical": "#f3f5ff",
+        "tonalRamp": [
+          "oklch(15% 0.0027 277.1)",
+          "oklch(26% 0.0057 277.1)",
+          "oklch(38% 0.0096 277.1)",
+          "oklch(49% 0.0135 277.1)",
+          "oklch(61% 0.0113 277.1)",
+          "oklch(72% 0.0081 277.1)",
+          "oklch(84% 0.0049 277.1)",
+          "oklch(95% 0.0013 277.1)"
+        ]
+      },
+      "prompt": {
+        "role": "secondary",
+        "displayName": "Mint",
+        "canonical": "#78ebbb",
+        "tonalRamp": [
+          "oklch(15% 0.0253 164.3)",
+          "oklch(26% 0.0531 164.3)",
+          "oklch(38% 0.0897 164.3)",
+          "oklch(49% 0.1264 164.3)",
+          "oklch(61% 0.1062 164.3)",
+          "oklch(72% 0.0758 164.3)",
+          "oklch(84% 0.0455 164.3)",
+          "oklch(95% 0.0126 164.3)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Product name on the front page."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Chapter name below the breadcrumb."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Article section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Instructions and explanations."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Primary and secondary action labels."
+      },
+      "command": {
+        "displayName": "Command",
+        "purpose": "Quick-start command lines."
+      }
+    },
+    "shadows": [
+      {
+        "name": "command-window",
+        "value": "0 6px 16px -10px #0e164448",
+        "purpose": "Separate quick start from the light page."
+      },
+      {
+        "name": "copy-feedback",
+        "value": "0 2px 6px #0003",
+        "purpose": "Lift copy feedback over commands on phones."
+      }
+    ],
+    "motion": [
+      {
+        "name": "hero-actions",
+        "value": "color .16s, background-color .16s, border-color .16s",
+        "purpose": "Ease link colors on hover."
+      },
+      {
+        "name": "cursor",
+        "value": "cursor 2.5s steps(1,end) 1",
+        "purpose": "Blink the underscore twice when reduced motion is off."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "icon-only-language",
+        "value": "23rem"
+      },
+      {
+        "name": "compact-actions",
+        "value": "24rem"
+      },
+      {
+        "name": "stack-guide-link",
+        "value": "29rem"
+      },
+      {
+        "name": "stack-hero",
+        "value": "45rem"
+      },
+      {
+        "name": "mobile-header",
+        "value": "49.99rem"
+      },
+      {
+        "name": "compact-hero",
+        "value": "54rem"
+      },
+      {
+        "name": "compact-search",
+        "value": "57rem"
+      },
+      {
+        "name": "compact-sidebar",
+        "value": "66rem"
+      },
+      {
+        "name": "narrow-home",
+        "value": "69rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Get started",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Jump to the first command.",
+      "html": "<a class=\"ds-action\" href=\"#quick-start\">Get started <svg aria-hidden=\"true\" width=\"1.25rem\" height=\"1.25rem\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M17.92 11.62a1.001 1.001 0 0 0-.21-.33l-5-5a1.003 1.003 0 1 0-1.42 1.42l3.3 3.29H7a1 1 0 0 0 0 2h7.59l-3.3 3.29a1.002 1.002 0 0 0 .325 1.639 1 1 0 0 0 1.095-.219l5-5a1 1 0 0 0 .21-.33 1 1 0 0 0 0-.76Z\"/></svg></a>",
+      "css": ".ds-action { display:inline-flex; box-sizing:border-box; align-items:center; justify-content:center; gap:.65rem; min-height:3rem; padding:.75rem 1.25rem; border-radius:.62rem; font:600 .97rem/1.25 var(--sl-font,\"Geist Variable\",sans-serif); letter-spacing:-.012em; text-decoration:none; transition:color .16s,background-color .16s,border-color .16s; } .ds-action:focus-visible { outline:3px solid var(--lu-blue,#2d45de); outline-offset:3px; } @media (prefers-reduced-motion: reduce) { .ds-action { transition:none; } } .ds-action { color:#fff; background:var(--lu-primary,#304bef); } .ds-action:hover, .ds-action:active { background:var(--lu-primary-hover,#2339c2); }"
+    },
+    {
+      "name": "Watch demo",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Jump to the recording on the page.",
+      "html": "<a class=\"ds-action\" href=\"#demo\"><svg width=\"17\" height=\"17\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 3 16 10 5 17Z\"></path></svg> Watch demo</a>",
+      "css": ".ds-action { display:inline-flex; box-sizing:border-box; align-items:center; justify-content:center; gap:.65rem; min-height:3rem; padding:.75rem 1.25rem; border-radius:.62rem; font:600 .97rem/1.25 var(--sl-font,\"Geist Variable\",sans-serif); letter-spacing:-.012em; text-decoration:none; transition:color .16s,background-color .16s,border-color .16s; } .ds-action:focus-visible { outline:3px solid var(--lu-blue,#2d45de); outline-offset:3px; } @media (prefers-reduced-motion: reduce) { .ds-action { transition:none; } } .ds-action { color:var(--lu-ink,#111731); border:1px solid var(--lu-edge,#cdd4e4); background:var(--lu-bg,#fff); } .ds-action:hover, .ds-action:active { color:var(--lu-blue,#2d45de); border-color:currentColor; }"
+    },
+    {
+      "name": "Main navigation",
+      "kind": "nav",
+      "refersTo": "page-nav",
+      "description": "Underline the current section.",
+      "html": "<nav aria-label=\"Main navigation\" class=\"ds-pages\"><a href=\"/lu-cleaner/\" aria-current=\"location\">Docs</a><a href=\"/lu-cleaner/#guides\">Guides</a><a href=\"/lu-cleaner/reference/commands/lu-cleaner/\">CLI reference</a></nav>",
+      "css": ".ds-pages { display:flex; gap:1.9rem; flex-wrap:wrap; } .ds-pages a { display:flex; position:relative; height:var(--sl-nav-height,4.5rem); align-items:center; font:520 .925rem/1.25 var(--sl-font,\"Geist Variable\",sans-serif); color:var(--lu-muted,#59647e); text-decoration:none; } .ds-pages a:is([aria-current],:hover,:active) { color:var(--lu-blue,#2d45de); } .ds-pages a[aria-current]::after { content:\"\"; position:absolute; inset:auto 0 0; height:2px; background:currentColor; } .ds-pages a:focus-visible { outline:3px solid var(--lu-blue,#2d45de); outline-offset:3px; }"
+    },
+    {
+      "name": "Search",
+      "kind": "button",
+      "refersTo": "search",
+      "description": "Show the Pagefind shortcut with the search trigger.",
+      "html": "<button class=\"ds-search\" type=\"button\" aria-label=\"Search\"><svg aria-hidden=\"true\" width=\"1rem\" height=\"1rem\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"M21.71 20.29 18 16.61A9 9 0 1 0 16.61 18l3.68 3.68a.999.999 0 0 0 1.42 0 1 1 0 0 0 0-1.39ZM11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14Z\"/></svg> Search<kbd>Ctrl K</kbd></button>",
+      "css": ".ds-search { display:flex; align-items:center; gap:.5rem; width:min(100%,18rem); height:2.35rem; padding:1px .5rem 1px .75rem; background:var(--lu-subtle,#f7f9fd); color:var(--lu-muted,#59647e); border:1px solid var(--lu-line,#e1e5ef); border-radius:.55rem; font:.875rem/1.72 var(--sl-font,\"Geist Variable\",sans-serif); cursor:pointer; } .ds-search kbd { margin-left:auto; background:var(--lu-bg,#fff); border:1px solid var(--lu-line,#e1e5ef); padding:.125rem .25rem; border-radius:.25rem; font:inherit; font-size:.73rem; color:var(--lu-muted,#59647e); } .ds-search:hover, .ds-search:active { color:var(--lu-blue,#2d45de); border-color:var(--lu-edge,#cdd4e4); } .ds-search:focus-visible { outline:3px solid var(--lu-blue,#2d45de); outline-offset:3px; }"
+    },
+    {
+      "name": "Chapter navigation",
+      "kind": "nav",
+      "refersTo": "sidebar-link-current",
+      "description": "Place the current chapter on a blue tint.",
+      "html": "<nav class=\"ds-chapters\" aria-label=\"Premiers pas\"><a href=\"/lu-cleaner/fr/getting-started/installation/\">Installation</a><a href=\"/lu-cleaner/fr/getting-started/quick-start/\" aria-current=\"page\">Démarrage rapide</a></nav>",
+      "css": ".ds-chapters { background:var(--lu-subtle,#f7f9fd); padding:var(--sl-sidebar-pad-x,1.125rem); max-width:15rem; } .ds-chapters a { display:block; font:.875rem/1.45 var(--sl-font,\"Geist Variable\",sans-serif); padding:.41rem .65rem; color:var(--lu-body,#343d56); text-decoration:none; border-radius:.45rem; } .ds-chapters a:is(:hover,:active) { background:var(--lu-pale,#f0f3fa); color:var(--lu-blue,#2d45de); } .ds-chapters a[aria-current] { background:var(--lu-active,#ebefff); color:var(--lu-blue,#2d45de); font-weight:600; } .ds-chapters a:focus-visible { outline:3px solid var(--lu-blue,#2d45de); outline-offset:3px; }"
+    },
+    {
+      "name": "Quick start",
+      "kind": "custom",
+      "refersTo": "command-window",
+      "description": "Show the read-only scan, its explanation and the copy action.",
+      "html": "<div class=\"ds-window\"><div class=\"ds-bar\"><span aria-hidden=\"true\"></span><div role=\"tablist\" aria-label=\"Quick start\"><button role=\"tab\" aria-selected=\"false\" tabindex=\"-1\">Install</button><button role=\"tab\" id=\"ds-scan\" aria-selected=\"true\">Scan</button><button role=\"tab\" aria-selected=\"false\" tabindex=\"-1\">Dry run</button></div><button aria-label=\"Copy command\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 20 20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" aria-hidden=\"true\"><rect x=\"7\" y=\"7\" width=\"10.5\" height=\"10.5\" rx=\"2\"></rect><path d=\"M12.5 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h1\"></path></svg><span>Copy</span></button></div><div class=\"ds-example\" role=\"tabpanel\" aria-labelledby=\"ds-scan\" tabindex=\"0\"><p># Check reclaimable space by category without deleting files</p><div><span aria-hidden=\"true\">$</span><code><b>lu-cleaner</b> scan --summary</code></div></div></div>",
+      "css": ".ds-window { background:#141a31; color:#f3f5ff; border-radius:.9rem; overflow:hidden; box-shadow:0 6px 16px -10px #0e164448; container-type:inline-size; } :host-context([data-theme=dark]) .ds-window { background:#080c1c; box-shadow:none; } .ds-bar { display:flex; align-items:center; box-sizing:border-box; height:3.25rem; padding:0 1.5rem; border-bottom:1px solid #ffffff1a; background:#ffffff0a; } .ds-bar > span { width:.725rem; height:.725rem; background:#ff6962; border-radius:50%; box-shadow:1.165rem 0 #ffc446,2.33rem 0 #40ce88; margin-right:4.13rem; } .ds-bar div { display:flex; gap:1.5rem; height:100%; } .ds-bar button { padding:0 .2rem; background:none; border:none; color:#b7c1dc; font:520 .92rem/1.4 var(--sl-font,\"Geist Variable\",sans-serif); cursor:pointer; } .ds-bar > button { display:flex; align-items:center; margin-left:auto; gap:.5rem; min-height:2.4rem; font-size:.85rem; } .ds-bar button[aria-selected=true] { box-shadow:inset 0 -2px #8c9dff; } .ds-bar button:is([aria-selected=true],:hover,:active) { color:#fff; } .ds-window :focus-visible { outline:2px solid #b5c3ff; outline-offset:-3px; } .ds-example { padding:1.45rem 1.7rem 1.55rem; font:.96rem/1.75 var(--sl-font-mono,\"JetBrains Mono Variable\",monospace); } .ds-example p { font-size:.9em; margin:0 0 .45rem; color:#a2b0d1; } .ds-example div { display:flex; gap:.85em; align-items:baseline; } .ds-example span { user-select:none; color:#78ebbb; font-weight:700; } .ds-example code { font:inherit; overflow-wrap:anywhere; } .ds-example b { color:#a1b4ff; font-weight:600; } @container (max-width:45rem) { .ds-bar > span,.ds-bar button span { display:none; } .ds-bar { padding-inline:.55rem; } .ds-bar div { gap:.35rem; } .ds-bar button { font-size:.8rem; } .ds-example { padding:1.25rem 1.125rem; font-size:.85rem; } }"
+    },
+    {
+      "name": "Guide links",
+      "kind": "nav",
+      "refersTo": "guide-link",
+      "description": "Pair a pixel heading with full-width links to related tasks.",
+      "html": "<nav aria-label=\"Task guides\" class=\"ds-guides\"><h2><svg width=\"32\" height=\"32\" viewBox=\"0 0 24 24\" fill=\"#14183c\" shape-rendering=\"crispEdges\" aria-hidden=\"true\"><path d=\"M2 3h8v2h2v1h9v2h2v3h1v4h-1v3h-1v3H1V4h1z\"></path><path fill=\"#8296ff\" d=\"M3 5h6v2h2v1h10v2H5v2H3z\"></path><path fill=\"#4361fe\" d=\"M6 12h16v3h-1v3h-1v1H4v-3h1v-3h1z\"></path><path fill=\"#b9c9ff\" d=\"M6 12h16v1H6zM5 13h1v3H5z\"></path></svg>Task guides</h2><a href=\"/lu-cleaner/getting-started/first-cleanup/\">Your first cleanup<svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z\"/></svg></a><a href=\"/lu-cleaner/guides/ai-worktrees/\">Git worktrees<svg aria-hidden=\"true\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"currentColor\"><path d=\"m14.83 11.29-4.24-4.24a1 1 0 1 0-1.42 1.41L12.71 12l-3.54 3.54a1 1 0 0 0 0 1.41 1 1 0 0 0 .71.29 1 1 0 0 0 .71-.29l4.24-4.24a1.002 1.002 0 0 0 0-1.42Z\"/></svg></a></nav>",
+      "css": ".ds-guides { font-family:var(--sl-font,\"Geist Variable\",sans-serif); max-width:22rem; } .ds-guides h2 { display:flex; margin:0 0 1rem; align-items:center; gap:.65rem; font-size:1.325rem; font-weight:680; line-height:1.25; letter-spacing:-.035em; color:var(--lu-ink,#111731); } :host-context([data-theme=dark]) .ds-guides h2 path:first-child { fill:#b6c3ef; } .ds-guides a { display:flex; justify-content:space-between; align-items:center; gap:1rem; color:var(--lu-body,#343d56); text-decoration:none; padding:.69rem 0; font-size:.96rem; line-height:1.72; } .ds-guides a + a { border-top:1px solid var(--lu-line,#e1e5ef); } .ds-guides a svg { color:var(--lu-faint,#737e96); flex:none; } .ds-guides a:is(:hover,:active), .ds-guides a:is(:hover,:active) svg { color:var(--lu-blue,#2d45de); } .ds-guides a:focus-visible { outline:3px solid var(--lu-blue,#2d45de); outline-offset:3px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The illustrated Mac field guide",
+    "overview": "A smiling pixel Mac welcomes the reader. The first page pairs a short introduction with the exact commands to install the CLI, scan the disk and preview a cleanup.\n\nInside a chapter, the illustrations give way to a quiet reading column. Keep each command close to its explanation and show readers how to interpret the result.",
+    "keyCharacteristics": [
+      "Pixel illustrations on a faint dot grid",
+      "Cobalt links and a single filled action",
+      "Selectable commands and clearly labeled reports"
+    ],
+    "rules": [],
+    "dos": [
+      "Do check English and French labels at phone widths in both themes.",
+      "Do preserve the blue 3px focus outline and the inset 2px focus outline inside the command window.",
+      "Do honor reduced motion and let the cursor settle after its single 2.5s animation."
+    ],
+    "donts": [
+      "Don't include the prompt or explanatory comment in copied commands.",
+      "Don't use a screenshot in place of selectable commands or sample output.",
+      "Don't turn the guide index into a grid of raised cards."
+    ]
+  }
+}

@@ -71,7 +71,7 @@ lu-cleaner affiche un élément par dossier et le nomme d'après le workspace en
 Les deux sont <span class="risk safe">safe</span> : le prochain build recrée tout, au prix d'une recompilation complète et d'une réindexation. Comme DerivedData n'est qu'un cache, la sélection intelligente recommande tous les dossiers, **y compris celui du projet que vous compilez aujourd'hui**. Si vous voulez conserver les builds incrémentaux, désélectionnez ce projet après avoir appuyé sur `a` dans le sélecteur, ou ne ciblez que les dossiers que vous n'avez pas compilés depuis un moment :
 
 ```bash
-lu-cleaner clean --yes -k xcode-derived-data --older-than 14d --dry-run
+lu-cleaner clean --dry-run --yes -k xcode-derived-data --older-than 14d
 ```
 
 Quelques précisions :
@@ -198,7 +198,7 @@ L'élément du simulateur lui-même indique *Its size includes the XCTest record
 Pour ne nettoyer que les enregistrements depuis un script :
 
 ```bash
-lu-cleaner clean --yes -k ios-simulator-attachments --dry-run
+lu-cleaner clean --dry-run --yes -k ios-simulator-attachments
 ```
 
 ### Journaux et caches dans les simulateurs
@@ -283,7 +283,7 @@ Les touches du sélecteur sont listées dans [Raccourcis clavier](/lu-cleaner/fr
 
 ```bash
 # Le plan que la sélection intelligente exécuterait ; rien n'est supprimé
-lu-cleaner clean --yes --smart -c xcode,simulators --dry-run
+lu-cleaner clean --dry-run --yes --smart -c xcode,simulators
 
 # Uniquement les enregistrements XCTest
 lu-cleaner clean --yes -k ios-simulator-attachments

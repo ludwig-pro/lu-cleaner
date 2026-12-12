@@ -154,7 +154,7 @@ At scan time, the worktrees scanner also marks as <span class="risk caution">cau
 - Items still being measured are never included.
 
 ```bash
-lu-cleaner clean --yes --smart --dry-run   # always start here
+lu-cleaner clean --dry-run --yes --smart   # always start here
 lu-cleaner clean --yes --smart
 ```
 
