@@ -31,7 +31,7 @@ lu-cleaner [flags]
 ```bash
 lu-cleaner                          # interactive dashboard
 lu-cleaner scan                     # what takes space, grouped by category
-lu-cleaner clean --yes --smart -n   # dry-run of the recommended cleanup
+lu-cleaner clean -n --yes --smart   # dry-run of the recommended cleanup
 lu-cleaner --yes --smart            # same as clean --yes --smart
 lu-cleaner artifacts ~/dev          # npkill-like: node_modules, Pods, builds…
 lu-cleaner worktrees                # stale AI worktrees

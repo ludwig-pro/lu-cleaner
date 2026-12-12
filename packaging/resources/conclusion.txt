@@ -1,0 +1,7 @@
+Open Terminal and run your first read-only scan.
+
+~/.local/bin/lu-cleaner scan --summary
+
+To use the shorter command lu-cleaner, add the following line to ~/.zshrc and open a new Terminal window.
+
+export PATH="$HOME/.local/bin:$PATH"

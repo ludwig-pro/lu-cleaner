@@ -1,0 +1,28 @@
+#!/bin/sh
+# Rendered with the release's version and SHA-256 by package.sh.
+set -eu
+[ "$(uname -s)" = Darwin ] || { echo "lu-cleaner needs macOS." >&2; exit 1; }
+[ "$(id -u)" -ne 0 ] || { echo "Install without sudo." >&2; exit 1; }
+umask 077
+dir="$HOME/.local/bin"
+mkdir -p "$dir"
+cd "$dir"
+[ "$(pwd -P)" = "$dir" ] || { echo "Refusing a linked directory." >&2; exit 1; }
+if [ -e lu-cleaner ] || [ -L lu-cleaner ]; then
+  echo "Already installed. Run $dir/lu-cleaner update." >&2
+  exit 1
+fi
+tmp=$(mktemp -d "$dir/.lu-install.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' INT TERM HUP
+/usr/bin/curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 120 '@URL@' -o "$tmp/release.tar.gz"
+[ "$(/usr/bin/shasum -a 256 "$tmp/release.tar.gz" | cut -d' ' -f1)" = '@SHA256@' ] || { echo "Checksum mismatch." >&2; exit 1; }
+/usr/bin/tar -xOzf "$tmp/release.tar.gz" lu-cleaner > "$tmp/lu-cleaner"
+chmod 755 "$tmp/lu-cleaner"
+/usr/bin/codesign --verify --strict --all-architectures "$tmp/lu-cleaner"
+ln "$tmp/lu-cleaner" "$dir/lu-cleaner"
+echo "Installed lu-cleaner @VERSION@. Run $dir/lu-cleaner scan --summary"
+case ":$PATH:" in
+  *":$dir:"*) ;;
+  *) echo 'Add export PATH="$HOME/.local/bin:$PATH" to ~/.zshrc and restart Terminal.' ;;
+esac

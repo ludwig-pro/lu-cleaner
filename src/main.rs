@@ -19,7 +19,6 @@ mod scan;
 mod state;
 mod system;
 mod ui;
-#[cfg(any(test, target_os = "macos"))]
 mod update;
 mod walk;
 mod worktrees;
@@ -95,6 +94,9 @@ fn run(c: &Cli) -> Result<()> {
         _ => {}
     }
     let h = config::home()?;
+    if let Some(Cmd::Update(args)) = &c.cmd {
+        return update::manage(c, args, &h);
+    }
     if let Some(Cmd::Config { action }) = &c.cmd {
         return config::manage(&h, action.as_ref().unwrap_or(&cli::ConfigCmd::Show), c);
     }
@@ -143,7 +145,7 @@ fn run(c: &Cli) -> Result<()> {
         return Ok(());
     }
     #[cfg(target_os = "macos")]
-    if let Err(e) = update::apple::check(c, &s.home) {
+    if let Err(e) = update::schedule(c, &s.home) {
         if c.verbose {
             eprintln!("update check unavailable: {e}")
         }
