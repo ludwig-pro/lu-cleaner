@@ -8,6 +8,7 @@ mod cli;
 mod config;
 #[cfg(target_os = "macos")]
 mod darwin;
+mod deep;
 mod docker;
 mod docs;
 #[cfg(target_os = "macos")]
@@ -16,6 +17,7 @@ mod guard;
 mod model;
 mod providers;
 mod scan;
+mod snapshot;
 mod state;
 mod system;
 mod ui;

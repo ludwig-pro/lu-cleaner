@@ -20,7 +20,7 @@ struct Rules {
 }
 static RULES: LazyLock<Rules> =
     LazyLock::new(|| serde_json::from_str(include_str!("../data/guard.json")).unwrap());
-fn key(p: &Path) -> PathBuf {
+pub(crate) fn key(p: &Path) -> PathBuf {
     PathBuf::from(p.to_string_lossy().to_lowercase().nfc().collect::<String>())
 }
 // Only accept Darwin's private per-user temp directory, never an arbitrary
@@ -69,6 +69,15 @@ pub struct Guard {
     cloud: Vec<PathBuf>,
 }
 impl Guard {
+    // Inspection can enter ancestors of protected data (e.g. ~/Library).
+    // Prune at these boundaries and never relax deletion guards.
+    pub(crate) fn inventory_boundaries(&self) -> impl Iterator<Item = &Path> {
+        self.protected
+            .iter()
+            .chain(&self.excluded)
+            .chain(&self.cloud)
+            .map(PathBuf::as_path)
+    }
     pub fn new(s: &Settings) -> Result<Self> {
         let home = &s.home;
         let dev = home.metadata()?.dev();

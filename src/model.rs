@@ -165,6 +165,14 @@ pub fn human(n: u64) -> String {
     unreachable!()
 }
 pub fn total<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
+    without_overlap(items, false)
+}
+
+pub fn observed<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
+    without_overlap(items, true)
+}
+
+fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> u64 {
     let all: Vec<_> = items.collect();
     let paths: HashSet<&Path> = all
         .iter()
@@ -173,13 +181,17 @@ pub fn total<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
     let mut seen = HashSet::new();
     let mut sum = 0;
     for it in all {
+        let bytes = if allocated { it.size } else { it.freed };
         if it.targets().next().is_none() {
-            sum += it.freed;
+            sum += bytes;
             continue;
         }
         for (i, p) in it.targets().enumerate() {
             if seen.insert(p) && !p.ancestors().skip(1).any(|x| paths.contains(x)) {
-                sum += it.stats.get(i).map_or(it.freed, |x| x.freed);
+                sum += it
+                    .stats
+                    .get(i)
+                    .map_or(bytes, |x| if allocated { x.size } else { x.freed });
             }
         }
     }

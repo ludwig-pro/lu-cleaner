@@ -1,0 +1,401 @@
+//! Optional, read-only discovery. Findings have no cleaning method and never
+//! enter the normal item list, the recommendation engine or cleanup totals.
+mod duplicates;
+mod mac;
+
+use crate::{
+    cli::Cli,
+    config::Settings,
+    guard::{key, no_links, Guard},
+    model::human,
+    walk,
+};
+use anyhow::{ensure, Result};
+use rayon::prelude::*;
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+#[derive(Serialize)]
+pub struct Finding {
+    pub kind: String,
+    pub path: PathBuf,
+    pub size: u64,
+    pub note: String,
+}
+
+#[derive(Serialize)]
+pub struct Inventory {
+    pub roots: Vec<PathBuf>,
+    pub file_threshold: u64,
+    pub duplicate_threshold: u64,
+    pub files: u64,
+    pub unreadable: u64,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Default)]
+struct Tree {
+    size: u64,
+    newest: i64,
+    files: u64,
+    errors: u64,
+    findings: Vec<Finding>,
+    candidates: Vec<(PathBuf, u64)>,
+    links: HashMap<(u64, u64), u64>,
+}
+
+impl Tree {
+    fn merge(&mut self, mut other: Self) {
+        self.size = self.size.saturating_add(other.size);
+        // Hard links are common in package stores. Keep both paths visible
+        // locally, but charge each inode once to their common parent.
+        if self.links.len() < other.links.len() {
+            std::mem::swap(&mut self.links, &mut other.links);
+        }
+        for (id, bytes) in other.links {
+            if self.links.insert(id, bytes).is_some() {
+                self.size = self.size.saturating_sub(bytes);
+            }
+        }
+        self.newest = self.newest.max(other.newest);
+        self.files += other.files;
+        self.errors += other.errors;
+        self.findings.extend(other.findings);
+        self.candidates.extend(other.candidates);
+    }
+
+    fn add(&mut self, kind: &str, path: &Path, size: u64, note: &str) {
+        self.findings.push(Finding {
+            kind: kind.into(),
+            path: path.into(),
+            size,
+            note: note.into(),
+        });
+    }
+}
+
+struct Search<'a> {
+    settings: &'a Settings,
+    blocked: HashSet<PathBuf>,
+    parents: HashSet<PathBuf>,
+    file_min: u64,
+    duplicate_min: u64,
+    inactive_before: i64,
+    leftover_before: i64,
+}
+
+fn manifest(name: &str) -> bool {
+    matches!(
+        name,
+        ".git"
+            | "package.json"
+            | "Cargo.toml"
+            | "pyproject.toml"
+            | "go.mod"
+            | "Package.swift"
+            | "pubspec.yaml"
+            | "pom.xml"
+            | "settings.gradle"
+            | "settings.gradle.kts"
+    )
+}
+
+fn package(name: &str) -> bool {
+    [
+        ".app",
+        ".framework",
+        ".photoslibrary",
+        ".photolibrary",
+        ".bundle",
+        ".xcarchive",
+        ".simruntime",
+        ".pvm",
+        ".utm",
+        ".vmwarevm",
+        ".macvm",
+    ]
+    .iter()
+    .any(|suffix| name.ends_with(suffix))
+}
+
+impl Search<'_> {
+    // Limit stack depth even for a deliberately pathological directory tree.
+    // Fan out the upper levels only; small subtrees stay on the same worker.
+    fn visit(&self, dir: &Path, dev: u64, depth: usize, opaque: bool, generated: bool) -> Tree {
+        let mut tree = Tree::default();
+        if crate::cancelled() || depth >= 160 || !crate::guard::real_dir(dir) {
+            tree.errors = 1;
+            return tree;
+        }
+        let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let kind = (!opaque)
+            .then(|| mac::classify(dir, &self.settings.home))
+            .flatten();
+        let bundle_root = !opaque && package(name);
+        let opaque =
+            opaque || bundle_root || matches!(kind, Some(("virtual-machine" | "ai-model", _)));
+        let generated = generated
+            || matches!(
+                name,
+                "node_modules"
+                    | "Pods"
+                    | "vendor"
+                    | "target"
+                    | ".venv"
+                    | ".git"
+                    | ".yarn"
+                    | ".gradle"
+                    | ".cargo"
+                    | ".npm"
+                    | "__pycache__"
+            );
+        let mut project = false;
+        let mut children = Vec::new();
+        // Normalize file names only in directories containing protected
+        // entries. Roots are checked independently, including all ancestors.
+        let check_children = self.parents.contains(&key(dir));
+        let result = walk::entries(dir, |os, entry| {
+            if entry.cloud || entry.dev != dev || (!entry.regular && !entry.dir) {
+                return;
+            }
+            let Some(name) = os.to_str() else {
+                tree.errors += 1;
+                return;
+            };
+            if name.ends_with(".icloud")
+                || (check_children && self.blocked.contains(&key(&dir.join(os))))
+            {
+                return;
+            }
+            project |= !generated && !opaque && manifest(name);
+            if entry.dir {
+                children.push(dir.join(os));
+                return;
+            }
+            if entry.nlink <= 1
+                || tree
+                    .links
+                    .insert((entry.dev, entry.ino), entry.alloc)
+                    .is_none()
+            {
+                tree.size = tree.size.saturating_add(entry.alloc);
+            }
+            tree.files += 1;
+            tree.newest = tree.newest.max(entry.modified);
+            if opaque
+                || entry.alloc == 0
+                || entry.alloc < self.settings.min.min(self.duplicate_min).min(self.file_min)
+            {
+                return;
+            }
+            let path = dir.join(os);
+            let specific = mac::classify(&path, &self.settings.home);
+            if let Some((kind, note)) = specific {
+                if entry.alloc >= self.settings.min {
+                    tree.add(kind, &path, entry.alloc, note);
+                }
+            } else if entry.alloc >= self.file_min {
+                tree.add(
+                    "large-file",
+                    &path,
+                    entry.alloc,
+                    "Check the contents and backups before removing this file.",
+                );
+            }
+            if entry.alloc >= self.duplicate_min
+                && entry.logical >= self.duplicate_min
+                && !matches!(specific, Some(("virtual-machine" | "simulator-runtime", _)))
+                && !name.starts_with(".env")
+                && !name.ends_with(".key")
+                && !name.ends_with(".pem")
+            {
+                tree.candidates.push((path, entry.logical));
+            }
+        });
+        tree.errors += result.unwrap_or(1);
+        let child = |p: &PathBuf| self.visit(p, dev, depth + 1, opaque, generated);
+        let mut has_large_child = false;
+        let mut absorb = |sub: Tree| {
+            has_large_child |= sub.size >= self.file_min;
+            tree.merge(sub);
+        };
+        if depth < 3 && children.len() > 1 {
+            children
+                .par_iter()
+                .map(child)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .for_each(absorb);
+        } else {
+            for p in &children {
+                if crate::cancelled() {
+                    break;
+                }
+                absorb(child(p));
+            }
+        }
+        if tree.size > 0 && tree.size >= self.settings.min {
+            if let Some((kind, note)) = kind {
+                if kind != "app-leftover"
+                    || (tree.errors == 0 && tree.newest > 0 && tree.newest < self.leftover_before)
+                {
+                    tree.add(kind, dir, tree.size, note);
+                }
+            }
+            if project && tree.errors == 0 && tree.newest > 0 && tree.newest < self.inactive_before
+            {
+                tree.add("inactive-project", dir, tree.size, "No recent file edits. Check Git status and inspect generated artifacts before cleanup.");
+            }
+        }
+        // Show the deepest qualifying folders, not the same bytes at each
+        // ancestor from a large cache all the way up to the home directory.
+        if tree.size > 0
+            && tree.size >= self.file_min
+            && depth > 0
+            && ((!has_large_child && !opaque) || (bundle_root && kind.is_none()))
+        {
+            tree.add(
+                "large-folder",
+                dir,
+                tree.size,
+                "Inspect with lu-cleaner analyze. Folder sizes can overlap other findings.",
+            );
+        }
+        tree
+    }
+}
+
+pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inventory> {
+    let mut blocked: HashSet<_> = guard.inventory_boundaries().map(key).collect();
+    if let Some(crate::cli::Cmd::Scan {
+        compare: Some(path),
+        ..
+    }) = &cli.cmd
+    {
+        // A snapshot stored inside the tree must not appear as new data.
+        if let Ok(p) = path.canonicalize() {
+            blocked.insert(key(&p));
+        }
+    }
+    let parents = blocked
+        .iter()
+        .filter_map(|p| p.parent().map(Path::to_owned))
+        .collect();
+    let age = if s.age != 0 { s.age } else { 90 * 86400 };
+    let threshold = cli.min_size.as_ref().map(|_| s.min);
+    let search = Search {
+        settings: s,
+        blocked,
+        parents,
+        file_min: threshold.unwrap_or(1_000_000_000),
+        duplicate_min: threshold.unwrap_or(100_000_000),
+        leftover_before: now.saturating_sub(90 * 86400 * 1_000_000_000),
+        inactive_before: now
+            .saturating_sub((age.min(i64::MAX as u64) as i64).saturating_mul(1_000_000_000)),
+    };
+    let mut roots = if s.explicit {
+        for p in &cli.root {
+            let path = crate::config::expand(p, &s.home);
+            ensure!(
+                no_links(&path),
+                "deep scan requires an unlinked, local directory"
+            );
+        }
+        s.roots.clone()
+    } else {
+        vec![s.home.clone()]
+    };
+    #[cfg(target_os = "macos")]
+    if !s.explicit {
+        for dir in ["/Applications", "/Library/Developer/CoreSimulator/Images"] {
+            if Path::new(dir).is_dir() {
+                roots.push(PathBuf::from(dir));
+            }
+        }
+    }
+    roots.sort();
+    let mut included = Vec::new();
+    let mut tree = Tree::default();
+    for root in roots {
+        if included.iter().any(|p: &PathBuf| root.starts_with(p)) {
+            continue;
+        }
+        let allowed = !key(&root).ancestors().any(|p| search.blocked.contains(p))
+            && no_links(&root)
+            && root.to_str().is_some();
+        if !allowed && !s.explicit {
+            continue;
+        }
+        ensure!(allowed, "protected deep scan root");
+        let dev = root.symlink_metadata()?.dev();
+        tree.merge(search.visit(&root, dev, 0, false, false));
+        included.push(root);
+    }
+    ensure!(!crate::cancelled(), "interrupted");
+    mac::retain_leftovers(s, &included, &mut tree.findings);
+    tree.findings.extend(
+        mac::extra(s, &included)
+            .into_iter()
+            .filter(|f| f.size >= s.min),
+    );
+    tree.findings
+        .extend(duplicates::find(tree.candidates, &mut tree.errors));
+    ensure!(!crate::cancelled(), "interrupted");
+    tree.findings.sort_unstable_by(|a, b| {
+        b.size
+            .cmp(&a.size)
+            .then_with(|| a.path.cmp(&b.path))
+            .then_with(|| a.kind.cmp(&b.kind))
+    });
+    Ok(Inventory {
+        roots: included,
+        file_threshold: search.file_min,
+        duplicate_threshold: search.duplicate_min,
+        files: tree.files,
+        unreadable: tree.errors,
+        findings: tree.findings,
+    })
+}
+
+impl Inventory {
+    pub fn display(&self, summary: bool, top: usize) {
+        println!(
+            "\nDeep scan · {} files · review only · sizes may overlap",
+            self.files
+        );
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for f in &self.findings {
+            groups.entry(&f.kind).or_default().push(f);
+        }
+        if groups.is_empty() {
+            println!("No matching findings.");
+        }
+        for (kind, group) in groups {
+            let size: u64 = group.iter().map(|f| f.size).sum();
+            println!("{kind:<24} {:>12}   {} findings", human(size), group.len());
+            if !summary {
+                for f in group.iter().take(if top == 0 { usize::MAX } else { top }) {
+                    println!(
+                        "  {:>10}  {}  {}",
+                        human(f.size),
+                        crate::safe(&f.path.to_string_lossy()),
+                        crate::safe(&f.note)
+                    );
+                }
+                if top > 0 && group.len() > top {
+                    println!("  … {} more (--all)", group.len() - top);
+                }
+            }
+        }
+        if self.unreadable > 0 {
+            eprintln!(
+                "warning: {} entries could not be inspected",
+                self.unreadable
+            );
+        }
+    }
+}

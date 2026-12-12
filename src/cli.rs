@@ -80,6 +80,15 @@ pub struct List {
 pub enum Cmd {
     /// Report reclaimable space by category
     Scan {
+        /// Find large folders, duplicate files, inactive projects, models and VMs (read-only)
+        #[arg(long)]
+        deep: bool,
+        /// Save a private snapshot of the totals in a new file
+        #[arg(long, value_name = "FILE")]
+        save: Option<PathBuf>,
+        /// Show changes since a snapshot with the same scope
+        #[arg(long, value_name = "FILE")]
+        compare: Option<PathBuf>,
         /// Only show totals by category
         #[arg(long)]
         summary: bool,

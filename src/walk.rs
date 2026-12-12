@@ -147,9 +147,37 @@ impl Acc {
     }
 }
 
-fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io::Result<()> {
+// Keep the fast Darwin bulk reader and the portable fallback identical for
+// normal sizing and the optional inventory. Recurse only after the callback
+// returns: Darwin reuses one scratch buffer per worker.
+pub(crate) fn entries(
+    dir: &Path,
+    mut emit: impl FnMut(&std::ffi::OsStr, Entry),
+) -> io::Result<u64> {
     #[cfg(target_os = "macos")]
-    if crate::darwin::bulk(dir, |name, e| {
+    if crate::darwin::bulk(dir, &mut emit)? {
+        return Ok(0);
+    }
+    let mut errors = 0;
+    for child in fs::read_dir(dir)? {
+        if crate::cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let Ok(child) = child else {
+            errors += 1;
+            continue;
+        };
+        let Ok(meta) = child.metadata() else {
+            errors += 1;
+            continue;
+        };
+        emit(&child.file_name(), Entry::from(&meta));
+    }
+    Ok(errors)
+}
+
+fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io::Result<()> {
+    let errors = entries(dir, |name, e| {
         if e.dir && e.dev != dev {
             return;
         }
@@ -160,33 +188,8 @@ fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io
             stack.push(dir.join(name))
         }
         acc.push(e);
-    })? {
-        return Ok(());
-    }
-    for child in fs::read_dir(dir)? {
-        if crate::cancelled() {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        let Ok(child) = child else {
-            acc.stat.errors += 1;
-            continue;
-        };
-        let Ok(meta) = child.metadata() else {
-            acc.stat.errors += 1;
-            continue;
-        };
-        let e = Entry::from(&meta);
-        if e.dir && e.dev != dev {
-            continue;
-        }
-        if e.dir && !e.cloud {
-            stack.push(child.path())
-        }
-        if child.file_name() == ".git" {
-            acc.stat.checkout = true
-        }
-        acc.push(e);
-    }
+    })?;
+    acc.stat.errors += errors;
     Ok(())
 }
 fn serial(root: PathBuf, dev: u64, acc: &mut Acc) {
