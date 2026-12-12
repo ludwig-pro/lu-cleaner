@@ -8,20 +8,30 @@ permissions:
   contents: write
 
 jobs:
-  goreleaser:
+  release:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: goreleaser/goreleaser-action@v6
-        with:
-          version: '~> v2'
-          args: release --clean
+      - name: Compile and test
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Public project DSN. Consent stays off in every distributed binary.
           LU_DIAGNOSTICS_DSN: ${{ vars.LU_DIAGNOSTICS_DSN }}
+        run: |
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          make test
+          LU_VERSION="${GITHUB_REF_NAME#v}" make universal
+          ./bin/lu-cleaner-universal version
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp bin/lu-cleaner-universal dist/lu-cleaner
+          cp README.md LICENSE dist/
+          cd dist
+          COPYFILE_DISABLE=1 tar -czf lu-cleaner_macOS_universal.tar.gz lu-cleaner README.md LICENSE
+          shasum -a 256 lu-cleaner_macOS_universal.tar.gz > checksums.txt
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/lu-cleaner_macOS_universal.tar.gz dist/checksums.txt

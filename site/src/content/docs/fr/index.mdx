@@ -43,7 +43,7 @@ lu-cleaner les connaît — et sait lesquels peuvent être supprimés sans risqu
 		Chaque chemin est revérifié juste avant la suppression : identifiants et configurations protégés, identité d'inode, applications ouvertes, bases de données ouvertes, processus qui travaillent dedans, travail non commité. Dry-run partout.
 	</Card>
 	<Card title="Rapide" icon="rocket">
-		Écrit en Go, avec des lectures natives macOS et des résultats au fil de l’eau. Le mode `eco` limite la charge par défaut ; `--scan-mode fast` permet d’accélérer lorsque votre Mac est disponible.
+		La CLI Rust lit les métadonnées par lots sur macOS. Les analyses utilisent `fast` par défaut. Choisissez `--scan-mode eco` pour laisser plus de ressources aux autres applications.
 	</Card>
 	<Card title="Scriptable et compatible LLM" icon="document">
 		`--json` partout, règles strictes pour `--yes` en mode non interactif, et cette documentation est disponible en [llms.txt](/lu-cleaner/llms.txt) pour votre assistant de code.
@@ -55,7 +55,7 @@ lu-cleaner les connaît — et sait lesquels peuvent être supprimés sans risqu
 <Tabs>
 	<TabItem label="Interactif">
 		```bash
-		go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
+		cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
 		lu-cleaner            # tableau de bord : vous choisissez quoi supprimer, rien n'est présélectionné
 		lu-cleaner clean --smart   # idem, mais démarre avec les éléments recommandés sélectionnés
 		```
@@ -80,7 +80,7 @@ lu-cleaner les connaît — et sait lesquels peuvent être supprimés sans risqu
 ## La bonne trajectoire pour commencer.
 
 <CardGrid>
-	<LinkCard title="Installation" href="/lu-cleaner/fr/getting-started/installation/" description="go install, depuis les sources, alias shell." />
+	<LinkCard title="Installation" href="/lu-cleaner/fr/getting-started/installation/" description="Cargo, depuis les sources, alias shell." />
 	<LinkCard title="Votre premier nettoyage" href="/lu-cleaner/fr/getting-started/first-cleanup/" description="Visite guidée du tableau de bord." />
 	<LinkCard title="Nettoyer les worktrees d'agents IA" href="/lu-cleaner/fr/guides/ai-worktrees/" description="Retirer les worktrees terminées, alléger les autres." />
 	<LinkCard title="Modèle de sécurité" href="/lu-cleaner/fr/concepts/safety/" description="Ce que lu-cleaner ne supprimera jamais, et pourquoi." />

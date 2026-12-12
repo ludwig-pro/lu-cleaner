@@ -1,0 +1,44 @@
+# lu-cleaner configuration — https://github.com/ludwig-pro/lu-cleaner
+# Paths accept "~". Every key is optional.
+
+# Folders scanned for project artifacts (node_modules, ios/Pods, android/build, .expo...).
+# Empty = auto-detect (~/local_sources, ~/dev, ~/Developer, ~/Projects, ~/code, ~/conductor/repos...)
+roots = []
+
+# Extra folders where tools create git worktrees (built-in: ~/.codex/worktrees,
+# ~/.cursor/worktrees, ~/conductor/workspaces, <repo>/.claude/worktrees ...).
+worktree_roots = []
+
+# Never scanned, never cleaned.
+exclude = []
+
+# Never cleaned (nor anything containing them), in addition to the built-in list
+# (ssh keys, credentials, AI tool configs, keystores...).
+protect = []
+
+# "fast" favours throughput. Choose "eco" to reduce disk and CPU pressure.
+# --scan-mode overrides this value for one invocation.
+scan_mode = "fast"
+
+# Hide items smaller than this in lists.
+min_size = "1MB"
+
+# Items unused for longer are "stale" and are picked by smart select (the "a" key, or --smart).
+stale_after = "14d"
+
+# Keep the N newest versions of versioned things (never recommended by smart select; at least 1):
+# AI tool versions (Claude Code, cursor-agent, Conductor's bundled agents...),
+# Android SDK packages (NDK, build-tools, platforms, CMake, sources),
+# JetBrains IDEs and Android Studio, catalog entries that keep their newest
+# copies (Puppeteer / Cypress browsers, Kotlin/Native, Skiko), node versions
+# (per version manager) and iOS simulator runtimes (per platform).
+keep_latest = 1
+
+# Skip whole categories: worktrees, artifacts, simulators, xcode, android, ai, js, ide, containers, langs, system
+disabled_categories = []
+
+# Move to ~/.Trash instead of deleting. Warning: space is only freed once the Trash is emptied.
+use_trash = false
+
+# Additional project artifact directory names to look for.
+extra_artifacts = []

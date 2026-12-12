@@ -84,7 +84,7 @@ extra_artifacts = ["tmp-build"]
 | [`exclude`](#exclude) | list of paths | `[]` | Never scanned, never cleaned. |
 | [`protect`](#protect) | list of paths | `[]` | Never cleaned, in addition to the built-in list. |
 | [`max_depth`](#max_depth) | integer | `8` | Depth of the project scan below each root. |
-| [`scan_mode`](#scan_mode) | `eco` or `fast` | `"eco"` | Resource profile shared by scanners and the analyzer. |
+| [`scan_mode`](#scan_mode) | `eco` or `fast` | `"fast"` | Resource profile shared by scanners and the analyzer. |
 | [`min_size`](#min_size) | size | `"1MB"` | Hide smaller items in lists. |
 | [`stale_after`](#stale_after) | age | `"14d"` | When an unused item becomes stale. |
 | [`keep_latest`](#keep_latest) | integer | `1` | Newest versions of versioned installs kept out of smart select. |
@@ -96,9 +96,11 @@ Command-line flags take precedence over the file: `--scan-mode` replaces `scan_m
 
 ### `scan_mode`
 
-The scan resource profile. `eco` is the default; `fast` favours throughput. It applies to the dashboard, `scan`, scans before cleaning, `analyze` and `doctor` (including `--no-scan`, which still measures the Trash).
+The default `fast` profile favours throughput. It applies to the dashboard, `scan`, scans before cleaning, `analyze` and `doctor` (including `--no-scan`, which still measures the Trash).
 
-`eco` gives other applications more room and can take substantially longer, especially on the first scan. These are concurrency and scheduling limits, not a guaranteed CPU percentage. Command slots count tools launched directly by lu-cleaner, not every descendant those tools may create. `--dry-run` prevents deletion; it still performs the same discovery and safety checks. Use `--scan-mode` to choose the resource profile independently.
+`eco` gives other applications more room and can take substantially longer, especially on the first scan. These are concurrency and scheduling limits, not a guaranteed CPU percentage. Command slots count tools launched directly by lu-cleaner, not every descendant those tools may create. `--dry-run` prevents deletion; it still performs the same discovery and safety checks. Use `--scan-mode` to override the profile for a single run.
+
+If your configuration already contains the following setting, it stays in effect. Remove the line to use the `fast` default.
 
 ```toml
 scan_mode = "eco"
@@ -113,40 +115,19 @@ lu-cleaner config show --scan-mode eco # inspect effective limits without starti
 | --- | --- | --- |
 | Shared concurrent I/O operations | 2 | 8 |
 | Concurrent inspection commands | 1 | 4 |
-| Prefetch jobs per sizing pool | 1 | 4 |
-| Entries per read batch | 256 | 256 |
-| Artificial delay after I/O | None | None |
-| Go CPU parallelism | Current value, capped at 2 | Inherited |
-| macOS scheduling priority | Background for parent and scans; eligible Git cleanup child described below | Inherited |
+| Delay after reading | None | None |
+| macOS priority | Background | Inherited |
 
-Worktrees are still removed one at a time. On supported macOS builds, `eco` can remove
-lu-cleaner's own CPU background request from the `git worktree remove` child while keeping
-the parent, scan and safety checks in background. Git uses utility disk I/O or retains
-an identifiable stricter throttle policy. Externally imposed restrictions remain active.
-Fast mode, an already-background process, unsupported builds and unverified policy states
-keep inherited priorities. macOS does not expose every explicit policy choice, so this
-preserves the restrictive constraints that can be identified rather than promising a
-complete restoration of hidden policy state. A failed policy change stops before Git;
-an already-started cleanup is never retried automatically.
+The shared Rayon pool distributes projects across workers and can split one large project into subdirectories. `LU_WALKERS` accepts 1 through 256 workers. Invalid values retain the profile default and produce a warning with `--verbose`.
 
-The shared limits and macOS background scheduling reduce the impact on other applications. Eco does not add fixed sleeps after reads: time spent waiting on the disk is not CPU work, and macOS already delays background work when needed. `config show --json` reports zero for `scan.pause_ms`. These controls do not guarantee a CPU percentage, a maximum slowdown for other jobs or a deadline on kernel calls.
+On macOS, complete measurements of 512 or more entries under the home directory are eligible for reuse when the volume, directory identity and FSEvents history agree. Errors, changes or detected sharing trigger a fresh walk. Set `LU_NO_CACHE=1` to disable reuse. Dry runs and pre-deletion checks remeasure targets on disk.
 
-The previous CPU setting and process priority are restored when the invocation ends. If macOS cannot change the priority, a warning is printed and the quotas still apply. Help, configuration, history, version and catalog commands do not change process priorities. `--verbose` prints the resolved limits and resource counters on stderr; scan and analyzer progress displays the active profile.
-
-`config show` also displays the resolved `GOMAXPROCS` value and requested priority (`background` or `inherited`) without applying them. In verbose counters, `files` and `dirs` count entries walked for sizing; `cache_hits` and `cache_misses` describe memoized size requests within this invocation. Use `LU_TRACE=1` for the persistent cache's diagnostics, including its validation result as soon as it is available and native replay failures.
-
-Wait and pause durations ending in `_cumulative` sum time across workers and can exceed the invocation's wall time. Provider durations are also printed with `--verbose`. Keep JSON and diagnostics separate:
+Use `--verbose` to see effective limits, file and directory counts and cache hits. `LU_TRACE=1` logs long walks. Ctrl+C or SIGTERM cancels work at checkpoints. A blocked kernel call can delay shutdown.
 
 ```bash
-LU_TRACE=1 lu-cleaner scan --dry-run --scan-mode eco --verbose --json >scan.json 2>scan.log
+LU_TRACE=1 lu-cleaner scan --scan-mode eco --verbose --json >scan.json 2>scan.log
 LU_WALKERS=1 lu-cleaner config show --json
 ```
-
-The first scan must measure trees that are not cached. On supported macOS builds, the persistent size cache reuses complete measurements only when its filesystem history and root checks remain valid. An unavailable history, changed tree or incomplete measurement requires another walk; `LU_NO_CACHE=1` disables this cache for diagnosis. Trees that share data with others (APFS clones, hard links: a `node_modules` installed from the pnpm store or the bun cache, the store itself) are also measured again when a change in one of them may have taken shared data away, and at least once a day: what deleting them frees depends on the other copies. The cache does not make discovery or process safety checks unnecessary.
-
-Cancellation is cooperative: Ctrl+C or SIGTERM stops quota waits, pauses and traversal loops, and joins scan workers. Process signals retain exit codes 130 and 143; a second signal exits immediately. Closing the TUI also cancels its scan work and waits for it to finish. A kernel call that is already blocked cannot be interrupted instantly by these software checks.
-
-`LU_WALKERS=<positive integer>` overrides the shared I/O limit in either profile. It does not change command limits, prefetch, batch size, pauses or CPU settings. Invalid values are ignored, with a diagnostic only under `--verbose`. These settings control resource use; the same items and sizes are reported in both profiles.
 
 ### `roots`
 

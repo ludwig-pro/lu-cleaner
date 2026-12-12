@@ -1,0 +1,86 @@
+{
+  "analyze": {
+    "description": "Explore a directory tree by size (ncdu-like, default: home)",
+    "body": "Navigate any directory tree sorted by size and delete what you do not need.\nWithout a terminal (or with --json), prints the size of the direct children.\n\n## Usage\n\n```bash\nlu-cleaner analyze [path] [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner analyze\nlu-cleaner analyze ~/Library\nlu-cleaner analyze . --json\n```"
+  },
+  "artifacts": {
+    "description": "npkill-like: node_modules, Pods, iOS/Android builds, .expo… per project",
+    "body": "Find project artifacts (node_modules, ios/Pods, ios/build, android/build,\nandroid/.gradle, .expo, dist…) below the project roots and pick what to delete.\nRoots default to the config \"roots\" or auto-detected folders (~/dev, ~/Projects…)\nplus the AI worktree folders. Roots given as arguments (or with --root) are the\nonly folders scanned.\nWith --yes, cleans without the picker (same rules as 'clean --yes').\n\nKinds for --target: node_modules, ios-pods (or pods), ios-build, android-build,\nandroid-gradle, android-kotlin, android-cxx, expo, next, turbo, js-build, dist…\n(see the \"kind\" of items in 'lu-cleaner scan --json'); an unknown kind is an\nerror. Outside an Android or iOS project, android-build is reported as\ngradle-build, ios-build as xcode-build, android-gradle as gradle-cache and\nandroid-kotlin as gradle-kotlin: either name matches both.\n\n## Usage\n\n```bash\nlu-cleaner artifacts [roots...] [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner artifacts\nlu-cleaner artifacts ~/local_sources ~/conductor/repos\nlu-cleaner artifacts -t node_modules -t ios-pods --older-than 30d\nlu-cleaner artifacts --list --min-size 0\nlu-cleaner artifacts -y -t node_modules --older-than 60d -n\n```"
+  },
+  "catalog": {
+    "description": "List the well-known paths lu-cleaner knows about (audit)",
+    "body": "List the catalog of well-known caches and tool data: id, category, risk,\ncleaning method and path globs (\"~\" = home, $TMPDIR = per-user temp dir).\nFilter with --category and --kind (substring of the id).\n\n## Usage\n\n```bash\nlu-cleaner catalog\n```"
+  },
+  "clean": {
+    "description": "Select and clean (interactive picker, or --yes for scripts)",
+    "body": "Select what to clean, then clean it.\n\nWithout --yes, opens the interactive picker, pre-filtered by --category,\n--kind, --min-size, --older-than and --risk. Nothing is preselected: you\nchoose what to remove (space; \"a\" selects the recommended items). Pass\n--smart to start with the recommended items preselected.\n\nWith --yes, runs non-interactively: scan, filter, print the plan, clean.\nA narrowing filter is mandatory (--smart, --category or --kind). Items of\nrisk \"caution\" (user data, dirty worktrees, sessions…) and items the scan\nflagged with a warning (in use by a running process, ignored .env files that\nwould be lost, runtime used by booted simulators…) are only included with an\nexplicit --risk caution. Use --dry-run first.\n\nWith --trash (or use_trash), files and folders go to the Trash; worktrees and\ncommands (simctl, docker, brew…) cannot be undone, so they are skipped.\n\n## Usage\n\n```bash\nlu-cleaner clean\n```\n\n## Examples\n\n```bash\nlu-cleaner clean                                   # interactive picker, nothing preselected\nlu-cleaner clean --smart                           # picker with the recommended items preselected\nlu-cleaner clean --yes --smart --dry-run           # what smart select would do\nlu-cleaner clean --yes --smart                     # clean the recommended items\nlu-cleaner clean -y -c artifacts --older-than 30d  # stale node_modules, Pods, builds\nlu-cleaner clean -y -k node_modules --min-size 200MB\n```"
+  },
+  "config-edit": {
+    "description": "Open the config in $VISUAL / $EDITOR (default: open -t)",
+    "body": "Open the config in $VISUAL / $EDITOR (default: open -t).\n\n## Usage\n\n```bash\nlu-cleaner config edit\n```"
+  },
+  "config-init": {
+    "description": "Write a commented sample config (if none exists)",
+    "body": "Write a commented sample config (if none exists).\n\n## Usage\n\n```bash\nlu-cleaner config init\n```"
+  },
+  "config-path": {
+    "description": "Print the config file path",
+    "body": "Print the config file path.\n\n## Usage\n\n```bash\nlu-cleaner config path\n```"
+  },
+  "config-show": {
+    "description": "Print the effective configuration, with resolved roots",
+    "body": "Print the effective configuration, with resolved roots.\n\n## Usage\n\n```bash\nlu-cleaner config show\n```"
+  },
+  "config": {
+    "description": "Show, create or edit the configuration file",
+    "body": "The configuration lives in ~/.config/lu-cleaner/config.toml ($XDG_CONFIG_HOME,\nor $LU_CLEANER_CONFIG). Every key is optional: run 'lu-cleaner config init'\nfor a commented sample.\n\n## Usage\n\n```bash\nlu-cleaner config\n```\n\n## Subcommands\n\n| Command | Description |\n|---|---|\n| `lu-cleaner config edit` | Open the config in $VISUAL / $EDITOR (default: open -t) |\n| `lu-cleaner config init` | Write a commented sample config (if none exists) |\n| `lu-cleaner config path` | Print the config file path |\n| `lu-cleaner config show` | Print the effective configuration, with resolved roots |"
+  },
+  "devices": {
+    "description": "iOS simulators & runtimes, Android emulators (AVDs) & system images",
+    "body": "iOS simulators & runtimes, Android emulators (AVDs) & system images.\n\n## Usage\n\n```bash\nlu-cleaner devices [flags]\n```"
+  },
+  "diagnostics-disable": {
+    "description": "Revoke consent and remove the local report",
+    "body": "Revoke consent and remove the local report.\n\n## Usage\n\n```bash\nlu-cleaner diagnostics disable\n```"
+  },
+  "diagnostics-enable": {
+    "description": "Read the notice and explicitly consent to technical reports",
+    "body": "Read the notice and explicitly consent to technical reports.\n\n## Usage\n\n```bash\nlu-cleaner diagnostics enable [flags]\n```"
+  },
+  "diagnostics-export": {
+    "description": "Print the last sanitized local report as JSON (no upload)",
+    "body": "Print the last sanitized local report as JSON (no upload).\n\n## Usage\n\n```bash\nlu-cleaner diagnostics export\n```"
+  },
+  "diagnostics-status": {
+    "description": "Show consent and the configured recipient",
+    "body": "Show consent and the configured recipient.\n\n## Usage\n\n```bash\nlu-cleaner diagnostics status\n```"
+  },
+  "diagnostics": {
+    "description": "Manage optional technical error reports (off until explicit consent)",
+    "body": "Manage optional technical error reports (off until explicit consent).\n\n## Usage\n\n```bash\nlu-cleaner diagnostics\n```\n\n## Subcommands\n\n| Command | Description |\n|---|---|\n| `lu-cleaner diagnostics disable` | Revoke consent and remove the local report |\n| `lu-cleaner diagnostics enable` | Read the notice and explicitly consent to technical reports |\n| `lu-cleaner diagnostics export` | Print the last sanitized local report as JSON (no upload) |\n| `lu-cleaner diagnostics status` | Show consent and the configured recipient |"
+  },
+  "doctor": {
+    "description": "Disk health: snapshots, Trash, blocking apps, and why space is not freed",
+    "body": "Disk health: snapshots, Trash, blocking apps, and why space is not freed.\n\n## Usage\n\n```bash\nlu-cleaner doctor [flags]\n```"
+  },
+  "history": {
+    "description": "What was cleaned, when, and how much it freed",
+    "body": "List what was cleaned, newest first, from the history file.\nFREED and \"Total freed\" are the space really freed by permanent removals:\nless than SIZE for data shared with other files (hardlinks or APFS clones),\nwhat a failed deletion freed before failing. What was moved to the Trash\nstill uses its space until the Trash is emptied (it is totalled apart).\n\n## Usage\n\n```bash\nlu-cleaner history [flags]\n```"
+  },
+  "lu-cleaner": {
+    "description": "Free disk space on a macOS dev machine (React Native, iOS, Android, AI worktrees)",
+    "body": "lu-cleaner frees disk space on a macOS developer machine: git worktrees left\nby AI agents (Codex, Cursor, Conductor, Claude Code), node_modules, Pods,\niOS/Android builds, simulators, emulators, package-manager caches, Xcode data\nand AI tools data.\n\nWithout a command it opens the interactive dashboard (or prints the scan\nreport when the output is not a terminal). Nothing is ever deleted without an\nexplicit selection (picker) or --yes, and every path is re-checked by a safety\nguard right before removal.\n\n## Usage\n\n```bash\nlu-cleaner [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner                          # interactive dashboard\nlu-cleaner scan                     # what takes space, grouped by category\nlu-cleaner clean --yes --smart -n   # dry-run of the recommended cleanup\nlu-cleaner --yes --smart            # same as clean --yes --smart\nlu-cleaner artifacts ~/dev          # npkill-like: node_modules, Pods, builds…\nlu-cleaner worktrees                # stale AI worktrees\nlu-cleaner doctor                   # why is my disk still full?\n```"
+  },
+  "scan": {
+    "description": "Report what takes space, grouped by category (non-interactive)",
+    "body": "Scan every provider and print what can be cleaned, grouped by category.\n★ marks the items \"smart select\" recommends (safe caches, stale regenerable data).\n\n## Usage\n\n```bash\nlu-cleaner scan [flags]\n```\n\n## Examples\n\n```bash\nlu-cleaner scan\nlu-cleaner scan --summary\nlu-cleaner scan -c artifacts,worktrees --older-than 30d --all\nlu-cleaner scan --json | jq '.totals'\n```"
+  },
+  "version": {
+    "description": "Print the version",
+    "body": "Print the version.\n\n## Usage\n\n```bash\nlu-cleaner version\n```"
+  },
+  "worktrees": {
+    "description": "Git worktrees left by Codex, Cursor, Conductor, Claude Code…",
+    "body": "List the git worktrees created by AI agents and by hand, with their tool,\nbranch and status (clean, dirty, unpushed, orphan, merged), and pick what to\nremove. Removal uses 'git worktree remove' and keeps the branch, so commits on\na branch (pushed or not) stay in the main repository. Without --force it\nrefuses a worktree that is locked, has uncommitted or untracked changes, has\ncommits on no branch (detached HEAD), or contains another worktree or\nrepository; --dry-run runs the same checks.\n\nWith --yes (no picker), worktrees of risk \"caution\" and worktrees with a\nwarning (ignored .env files that would be lost…) also need --risk caution.\nWorktrees are never moved to the Trash: with --trash they are skipped.\n\n## Usage\n\n```bash\nlu-cleaner worktrees [flags]\n```\n\n**Aliases:** `wt`"
+  }
+}

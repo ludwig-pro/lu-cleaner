@@ -1,0 +1,42 @@
+Optional technical error reports
+Notice 2026-10-03.2
+
+Purpose
+Diagnose internal failures. No usage analytics or permanent user/device ID.
+
+Recipient
+The lu-cleaner maintainer, contact@ludwigvantours.dev, through Sentry's
+dedicated lu-cleaner project in the ludwig-developer organization.
+The official project stores error events in Sentry's European Union (Germany) region.
+
+Sent
+Release, OS family, architecture, command name, scan mode, fixed error code,
+and stack frames limited to lu-cleaner's source (relative filenames and line numbers).
+
+Never sent
+File contents, personal paths, command arguments, logs, environment,
+panic values, names, email, hostname or history.
+
+Connection privacy
+The receiver necessarily sees the IP
+address of the HTTPS connection. The official project scrubs IP addresses and derived
+location from events, with additional rules for unsolicited user, request, extra,
+breadcrumb and context fields. This is not a promise of anonymity.
+
+Delivery & retention
+Delivery is best effort, with no offline upload backlog. The latest sanitized report
+expires after 7 days and is removed on the next diagnostics access. The Developer plan
+provides a 30-day lookback for event details. Aggregated issue and release metadata may
+remain longer; this is not a guarantee that all server data is deleted after 30 days.
+
+Custom recipients
+These settings describe the official project. For a custom recipient, verify its
+region, retention and privacy policy before consenting.
+
+Your choice
+You may refuse without losing any feature, and revoke with 'diagnostics disable'.
+Previously received reports require a deletion request to the maintainer:
+contact@ludwigvantours.dev (include the event ID from 'diagnostics export' if available).
+
+Details
+https://ludwig-pro.github.io/lu-cleaner/guides/diagnostics/

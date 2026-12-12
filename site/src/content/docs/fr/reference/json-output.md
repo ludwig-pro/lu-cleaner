@@ -430,7 +430,7 @@ Le fichier lui-même est au format JSON Lines, avec le même format d'entrée et
 | `catalog --json` | Tableau des entrées du catalogue : `id`, `category`, `name`, `paths`, `risk`, `method`, `mode` (`group` ou `each`) et, quand ils sont définis, `exclude`, `command`, `requires`, `process_guard`, `note`, `older_than`, `keep_latest`, `allow_git_repo`, `recommended`, `min_bytes`, `files` |
 | `config show --json` | Configuration effective : `path`, `exists`, `config` (les valeurs du fichier), `roots` résolues et `roots_source`, `worktree_roots`, `exclude`, `protect`, `missing` (les entrées `exclude` et `protect` qui n'existent pas), `stale_after`, `min_size` (en octets), `disabled_categories`, `state_dir`, `history_file`, `clean` (`trash`, `force`), `scan` (`mode`, `io`, `commands`, `prefetch`, `batch_size`, `pause_ms`, `gomaxprocs`, `priority` demandée) |
 | `analyze [path] --json` | `root`, `total` et `entries` (chaque enfant direct : `name`, `path`, `dir`, `size`, `files`, `unreadable`) |
-| `version --json` | `version`, `go`, `os`, `arch` |
+| `version --json` | `version`, `runtime`, `os`, `arch` |
 
 ## Codes de sortie
 

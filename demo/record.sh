@@ -63,7 +63,9 @@ if [[ -n "${LU_DEMO_BIN:-}" ]]; then
 	[[ -x "$LU_DEMO_BIN" ]] || die "LU_DEMO_BIN=$LU_DEMO_BIN is not executable"
 else
 	log "building demo/bin/lu-cleaner"
-	GOTOOLCHAIN=local go build -trimpath -ldflags "-s -w -X main.version=demo" -o demo/bin/lu-cleaner ./cmd/lu-cleaner
+	LU_VERSION=demo cargo build --locked --release
+	mkdir -p demo/bin
+	install -m 755 "${CARGO_TARGET_DIR:-target}/release/lu-cleaner" demo/bin/lu-cleaner
 	export LU_DEMO_BIN="$repo/demo/bin/lu-cleaner"
 fi
 

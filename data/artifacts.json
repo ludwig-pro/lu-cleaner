@@ -1,0 +1,1246 @@
+[
+  {
+    "Kind": "node_modules",
+    "Label": "node_modules",
+    "Names": [
+      "node_modules"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "ExtraRoots": true,
+    "Risk": "moderate",
+    "Note": "Installed JS dependencies"
+  },
+  {
+    "Kind": "ios-pods",
+    "Label": "CocoaPods",
+    "Names": [
+      "Pods"
+    ],
+    "Markers": [
+      "Podfile",
+      "Podfile.lock"
+    ],
+    "ExtraRoots": true,
+    "Risk": "moderate",
+    "ProcessGuard": [
+      "xcodebuild"
+    ],
+    "Note": "CocoaPods dependencies of the iOS app; restored by `pod install` (or `npx pod-install`, `npx expo run:ios`), 1-5 min with a warm CocoaPods cache."
+  },
+  {
+    "Kind": "cmake-build",
+    "Label": "CMake build tree",
+    "Names": [
+      "build",
+      "build-*",
+      "build_*",
+      "cmake-build-*",
+      "out"
+    ],
+    "Markers": [
+      "CMakeLists.txt"
+    ],
+    "Content": [
+      "CMakeCache.txt"
+    ],
+    "NeedContent": true,
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "NestedGitUnder": [
+      "_deps",
+      "*-prefix"
+    ],
+    "ExtraRoots": true,
+    "Risk": "moderate",
+    "Note": "CMake build tree (CMakeCache.txt); re-created by running cmake and the build again (can take minutes)."
+  },
+  {
+    "Kind": "ios-build",
+    "AltKind": "xcode-build",
+    "Label": "Xcode build folder",
+    "Names": [
+      "build"
+    ],
+    "Markers": [
+      "*.xcodeproj",
+      "*.xcworkspace",
+      "Podfile"
+    ],
+    "Content": [
+      "XCBuildData",
+      "Build",
+      "*-iphonesimulator",
+      "*-iphoneos",
+      "*-maccatalyst",
+      "*-appletvsimulator",
+      "*-xrsimulator",
+      "Debug",
+      "Release",
+      "Debug-*",
+      "Release-*",
+      "Intermediates.noindex",
+      "Products",
+      "DerivedData",
+      "*.build",
+      "info.plist",
+      "Logs",
+      "ModuleCache.noindex",
+      "SourcePackages",
+      "Index.noindex",
+      "generated",
+      "EagerLinkingTBDs"
+    ],
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "NestedGitOK": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "ProcessGuard": [
+      "xcodebuild"
+    ],
+    "Note": "Xcode build products; rebuilt by the next Xcode / `expo run:ios` build."
+  },
+  {
+    "Kind": "android-build",
+    "AltKind": "gradle-build",
+    "Label": "Gradle build folder",
+    "Names": [
+      "build"
+    ],
+    "Markers": [
+      "build.gradle",
+      "build.gradle.kts"
+    ],
+    "Content": [
+      "intermediates",
+      "outputs",
+      "generated",
+      "tmp",
+      "kotlin",
+      "reports",
+      "classes",
+      "libs",
+      ".transforms",
+      "snapshot",
+      "cxx",
+      "test-results",
+      "resources",
+      "kspCaches",
+      "kotlinToolingMetadata"
+    ],
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Gradle build outputs (intermediates, APKs, codegen); rebuilt by the next Gradle / `expo run:android` build (3-10 min for a React Native app)."
+  },
+  {
+    "Kind": "flutter-build",
+    "Label": "Flutter build folder",
+    "Names": [
+      "build"
+    ],
+    "Markers": [
+      "pubspec.yaml"
+    ],
+    "Content": [
+      "app",
+      "ios",
+      "web",
+      "macos",
+      "flutter_assets",
+      "outputs",
+      "intermediates",
+      "native_assets",
+      "*.cache.dill*",
+      "flutter_build"
+    ],
+    "Generic": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Flutter build outputs; rebuilt by `flutter build` / `flutter run`."
+  },
+  {
+    "Kind": "js-build",
+    "Label": "JS build output",
+    "Names": [
+      "build"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Content": [
+      "index.html",
+      "*.html",
+      "static",
+      "*.js",
+      "*.mjs",
+      "*.cjs",
+      "*.css",
+      "*.map",
+      "asset-manifest.json",
+      "assets",
+      "_expo",
+      "bundles",
+      "metadata.json",
+      "*.d.ts",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "_next",
+      "server",
+      "client"
+    ],
+    "Generic": true,
+    "Strong": [
+      "asset-manifest.json",
+      "_next",
+      "_expo",
+      "_astro",
+      "_app",
+      ".vite",
+      "*.map",
+      "*.LICENSE.txt",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "builder-effective-config.yaml"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "JS build output; rebuilt by the project's build script."
+  },
+  {
+    "Kind": "android-gradle",
+    "AltKind": "gradle-cache",
+    "Label": "project Gradle state",
+    "Names": [
+      ".gradle"
+    ],
+    "Markers": [
+      "settings.gradle",
+      "settings.gradle.kts",
+      "gradlew",
+      "build.gradle",
+      "build.gradle.kts"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Project-level Gradle state (configuration cache, file hashes); recreated by the next Gradle run."
+  },
+  {
+    "Kind": "android-kotlin",
+    "AltKind": "gradle-kotlin",
+    "Label": "project Kotlin state",
+    "Names": [
+      ".kotlin"
+    ],
+    "Markers": [
+      "settings.gradle",
+      "settings.gradle.kts",
+      "gradlew",
+      "build.gradle",
+      "build.gradle.kts"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Kotlin 2.x daemon session data and error logs; recreated by the next Gradle build."
+  },
+  {
+    "Kind": "android-cxx",
+    "Label": "NDK/CMake intermediates",
+    "Names": [
+      ".cxx",
+      ".externalNativeBuild"
+    ],
+    "Markers": [
+      "CMakeLists.txt",
+      "build.gradle",
+      "build.gradle.kts"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Android NDK / CMake intermediates of native modules; rebuilt by the next native build (several minutes of C++ compilation, also fixes stale-.cxx build errors)."
+  },
+  {
+    "Kind": "expo",
+    "Label": "Expo local state",
+    "Names": [
+      ".expo"
+    ],
+    "Markers": [
+      "package.json",
+      "app.json",
+      "app.config.*"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Expo local state (xcodebuild.log, devices, web cache, types); recreated by `expo start` / `expo run:*`."
+  },
+  {
+    "Kind": "next",
+    "Label": "Next.js build cache",
+    "Names": [
+      ".next"
+    ],
+    "Markers": [
+      "next.config.*",
+      "package.json"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Next.js build output and cache; rebuilt by `next dev` / `next build`."
+  },
+  {
+    "Kind": "open-next",
+    "Label": "OpenNext build",
+    "Names": [
+      ".open-next"
+    ],
+    "Markers": [
+      "package.json",
+      "open-next.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "OpenNext deployment bundle; rebuilt by the next OpenNext build."
+  },
+  {
+    "Kind": "nuxt",
+    "Label": "Nuxt build",
+    "Names": [
+      ".nuxt"
+    ],
+    "Markers": [
+      "package.json",
+      "nuxt.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "Nuxt dev/build output; recreated by `nuxt dev` / `nuxt build`."
+  },
+  {
+    "Kind": "nitro-output",
+    "Label": "Nitro/Nuxt output",
+    "Names": [
+      ".output"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Generic": true,
+    "Risk": "safe",
+    "Note": "Nitro/Nuxt production output; rebuilt by the build script."
+  },
+  {
+    "Kind": "svelte-kit",
+    "Label": "SvelteKit build",
+    "Names": [
+      ".svelte-kit"
+    ],
+    "Markers": [
+      "package.json",
+      "svelte.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "SvelteKit generated files and build output; recreated by `vite dev` / `vite build`."
+  },
+  {
+    "Kind": "astro",
+    "Label": "Astro cache",
+    "Names": [
+      ".astro"
+    ],
+    "Markers": [
+      "package.json",
+      "astro.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "Astro generated types and content cache; recreated by `astro dev` / `astro build`."
+  },
+  {
+    "Kind": "docusaurus",
+    "Label": "Docusaurus cache",
+    "Names": [
+      ".docusaurus"
+    ],
+    "Markers": [
+      "package.json",
+      "docusaurus.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "Docusaurus generated files; recreated by the next start/build."
+  },
+  {
+    "Kind": "turbo",
+    "Label": "Turborepo cache",
+    "Names": [
+      ".turbo"
+    ],
+    "Markers": [
+      "package.json",
+      "turbo.json"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Turborepo local task cache; tasks just re-run uncached next time."
+  },
+  {
+    "Kind": "parcel-cache",
+    "Label": "Parcel cache",
+    "Names": [
+      ".parcel-cache"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Parcel build cache; recreated by the next build."
+  },
+  {
+    "Kind": "vite-cache",
+    "Label": "Vite cache",
+    "Names": [
+      ".vite"
+    ],
+    "Markers": [
+      "package.json",
+      "vite.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "Vite pre-bundled dependencies cache; recreated on the next dev start."
+  },
+  {
+    "Kind": "swc-cache",
+    "Label": "SWC cache",
+    "Names": [
+      ".swc"
+    ],
+    "Markers": [
+      "package.json",
+      ".swcrc",
+      "next.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "SWC plugin cache; recreated automatically."
+  },
+  {
+    "Kind": "react-router",
+    "Label": "React Router generated types",
+    "Names": [
+      ".react-router"
+    ],
+    "Markers": [
+      "package.json",
+      "react-router.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "React Router generated types; recreated by the dev server / typegen."
+  },
+  {
+    "Kind": "vinxi",
+    "Label": "Vinxi build",
+    "Names": [
+      ".vinxi"
+    ],
+    "Markers": [
+      "package.json",
+      "app.config.*"
+    ],
+    "Risk": "safe",
+    "Note": "Vinxi / TanStack Start build output; rebuilt by the next dev/build run."
+  },
+  {
+    "Kind": "tanstack",
+    "Label": "TanStack cache",
+    "Names": [
+      ".tanstack"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "TanStack Router/Start generated files; recreated by the next dev/build run."
+  },
+  {
+    "Kind": "metro-cache",
+    "Label": "Metro cache",
+    "Names": [
+      ".metro-cache",
+      ".metro"
+    ],
+    "Markers": [
+      "package.json",
+      "metro.config.*"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Project-scoped Metro bundler cache; the first bundle after deleting it is just slower."
+  },
+  {
+    "Kind": "wireit",
+    "Label": "Wireit cache",
+    "Names": [
+      ".wireit"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Wireit script cache; scripts re-run uncached next time."
+  },
+  {
+    "Kind": "nyc-output",
+    "Label": "nyc coverage data",
+    "Names": [
+      ".nyc_output"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Raw nyc/istanbul coverage data; recreated by the next coverage run."
+  },
+  {
+    "Kind": "rollup-cache",
+    "Label": "Rollup cache",
+    "Names": [
+      ".rollup.cache",
+      ".rpt2_cache"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Rollup / rollup-plugin-typescript2 cache; recreated by the next build."
+  },
+  {
+    "Kind": "storybook-static",
+    "Label": "Storybook static build",
+    "Names": [
+      "storybook-static"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Static Storybook export; rebuilt by `build-storybook`."
+  },
+  {
+    "Kind": "angular-cache",
+    "Label": "Angular CLI cache",
+    "Names": [
+      ".angular"
+    ],
+    "Sub": "cache",
+    "Markers": [
+      "angular.json",
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Angular CLI build cache; recreated by the next build."
+  },
+  {
+    "Kind": "nx-cache",
+    "Label": "Nx cache",
+    "Names": [
+      ".nx"
+    ],
+    "Sub": "cache",
+    "Markers": [
+      "nx.json",
+      "package.json"
+    ],
+    "Risk": "safe",
+    "Note": "Nx local computation cache; tasks re-run uncached next time (`nx reset` does the same)."
+  },
+  {
+    "Kind": "vercel-output",
+    "Label": "Vercel build output",
+    "Names": [
+      ".vercel"
+    ],
+    "Sub": "output",
+    "Markers": [
+      "package.json",
+      "vercel.json"
+    ],
+    "Risk": "safe",
+    "Note": "`vercel build` output (project.json, the site link, is kept); rebuilt by `vercel build`."
+  },
+  {
+    "Kind": "netlify-cache",
+    "Label": "Netlify cache",
+    "Names": [
+      ".netlify"
+    ],
+    "Sub": "cache",
+    "Markers": [
+      "package.json",
+      "netlify.toml"
+    ],
+    "Risk": "safe",
+    "Note": "Netlify CLI build cache (state.json, the site link, is kept); recreated by the next build."
+  },
+  {
+    "Kind": "netlify-functions-serve",
+    "Label": "Netlify functions build",
+    "Names": [
+      ".netlify"
+    ],
+    "Sub": "functions-serve",
+    "Markers": [
+      "package.json",
+      "netlify.toml"
+    ],
+    "Risk": "safe",
+    "Note": "Netlify dev bundled functions; recreated by `netlify dev`."
+  },
+  {
+    "Kind": "wrangler-tmp",
+    "Label": "Wrangler temp build",
+    "Names": [
+      ".wrangler"
+    ],
+    "Sub": "tmp",
+    "Markers": [
+      "package.json",
+      "wrangler.toml",
+      "wrangler.json",
+      "wrangler.jsonc"
+    ],
+    "Risk": "safe",
+    "Note": "Wrangler bundling scratch space (.wrangler/state, the local D1/KV data, is kept); recreated by `wrangler dev`."
+  },
+  {
+    "Kind": "dist",
+    "Label": "dist build output",
+    "Names": [
+      "dist"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Content": [
+      "index.html",
+      "*.html",
+      "static",
+      "*.js",
+      "*.mjs",
+      "*.cjs",
+      "*.css",
+      "*.map",
+      "asset-manifest.json",
+      "assets",
+      "_expo",
+      "bundles",
+      "metadata.json",
+      "*.d.ts",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "_next",
+      "server",
+      "client"
+    ],
+    "Generic": true,
+    "Strong": [
+      "asset-manifest.json",
+      "_next",
+      "_expo",
+      "_astro",
+      "_app",
+      ".vite",
+      "*.map",
+      "*.LICENSE.txt",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "builder-effective-config.yaml"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Build output; rebuilt by the project's build script."
+  },
+  {
+    "Kind": "web-build",
+    "Label": "Expo web build",
+    "Names": [
+      "web-build"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Content": [
+      "index.html",
+      "*.html",
+      "static",
+      "*.js",
+      "*.mjs",
+      "*.cjs",
+      "*.css",
+      "*.map",
+      "asset-manifest.json",
+      "assets",
+      "_expo",
+      "bundles",
+      "metadata.json",
+      "*.d.ts",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "_next",
+      "server",
+      "client"
+    ],
+    "Generic": true,
+    "Strong": [
+      "asset-manifest.json",
+      "_next",
+      "_expo",
+      "_astro",
+      "_app",
+      ".vite",
+      "*.map",
+      "*.LICENSE.txt",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "builder-effective-config.yaml"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Expo web export; rebuilt by `expo export`."
+  },
+  {
+    "Kind": "out",
+    "Label": "static export",
+    "Names": [
+      "out"
+    ],
+    "Markers": [
+      "package.json",
+      "next.config.*",
+      "electron.vite.config.*"
+    ],
+    "Content": [
+      "main",
+      "renderer",
+      "preload",
+      "index.html",
+      "*.html",
+      "static",
+      "*.js",
+      "*.mjs",
+      "*.cjs",
+      "*.css",
+      "*.map",
+      "asset-manifest.json",
+      "assets",
+      "_expo",
+      "bundles",
+      "metadata.json",
+      "*.d.ts",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "_next",
+      "server",
+      "client"
+    ],
+    "Generic": true,
+    "Strong": [
+      "asset-manifest.json",
+      "_next",
+      "_expo",
+      "_astro",
+      "_app",
+      ".vite",
+      "*.map",
+      "*.LICENSE.txt",
+      "*.apk",
+      "*.aab",
+      "*.ipa",
+      "aarch64-*",
+      "armv7-*",
+      "x86_64-*",
+      "builder-effective-config.yaml"
+    ],
+    "Risk": "safe",
+    "Note": "Static export / Electron build output; rebuilt by the build script."
+  },
+  {
+    "Kind": "coverage",
+    "Label": "coverage report",
+    "Names": [
+      "coverage"
+    ],
+    "Markers": [
+      "package.json",
+      "pyproject.toml",
+      "requirements*.txt",
+      "setup.py",
+      "setup.cfg",
+      "Pipfile",
+      "uv.lock",
+      "poetry.lock",
+      "tox.ini",
+      "noxfile.py"
+    ],
+    "Content": [
+      "lcov.info",
+      "lcov-report",
+      "coverage-final.json",
+      "clover.xml",
+      "coverage-summary.json",
+      "cobertura-coverage.xml",
+      "coverage.xml"
+    ],
+    "NeedContent": true,
+    "Generic": true,
+    "Risk": "safe",
+    "Note": "Test coverage report; recreated by `jest --coverage` / `vitest --coverage`."
+  },
+  {
+    "Kind": "htmlcov",
+    "Label": "coverage.py HTML report",
+    "Names": [
+      "htmlcov"
+    ],
+    "Markers": [
+      "pyproject.toml",
+      "requirements*.txt",
+      "setup.py",
+      "setup.cfg",
+      "Pipfile",
+      "uv.lock",
+      "poetry.lock",
+      "tox.ini",
+      "noxfile.py"
+    ],
+    "Content": [
+      "index.html",
+      "status.json"
+    ],
+    "NeedContent": true,
+    "Generic": true,
+    "Risk": "safe",
+    "Note": "coverage.py HTML report; recreated by `coverage html`."
+  },
+  {
+    "Kind": "playwright-report",
+    "Label": "Playwright results",
+    "Names": [
+      "playwright-report",
+      "test-results",
+      "blob-report"
+    ],
+    "Markers": [
+      "playwright.config.*",
+      "package.json"
+    ],
+    "Generic": true,
+    "Risk": "moderate",
+    "Note": "Playwright / E2E test results (traces, videos, screenshots of the last runs); recreated by the next test run."
+  },
+  {
+    "Kind": "js-cache",
+    "Label": "project .cache",
+    "Names": [
+      ".cache"
+    ],
+    "Markers": [
+      "package.json"
+    ],
+    "Generic": true,
+    "Risk": "safe",
+    "Note": "Project-level tool cache (Gatsby, babel-loader, eslint...); recreated by the next build."
+  },
+  {
+    "Kind": "pnpm-store",
+    "Label": "project pnpm store",
+    "Names": [
+      ".pnpm-store"
+    ],
+    "Markers": [
+      "package.json",
+      "pnpm-workspace.yaml",
+      "pnpm-lock.yaml",
+      ".npmrc"
+    ],
+    "Content": [
+      "v3",
+      "v10",
+      "v*"
+    ],
+    "NeedContent": true,
+    "Risk": "moderate",
+    "Note": "pnpm content store kept inside the repo (store-dir); pnpm refetches packages on the next install, existing node_modules keep working."
+  },
+  {
+    "Kind": "yarn-cache",
+    "Label": "Yarn Berry project cache",
+    "Names": [
+      ".yarn"
+    ],
+    "Sub": "cache",
+    "Markers": [
+      ".yarnrc.yml"
+    ],
+    "Content": [
+      "*.zip"
+    ],
+    "Generic": true,
+    "ExtraRoots": true,
+    "Risk": "moderate",
+    "Note": "Yarn Berry package archives; refetched by `yarn install`."
+  },
+  {
+    "Kind": "yarn-unplugged",
+    "Label": "Yarn Berry unplugged packages",
+    "Names": [
+      ".yarn"
+    ],
+    "Sub": "unplugged",
+    "Markers": [
+      ".yarnrc.yml"
+    ],
+    "Generic": true,
+    "ExtraRoots": true,
+    "Risk": "moderate",
+    "Note": "Yarn Berry unplugged packages (native builds); recreated by `yarn install`."
+  },
+  {
+    "Kind": "project-derived-data",
+    "Label": "project DerivedData",
+    "Names": [
+      "DerivedData",
+      "DerivedData-*",
+      ".derived-data*",
+      "derived-data",
+      "derivedData"
+    ],
+    "Markers": [
+      "*.xcodeproj",
+      "*.xcworkspace",
+      "Podfile",
+      "Package.swift"
+    ],
+    "Content": [
+      "info.plist",
+      "Build",
+      "ModuleCache.noindex",
+      "Logs",
+      "SourcePackages",
+      "Index.noindex",
+      "CompilationCache.noindex"
+    ],
+    "NeedContent": true,
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "NestedGitOK": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "ProcessGuard": [
+      "xcodebuild"
+    ],
+    "Note": "Project-local DerivedData (xcodebuild -derivedDataPath); rebuilt by the next build."
+  },
+  {
+    "Kind": "swiftpm-build",
+    "Label": "SwiftPM .build",
+    "Names": [
+      ".build"
+    ],
+    "Markers": [
+      "Package.swift"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Swift Package Manager build folder and checkouts; recreated by `swift build`."
+  },
+  {
+    "Kind": "carthage-build",
+    "Label": "Carthage build",
+    "Names": [
+      "Carthage"
+    ],
+    "Sub": "Build",
+    "Markers": [
+      "Cartfile",
+      "Cartfile.resolved"
+    ],
+    "Risk": "safe",
+    "Note": "Carthage built frameworks; rebuilt by `carthage bootstrap --use-xcframeworks`."
+  },
+  {
+    "Kind": "rust-target",
+    "Label": "Cargo target",
+    "Names": [
+      "target"
+    ],
+    "Markers": [
+      "Cargo.toml"
+    ],
+    "Content": [
+      "CACHEDIR.TAG",
+      "debug",
+      "release",
+      ".rustc_info.json"
+    ],
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Cargo build output; rebuilt by `cargo build` (a full recompile can be long)."
+  },
+  {
+    "Kind": "maven-target",
+    "Label": "Maven/sbt target",
+    "Names": [
+      "target"
+    ],
+    "Markers": [
+      "pom.xml",
+      "build.sbt"
+    ],
+    "Content": [
+      "classes",
+      "*.jar",
+      "maven-status",
+      "test-classes",
+      "scala-*",
+      "streams"
+    ],
+    "Generic": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Maven/sbt build output; rebuilt by `mvn package` / `sbt compile`."
+  },
+  {
+    "Kind": "dart-tool",
+    "Label": "Dart tool state",
+    "Names": [
+      ".dart_tool"
+    ],
+    "Markers": [
+      "pubspec.yaml"
+    ],
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Dart/Flutter package config and build cache; recreated by `flutter pub get`."
+  },
+  {
+    "Kind": "python-venv",
+    "Label": "Python virtualenv",
+    "Names": [
+      ".venv",
+      "venv"
+    ],
+    "Markers": [
+      "pyproject.toml",
+      "requirements*.txt",
+      "setup.py",
+      "setup.cfg",
+      "Pipfile",
+      "uv.lock",
+      "poetry.lock",
+      "tox.ini",
+      "noxfile.py"
+    ],
+    "Content": [
+      "pyvenv.cfg"
+    ],
+    "NeedContent": true,
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "NestedGitOK": true,
+    "ExtraRoots": true,
+    "Risk": "moderate",
+    "Note": "Python virtualenv; recreated by `uv sync` or `python -m venv .venv && pip install -r requirements.txt` (packages installed by hand are lost)."
+  },
+  {
+    "Kind": "python-venv",
+    "Label": "Python virtualenv",
+    "Names": [
+      ".venv",
+      "venv",
+      "env",
+      ".env"
+    ],
+    "Content": [
+      "pyvenv.cfg"
+    ],
+    "NeedContent": true,
+    "ExtraRoots": true,
+    "Risk": "caution",
+    "Note": "Python virtualenv without a requirements file next to it: its packages were installed by hand and must be reinstalled the same way."
+  },
+  {
+    "Kind": "python-tox",
+    "Label": "tox/nox environments",
+    "Names": [
+      ".tox",
+      ".nox"
+    ],
+    "Markers": [
+      "pyproject.toml",
+      "requirements*.txt",
+      "setup.py",
+      "setup.cfg",
+      "Pipfile",
+      "uv.lock",
+      "poetry.lock",
+      "tox.ini",
+      "noxfile.py"
+    ],
+    "Risk": "safe",
+    "Note": "tox/nox test environments; recreated by the next tox/nox run."
+  },
+  {
+    "Kind": "python-cache",
+    "Label": "Python caches",
+    "Names": [
+      "__pycache__",
+      ".pytest_cache",
+      ".mypy_cache",
+      ".ruff_cache",
+      ".pytype",
+      ".pyre"
+    ],
+    "Group": true,
+    "ExtraRoots": true,
+    "Risk": "safe",
+    "Note": "Python bytecode and tool caches (__pycache__, pytest, mypy, ruff); recreated automatically on the next run."
+  },
+  {
+    "Kind": "ruby-vendor-bundle",
+    "Label": "Bundler vendored gems",
+    "Names": [
+      "vendor"
+    ],
+    "Sub": "bundle",
+    "Markers": [
+      "Gemfile"
+    ],
+    "Content": [
+      "ruby",
+      "jruby"
+    ],
+    "Generic": true,
+    "ContentBeatsIgnore": true,
+    "NestedGitOK": true,
+    "Risk": "moderate",
+    "Note": "Gems installed by Bundler into vendor/bundle (CocoaPods, fastlane); reinstalled by `bundle install`."
+  },
+  {
+    "Kind": "elixir-build",
+    "Label": "Mix _build",
+    "Names": [
+      "_build"
+    ],
+    "Markers": [
+      "mix.exs"
+    ],
+    "Generic": true,
+    "Risk": "safe",
+    "Note": "Elixir compiled output; rebuilt by `mix compile`."
+  },
+  {
+    "Kind": "elixir-deps",
+    "Label": "Mix deps",
+    "Names": [
+      "deps"
+    ],
+    "Markers": [
+      "mix.exs"
+    ],
+    "Generic": true,
+    "NestedGitOK": true,
+    "Risk": "moderate",
+    "Note": "Elixir dependencies; refetched by `mix deps.get`."
+  },
+  {
+    "Kind": "zig-cache",
+    "Label": "Zig cache/output",
+    "Names": [
+      "zig-cache",
+      ".zig-cache",
+      "zig-out"
+    ],
+    "Markers": [
+      "build.zig"
+    ],
+    "Generic": true,
+    "Risk": "safe",
+    "Note": "Zig build cache and output; rebuilt by `zig build`."
+  },
+  {
+    "Kind": "haskell-stack-work",
+    "Label": "Stack work dir",
+    "Names": [
+      ".stack-work"
+    ],
+    "Markers": [
+      "stack.yaml"
+    ],
+    "Risk": "safe",
+    "Note": "Haskell Stack build output; rebuilt by `stack build`."
+  },
+  {
+    "Kind": "cabal-dist",
+    "Label": "Cabal dist-newstyle",
+    "Names": [
+      "dist-newstyle"
+    ],
+    "Markers": [
+      "cabal.project",
+      "*.cabal"
+    ],
+    "Risk": "safe",
+    "Note": "Cabal build output; rebuilt by `cabal build`."
+  },
+  {
+    "Kind": "dotnet-build",
+    "Label": ".NET bin/obj",
+    "Names": [
+      "bin",
+      "obj"
+    ],
+    "Markers": [
+      "*.csproj",
+      "*.fsproj",
+      "*.vbproj"
+    ],
+    "Content": [
+      "Debug",
+      "Release",
+      "project.assets.json"
+    ],
+    "NeedContent": true,
+    "Generic": true,
+    "Risk": "safe",
+    "Note": ".NET build output; rebuilt by `dotnet build`."
+  }
+]

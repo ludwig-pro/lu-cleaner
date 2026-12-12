@@ -1,0 +1,3208 @@
+[
+  {
+    "id": "ai-chatgpt-caches",
+    "category": "ai",
+    "name": "ChatGPT desktop caches",
+    "paths": [
+      "~/Library/Caches/com.openai.chat",
+      "~/Library/Caches/ChatGPTHelper"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "ChatGPT",
+      "ChatGPT Classic"
+    ],
+    "note": "HTTP and helper caches of the ChatGPT desktop app; rebuilt.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-chatgpt-conversations-cache",
+    "category": "ai",
+    "name": "ChatGPT desktop conversation cache",
+    "paths": [
+      "~/Library/Application Support/com.openai.chat/conversations-v3-*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "ChatGPT",
+      "ChatGPT Classic"
+    ],
+    "note": "Local copy of ChatGPT conversations; re-synced from the server on demand.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-chrome-devtools-mcp-cache",
+    "category": "ai",
+    "name": "chrome-devtools-mcp browser caches",
+    "paths": [
+      "~/.cache/chrome-devtools-mcp/chrome-profile/Default/Cache",
+      "~/.cache/chrome-devtools-mcp/chrome-profile/Default/Code Cache",
+      "~/.cache/chrome-devtools-mcp/chrome-profile/Default/Service Worker/CacheStorage",
+      "~/.cache/chrome-devtools-mcp/chrome-profile/GraphiteDawnCache",
+      "~/.cache/chrome-devtools-mcp/chrome-profile/GrShaderCache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "HTTP / code caches of the Chrome profile driven by the chrome-devtools MCP server; rebuilt (the profile's logins are kept).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-claude-code-debug-logs",
+    "category": "ai",
+    "name": "Claude Code debug logs",
+    "paths": [
+      "~/.claude/debug/*.txt"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Per-session debug logs of past Claude Code sessions; recreated for each new session.",
+    "mode": "group",
+    "older_than": "24h0m0s",
+    "recommended": true,
+    "files": true
+  },
+  {
+    "id": "ai-claude-code-file-history",
+    "category": "ai",
+    "name": "Claude Code file checkpoints (rewind) > 30d",
+    "paths": [
+      "~/.claude/file-history/*"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "note": "File snapshots backing /rewind for sessions older than 30 days; those sessions can no longer restore files.",
+    "mode": "group",
+    "older_than": "720h0m0s"
+  },
+  {
+    "id": "ai-claude-code-mcp-logs",
+    "category": "ai",
+    "name": "Claude Code MCP logs cache",
+    "paths": [
+      "~/Library/Caches/claude-cli-nodejs/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Per-project MCP server logs written by the Claude Code CLI; recreated.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "ai-claude-code-paste-cache",
+    "category": "ai",
+    "name": "Claude Code paste cache",
+    "paths": [
+      "~/.claude/paste-cache/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Large pasted texts referenced by the prompt history; losing them only affects re-showing old pastes.",
+    "mode": "group",
+    "older_than": "720h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-claude-code-plans",
+    "category": "ai",
+    "name": "Claude Code plan files > 60d",
+    "paths": [
+      "~/.claude/plans/*.md"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "note": "Plans written in plan mode by old sessions; not regenerated.",
+    "mode": "group",
+    "older_than": "1440h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-claude-code-session-temp",
+    "category": "ai",
+    "name": "Claude Code per-session temp dirs",
+    "paths": [
+      "~/.claude/session-env/*",
+      "~/.claude/tasks/*",
+      "~/.claude/plugins/.trash/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Per-session environment / task scratch dirs and removed plugins of sessions older than a week; recreated per session.",
+    "mode": "group",
+    "older_than": "168h0m0s"
+  },
+  {
+    "id": "ai-claude-code-shell-snapshots",
+    "category": "ai",
+    "name": "Claude Code shell snapshots",
+    "paths": [
+      "~/.claude/shell-snapshots/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Shell environment snapshots of Claude Code sessions started more than a week ago; recreated per session (a session still open that long would lose its snapshot).",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-claude-code-telemetry",
+    "category": "ai",
+    "name": "Claude Code telemetry & changelog cache",
+    "paths": [
+      "~/.claude/telemetry/*",
+      "~/.claude/statsig/*",
+      "~/.claude/cache/changelog.md"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Failed telemetry batches, feature-flag cache and the cached changelog; re-fetched automatically.",
+    "mode": "group",
+    "older_than": "24h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-claude-code-todos",
+    "category": "ai",
+    "name": "Claude Code old todo lists",
+    "paths": [
+      "~/.claude/todos/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Todo lists of sessions older than a week; recreated per session.",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-claude-desktop-caches",
+    "category": "ai",
+    "name": "Claude desktop Electron caches",
+    "paths": [
+      "~/Library/Application Support/Claude/Cache",
+      "~/Library/Application Support/Claude/Code Cache",
+      "~/Library/Application Support/Claude/GPUCache",
+      "~/Library/Application Support/Claude/DawnCache",
+      "~/Library/Application Support/Claude/DawnGraphiteCache",
+      "~/Library/Application Support/Claude/DawnWebGPUCache",
+      "~/Library/Application Support/Claude/GraphiteDawnCache",
+      "~/Library/Application Support/Claude/GrShaderCache",
+      "~/Library/Application Support/Claude/Shared Dictionary",
+      "~/Library/Application Support/Claude/Partitions/*/Cache",
+      "~/Library/Application Support/Claude/Partitions/*/Code Cache",
+      "~/Library/Application Support/Claude/Partitions/*/GPUCache",
+      "~/Library/Application Support/Claude/Partitions/*/Shared Dictionary",
+      "~/Library/Caches/com.anthropic.claudefordesktop",
+      "~/Library/Caches/com.anthropic.claudefordesktop.ShipIt"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Claude"
+    ],
+    "note": "Chromium HTTP / code / GPU caches and the updater cache of the Claude desktop app; rebuilt on next launch. Cookies, Local Storage and IndexedDB are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-claude-desktop-sessions",
+    "category": "ai",
+    "name": "Claude desktop agent & Code session state",
+    "paths": [
+      "~/Library/Application Support/Claude/local-agent-mode-sessions",
+      "~/Library/Application Support/Claude/claude-code-sessions",
+      "~/Library/Application Support/Claude/git-shadow"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Session state of Cowork / Code sessions and git shadow repos used by the desktop app; kept (report only).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-claude-desktop-vm-image",
+    "category": "ai",
+    "name": "Claude desktop Cowork VM image",
+    "paths": [
+      "~/Library/Application Support/Claude/vm_bundles/claudevm.bundle/rootfs.img",
+      "~/Library/Application Support/Claude/vm_bundles/claudevm.bundle/initrd",
+      "~/Library/Application Support/Claude/vm_bundles/claudevm.bundle/initrd-micro",
+      "~/Library/Application Support/Claude/vm_bundles/claudevm.bundle/vmlinuz"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Claude"
+    ],
+    "note": "Linux VM disk image (sparse, ~10 GB allocated) used by Cowork / local agent mode; Claude desktop re-downloads it the next time Cowork starts. The session disk is kept.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-claude-desktop-vm-sessiondata",
+    "category": "ai",
+    "name": "Claude desktop Cowork VM session disk",
+    "paths": [
+      "~/Library/Application Support/Claude/vm_bundles/claudevm.bundle/sessiondata.img"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Disk holding files of Cowork sessions inside the VM; kept (report only).",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-codeium-windsurf-data",
+    "category": "ai",
+    "name": "Windsurf / Codeium Cascade data",
+    "paths": [
+      "~/.codeium/windsurf"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Cascade chats and memories of Windsurf; report only.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-app-caches",
+    "category": "ai",
+    "name": "Codex app Chromium caches",
+    "paths": [
+      "~/Library/Application Support/Codex/Cache",
+      "~/Library/Application Support/Codex/Code Cache",
+      "~/Library/Application Support/Codex/GPUCache",
+      "~/Library/Application Support/Codex/GraphiteDawnCache",
+      "~/Library/Application Support/Codex/DawnGraphiteCache",
+      "~/Library/Application Support/Codex/DawnWebGPUCache",
+      "~/Library/Application Support/Codex/GrShaderCache",
+      "~/Library/Application Support/Codex/GPUPersistentCache",
+      "~/Library/Application Support/Codex/component_crx_cache",
+      "~/Library/Application Support/Codex/Crashpad/pending/*",
+      "~/Library/Caches/Codex",
+      "~/Library/Caches/com.openai.codex/org.sparkle-project.Sparkle/Installation"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "HTTP, code and GPU caches of the Codex / ChatGPT app's embedded Chromium; rebuilt on launch. The browser profile (Default/, cookies) is kept.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-caches",
+    "category": "ai",
+    "name": "Codex remote catalog & apps caches",
+    "paths": [
+      "~/.codex/cache/remote_plugin_catalog",
+      "~/.codex/cache/codex_apps_tools",
+      "~/.codex/cache/codex_apps_server_info",
+      "~/.codex/cache/bundled_plugin_exclusions"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Remote plugin catalog and apps tool caches; re-fetched automatically (the session index and app directory caches are kept).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-documents-workspaces",
+    "category": "ai",
+    "name": "Codex chat workspaces (~/Documents/Codex)",
+    "paths": [
+      "~/Documents/Codex/*"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Working folders of project-less Codex chats; they hold user files (report only).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-generated-images",
+    "category": "ai",
+    "name": "Codex generated images > 30d",
+    "paths": [
+      "~/.codex/generated_images/*"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "note": "Images generated in Codex threads older than 30 days; not regenerated.",
+    "mode": "group",
+    "older_than": "720h0m0s"
+  },
+  {
+    "id": "ai-codex-global-state-tmp",
+    "category": "ai",
+    "name": "Codex stale global-state temp files",
+    "paths": [
+      "~/.codex/..codex-global-state.json.tmp-*",
+      "~/.codex/..codex-global-state.json.bak.tmp-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Leftovers of interrupted atomic writes of .codex-global-state.json (the real file and its .bak are kept).",
+    "mode": "group",
+    "older_than": "24h0m0s",
+    "recommended": true,
+    "files": true
+  },
+  {
+    "id": "ai-codex-log-files",
+    "category": "ai",
+    "name": "Codex CLI log files > 14d",
+    "paths": [
+      "~/.codex/log/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Old Codex CLI text logs; only useful for bug reports.",
+    "mode": "group",
+    "older_than": "336h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-codex-old-sqlite-state",
+    "category": "ai",
+    "name": "Codex old state / memories DB copies (sqlite/)",
+    "paths": [
+      "~/.codex/sqlite/state_*.sqlite",
+      "~/.codex/sqlite/state_*.sqlite-wal",
+      "~/.codex/sqlite/state_*.sqlite-shm",
+      "~/.codex/sqlite/memories_*.sqlite",
+      "~/.codex/sqlite/goals_*.sqlite"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Older copies of Codex state and memories DBs in ~/.codex/sqlite; may hold memories, report only.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-codex-plugin-backups",
+    "category": "ai",
+    "name": "Codex abandoned plugin sync backups",
+    "paths": [
+      "~/.codex/.tmp/plugins-backup-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Backups of the plugin repository clone taken during plugin syncs; never restored.",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "recommended": true
+  },
+  {
+    "id": "ai-codex-plugin-cache",
+    "category": "ai",
+    "name": "Codex plugin cache",
+    "paths": [
+      "~/.codex/plugins/cache"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "ChatGPT for Chrome",
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Downloaded plugin bundles (some run as helper processes); re-downloaded when a plugin is used. The active plugin app-server is kept.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-plugin-staging",
+    "category": "ai",
+    "name": "Codex plugin sync clones",
+    "paths": [
+      "~/.codex/.tmp/plugins",
+      "~/.codex/.tmp/bundled-marketplaces",
+      "~/.codex/.tmp/marketplaces/.staging"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Plugin marketplace clones used by plugin syncs; re-cloned on the next sync (bandwidth).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-repair-backups",
+    "category": "ai",
+    "name": "Codex logs DB repair backups",
+    "paths": [
+      "~/.codex/logs_*.codex-repair-*.bak",
+      "~/.codex/sqlite/logs_*.codex-repair-*.bak"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "One-off copies of the Codex logs database made while repairing it (logs_*.codex-repair-<epoch>.bak); never read again.",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "recommended": true,
+    "files": true
+  },
+  {
+    "id": "ai-codex-repair-backups-data",
+    "category": "ai",
+    "name": "Codex DB repair backups (memories, goals…)",
+    "paths": [
+      "~/.codex/*.codex-repair-*.bak",
+      "~/.codex/sqlite/*.codex-repair-*.bak"
+    ],
+    "exclude": [
+      "logs_*",
+      "state_*"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Pre-repair copies of Codex databases holding your data (memories, goals…): the only way to recover rows a repair dropped (sqlite3 .recover). Kept unless you choose them.",
+    "mode": "group",
+    "older_than": "720h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-codex-runtimes",
+    "category": "ai",
+    "name": "Codex app runtime (node / python / native deps)",
+    "paths": [
+      "~/.cache/codex-runtimes/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "codex",
+      "Codex",
+      "ChatGPT",
+      "codex-code-mode-host"
+    ],
+    "note": "Runtime bundle downloaded by the Codex app for its tools; re-downloaded (~1.6 GB) on next use.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-codex-shell-snapshots",
+    "category": "ai",
+    "name": "Codex shell snapshots",
+    "paths": [
+      "~/.codex/shell_snapshots/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Shell environment snapshots of past Codex sessions; recreated per session.",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-codex-thread-history-db",
+    "category": "ai",
+    "name": "Codex thread history DB",
+    "paths": [
+      "~/.codex/thread_history_*.sqlite"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Projection of all Codex threads; shrinks only when threads are deleted in Codex (report only).",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-codex-user-content",
+    "category": "ai",
+    "name": "Codex PR archives, attachments & dictation history",
+    "paths": [
+      "~/.codex/archives",
+      "~/.codex/attachments",
+      "~/.codex/dictation-history"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "User content kept by Codex; report only.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-conductor-cache-db",
+    "category": "ai",
+    "name": "Conductor client cache DB",
+    "paths": [
+      "~/Library/Application Support/com.conductor.app/cache.db"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "process_guard": [
+      "conductor",
+      "Conductor"
+    ],
+    "note": "Message cache that also holds unsent drafts; report only.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-conductor-db",
+    "category": "ai",
+    "name": "Conductor database (sessions & messages)",
+    "paths": [
+      "~/Library/Application Support/com.conductor.app/conductor.db"
+    ],
+    "risk": "never",
+    "method": "report",
+    "note": "Conductor sessions, messages, repos and settings; shrinks only by deleting sessions in Conductor.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-continue-index",
+    "category": "ai",
+    "name": "Continue codebase index",
+    "paths": [
+      "~/.continue/index"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Embeddings index of the Continue extension; rebuilt on next indexing (config.* is kept).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-cursor-agent-stores",
+    "category": "ai",
+    "name": "Cursor background agent stores",
+    "paths": [
+      "~/Library/Application Support/Cursor/AgentStores/cursor_agent_stores/*"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "State of Cursor background / cloud agents; kept (report only).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-cursor-agent-worker-logs",
+    "category": "ai",
+    "name": "Cursor agent worker logs",
+    "paths": [
+      "~/Library/Application Support/Cursor/User/globalStorage/anysphere.cursor-agent-worker/cursor-agent-worker-*.log"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Logs of past Cursor background-agent worker runs.",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-cursor-state-db",
+    "category": "ai",
+    "name": "Cursor global state DB (all chats)",
+    "paths": [
+      "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb"
+    ],
+    "risk": "never",
+    "method": "report",
+    "note": "Holds every Cursor agent / composer chat, settings state and auth; delete old chats in Cursor (the file only shrinks after a VACUUM with Cursor closed).",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-cursor-state-db-backups",
+    "category": "ai",
+    "name": "Cursor state DB backups",
+    "paths": [
+      "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb.backup",
+      "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb.backup-*"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "process_guard": [
+      "Cursor"
+    ],
+    "note": "Restore points of the chats/state DB (state.vscdb.backup is rewritten by Cursor, dated ones are one-off copies): the only way back to chats lost or corrupted since. Not regenerated.",
+    "mode": "group",
+    "older_than": "720h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-cursor-statsig-tmp",
+    "category": "ai",
+    "name": "Cursor stale statsig temp files",
+    "paths": [
+      "~/.cursor/statsig-cache.json.*.tmp"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Leftovers of interrupted writes of the feature-flag cache.",
+    "mode": "group",
+    "older_than": "24h0m0s",
+    "recommended": true,
+    "files": true
+  },
+  {
+    "id": "ai-gemini-cli-tmp",
+    "category": "ai",
+    "name": "Gemini CLI checkpoints & chat state",
+    "paths": [
+      "~/.gemini/tmp"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Despite its name, Gemini CLI keeps conversation checkpoints here; report only.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-grok-downloads",
+    "category": "ai",
+    "name": "Grok CLI installer downloads",
+    "paths": [
+      "~/.grok/downloads/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Installer binaries kept after installing the Grok CLI (the installed ~/.grok/bin is kept).",
+    "mode": "group",
+    "recommended": true,
+    "files": true
+  },
+  {
+    "id": "ai-opencode-cache",
+    "category": "ai",
+    "name": "opencode cache & logs",
+    "paths": [
+      "~/.cache/opencode",
+      "~/.local/share/opencode/log"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "opencode package cache and logs; recreated (sessions in storage/ are kept).",
+    "mode": "group"
+  },
+  {
+    "id": "ai-opencode-sessions",
+    "category": "ai",
+    "name": "opencode sessions",
+    "paths": [
+      "~/.local/share/opencode/storage"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "opencode session history; report only.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-raycast-updates",
+    "category": "ai",
+    "name": "Raycast downloaded updates",
+    "paths": [
+      "~/Library/Application Support/com.raycast.macos/Updates/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Raycast"
+    ],
+    "note": "Update packages downloaded by Raycast's updater; re-downloaded if needed. Raycast's encrypted DBs and extensions are untouched.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "ai-voiceink-recordings",
+    "category": "ai",
+    "name": "VoiceInk dictation recordings > 30d",
+    "paths": [
+      "~/Library/Application Support/com.prakashjoshipax.VoiceInk/Recordings/*"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "process_guard": [
+      "VoiceInk"
+    ],
+    "note": "Audio of past dictations (the transcripts stay in VoiceInk's history); not recoverable.",
+    "mode": "group",
+    "older_than": "720h0m0s",
+    "files": true
+  },
+  {
+    "id": "ai-warp-db",
+    "category": "ai",
+    "name": "Warp database (history, blocks, AI conversations)",
+    "paths": [
+      "~/Library/Group Containers/2BBY89MBSN.dev.warp/Library/Application Support/dev.warp.Warp-Stable/warp.sqlite*"
+    ],
+    "risk": "never",
+    "method": "report",
+    "note": "Warp terminal history and Agent Mode conversations; never deleted.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "android-emulator-tmp",
+    "category": "android",
+    "name": "Android emulator temp files",
+    "paths": [
+      "$TMPDIR/android-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "qemu-system-aarch64",
+      "qemu-system-x86_64"
+    ],
+    "note": "Emulator temp folder (running-instance discovery files, crash reports); recreated at the next emulator launch.",
+    "mode": "group"
+  },
+  {
+    "id": "android-genymotion-device",
+    "category": "android",
+    "name": "Genymotion virtual device",
+    "paths": [
+      "~/.Genymobile/Genymotion/deployed/*"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Genymotion virtual device with its data; delete it from Genymotion if you no longer use it.",
+    "mode": "each"
+  },
+  {
+    "id": "android-konan-dependencies",
+    "category": "android",
+    "name": "Kotlin/Native dependencies & caches (~/.konan)",
+    "paths": [
+      "~/.konan/dependencies",
+      "~/.konan/cache"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Kotlin Multiplatform / Kotlin/Native toolchain dependencies (LLVM, sysroots) and caches; re-downloaded by the next Kotlin/Native build (1-3 GB).",
+    "mode": "group"
+  },
+  {
+    "id": "android-konan-prebuilt",
+    "category": "android",
+    "name": "Kotlin/Native compiler",
+    "paths": [
+      "~/.konan/kotlin-native-prebuilt-*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Kotlin/Native compiler of one Kotlin version (the newest one is kept); re-downloaded by the next KMP build using that version.",
+    "mode": "each",
+    "keep_latest": 1
+  },
+  {
+    "id": "android-kotlin-daemon",
+    "category": "android",
+    "name": "Kotlin daemon state (~/.kotlin)",
+    "paths": [
+      "~/.kotlin",
+      "~/Library/Application Support/kotlin/daemon"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Kotlin compile daemon run files, session data and logs at user level; recreated by the next Kotlin/Gradle build.",
+    "mode": "group"
+  },
+  {
+    "id": "android-maestro-apks",
+    "category": "android",
+    "name": "APKs stored for Maestro",
+    "paths": [
+      "~/.maestro/apps/android/*.apk"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "App builds copied under ~/.maestro/apps for Maestro flows (origin unknown); rebuild or download them again before removing them by hand.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "android-maven-local",
+    "category": "android",
+    "name": "Maven local repository (~/.m2/repository)",
+    "paths": [
+      "~/.m2/repository"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "note": "Maven local repository: remote artifacts are re-downloaded, but artifacts published locally (publishToMavenLocal, mvn install) cannot be; settings.xml is kept.",
+    "mode": "group"
+  },
+  {
+    "id": "android-skiko",
+    "category": "android",
+    "name": "Skiko native libs",
+    "paths": [
+      "~/.skiko/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Skia native libraries extracted by Compose Desktop apps (Maestro Studio...); re-extracted on launch (the newest copy is kept).",
+    "mode": "each",
+    "keep_latest": 1
+  },
+  {
+    "id": "containers-docker-buildx-cache",
+    "category": "containers",
+    "name": "Docker buildx local cache",
+    "paths": [
+      "~/.docker/buildx/cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Local build cache exported by docker buildx (registry credentials and contexts in ~/.docker are kept); rebuilt by the next build.",
+    "mode": "group"
+  },
+  {
+    "id": "containers-docker-desktop-logs",
+    "category": "containers",
+    "name": "Docker Desktop logs",
+    "paths": [
+      "~/Library/Containers/com.docker.docker/Data/log"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Docker Desktop",
+      "com.docker.backend"
+    ],
+    "note": "Docker Desktop VM and backend logs; rewritten while Docker Desktop runs.",
+    "mode": "group"
+  },
+  {
+    "id": "containers-rancher-desktop-cache",
+    "category": "containers",
+    "name": "Rancher Desktop cache",
+    "paths": [
+      "~/Library/Caches/rancher-desktop"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Rancher Desktop"
+    ],
+    "note": "Downloads cached by Rancher Desktop (k3s, images); downloaded again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "containers-tart-vagrant-cache",
+    "category": "containers",
+    "name": "Tart / Vagrant download caches",
+    "paths": [
+      "~/.tart/cache",
+      "~/.vagrant.d/tmp"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Images and boxes being downloaded or cached by Tart and Vagrant; downloaded again when a VM is created.",
+    "mode": "group"
+  },
+  {
+    "id": "containers-vm-image-cache",
+    "category": "containers",
+    "name": "Lima / colima downloaded VM images",
+    "paths": [
+      "~/Library/Caches/lima",
+      "~/Library/Caches/colima",
+      "~/.lima/_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Linux images downloaded to create Lima / colima VMs (existing VMs keep their own disks); downloaded again at the next VM creation.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-cursor-electron-caches",
+    "category": "ide",
+    "name": "Cursor Electron caches",
+    "paths": [
+      "~/Library/Application Support/Cursor/Cache",
+      "~/Library/Application Support/Cursor/Code Cache",
+      "~/Library/Application Support/Cursor/GPUCache",
+      "~/Library/Application Support/Cursor/DawnCache",
+      "~/Library/Application Support/Cursor/DawnGraphiteCache",
+      "~/Library/Application Support/Cursor/DawnWebGPUCache",
+      "~/Library/Application Support/Cursor/GraphiteDawnCache",
+      "~/Library/Application Support/Cursor/GrShaderCache",
+      "~/Library/Application Support/Cursor/CachedProfilesData",
+      "~/Library/Application Support/Cursor/Service Worker/CacheStorage",
+      "~/Library/Application Support/Cursor/Service Worker/ScriptCache",
+      "~/Library/Application Support/Cursor/Partitions/*/Cache",
+      "~/Library/Application Support/Cursor/Partitions/*/Code Cache",
+      "~/Library/Application Support/Cursor/Partitions/*/GPUCache",
+      "~/Library/Application Support/Cursor/Partitions/*/DawnWebGPUCache",
+      "~/Library/Application Support/Cursor/Partitions/*/DawnGraphiteCache",
+      "~/Library/Application Support/Cursor/Partitions/*/Shared Dictionary",
+      "~/Library/Caches/com.todesktop.230313mzl4w4u92",
+      "~/Library/Caches/com.todesktop.230313mzl4w4u92.ShipIt"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Cursor"
+    ],
+    "note": "Chromium HTTP / code / GPU caches, the embedded browser's caches and the updater cache of Cursor; rebuilt on launch. Cookies, Local Storage and IndexedDB are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-cursor-local-history",
+    "category": "ide",
+    "name": "Cursor Local History (Timeline) > 180d",
+    "paths": [
+      "~/Library/Application Support/Cursor/User/History/*"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "process_guard": [
+      "Cursor"
+    ],
+    "note": "Per-file edit snapshots behind the Timeline view, untouched for 6 months; they cannot be restored afterwards.",
+    "mode": "group",
+    "older_than": "4320h0m0s"
+  },
+  {
+    "id": "ai-cursor-logs",
+    "category": "ide",
+    "name": "Cursor logs",
+    "paths": [
+      "~/Library/Application Support/Cursor/logs/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Cursor"
+    ],
+    "note": "One log folder per Cursor launch; only useful for bug reports.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-cursor-vsix-cache",
+    "category": "ide",
+    "name": "Cursor cached extension downloads (VSIX)",
+    "paths": [
+      "~/Library/Application Support/Cursor/CachedExtensionVSIXs/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Cursor"
+    ],
+    "note": "Downloaded extension packages kept after install; re-downloaded on install or update.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "ai-cursor-webstorage-cache",
+    "category": "ide",
+    "name": "Cursor webview CacheStorage",
+    "paths": [
+      "~/Library/Application Support/Cursor/WebStorage/*/CacheStorage"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Cursor"
+    ],
+    "note": "Service-worker caches of Cursor webviews; repopulated on demand.",
+    "mode": "group"
+  },
+  {
+    "id": "ai-windsurf-caches",
+    "category": "ide",
+    "name": "Windsurf editor caches",
+    "paths": [
+      "~/Library/Application Support/Windsurf/Cache",
+      "~/Library/Application Support/Windsurf/Code Cache",
+      "~/Library/Application Support/Windsurf/GPUCache",
+      "~/Library/Application Support/Windsurf/CachedData",
+      "~/Library/Application Support/Windsurf/CachedExtensionVSIXs",
+      "~/Library/Application Support/Windsurf/logs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Windsurf",
+      "/Windsurf.app/"
+    ],
+    "note": "Electron caches, old-build code caches, VSIX downloads and logs of Windsurf; rebuilt on launch.",
+    "mode": "group"
+  },
+  {
+    "id": "ide-sublime-merge-cache",
+    "category": "ide",
+    "name": "Sublime Merge cache",
+    "paths": [
+      "~/Library/Caches/com.sublimemerge"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "sublime_merge"
+    ],
+    "note": "Sublime Merge cache; rebuilt at launch.",
+    "mode": "group"
+  },
+  {
+    "id": "ide-sublime-text-cache",
+    "category": "ide",
+    "name": "Sublime Text caches & index",
+    "paths": [
+      "~/Library/Caches/com.sublimetext.4",
+      "~/Library/Caches/com.sublimetext.3",
+      "~/Library/Application Support/Sublime Text/Cache",
+      "~/Library/Application Support/Sublime Text/Index",
+      "~/Library/Application Support/Sublime Text 3/Cache",
+      "~/Library/Application Support/Sublime Text 3/Index"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "sublime_text"
+    ],
+    "note": "Sublime Text caches and symbol index (settings and packages are kept); rebuilt at launch.",
+    "mode": "group"
+  },
+  {
+    "id": "ide-vscode-cpptools-cache",
+    "category": "ide",
+    "name": "VS Code C/C++ IntelliSense cache (ipch)",
+    "paths": [
+      "~/Library/Caches/vscode-cpptools"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Precompiled headers of the Microsoft C/C++ extension; rebuilt when a C/C++ file is opened.",
+    "mode": "group"
+  },
+  {
+    "id": "ide-vscode-ripgrep-cache",
+    "category": "ide",
+    "name": "VS Code ripgrep downloads",
+    "paths": [
+      "~/.cache/vscode-ripgrep"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "ripgrep binaries downloaded by @vscode/ripgrep installs; downloaded again by the next install that needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "js-asdf-node-downloads",
+    "category": "js",
+    "name": "asdf nodejs downloads",
+    "paths": [
+      "~/.asdf/downloads/nodejs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Archives kept by asdf-nodejs after installing; not needed by installed versions.",
+    "mode": "group"
+  },
+  {
+    "id": "js-bun-install-cache",
+    "category": "js",
+    "name": "Bun install cache",
+    "paths": [
+      "~/.bun/install/cache"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Packages downloaded by `bun install` (re-downloaded when needed). bun clones files into node_modules on APFS, so the real gain can be much smaller than the size shown.",
+    "mode": "group"
+  },
+  {
+    "id": "js-bun-transpiler-cache",
+    "category": "js",
+    "name": "Bun transpiler cache",
+    "paths": [
+      "~/Library/Caches/bun"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Runtime transpiler cache of bun; rebuilt automatically.",
+    "mode": "group"
+  },
+  {
+    "id": "js-bunx-tmp",
+    "category": "js",
+    "name": "bunx temporary installs",
+    "paths": [
+      "$TMPDIR/bunx-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Packages installed by `bunx <pkg>`; the next bunx call reinstalls them.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "js-convex-binaries",
+    "category": "js",
+    "name": "Convex local backend binaries",
+    "paths": [
+      "~/.cache/convex/binaries",
+      "~/.cache/convex/dashboard"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Local backend and dashboard downloaded by `npx convex dev`; fetched again for local deployments.",
+    "mode": "group"
+  },
+  {
+    "id": "js-corepack-cache",
+    "category": "js",
+    "name": "Corepack package manager downloads",
+    "paths": [
+      "~/.cache/node/corepack/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Yarn/pnpm versions downloaded by corepack (and partial corepack-* downloads); fetched again on first use. lastKnownGood.json is kept.",
+    "mode": "group"
+  },
+  {
+    "id": "js-cypress-binaries",
+    "category": "js",
+    "name": "Cypress binary",
+    "paths": [
+      "~/Library/Caches/Cypress/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Older Cypress app versions (the newest is kept); the cypress postinstall downloads the one a project needs.",
+    "mode": "each",
+    "keep_latest": 1
+  },
+  {
+    "id": "js-deno-cache",
+    "category": "js",
+    "name": "Deno cache",
+    "paths": [
+      "~/Library/Caches/deno"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Remote modules and npm packages cached by Deno (DENO_DIR); re-downloaded on the next run.",
+    "mode": "group"
+  },
+  {
+    "id": "js-dotslash-cache",
+    "category": "js",
+    "name": "DotSlash cache (React Native DevTools)",
+    "paths": [
+      "~/Library/Caches/dotslash"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Binaries fetched by DotSlash, e.g. React Native DevTools; re-downloaded when the debugger is opened.",
+    "mode": "group"
+  },
+  {
+    "id": "js-eas-cli-cache",
+    "category": "js",
+    "name": "EAS CLI cache",
+    "paths": [
+      "~/Library/Caches/eas-cli"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Metadata cached by eas-cli; re-fetched automatically.",
+    "mode": "group"
+  },
+  {
+    "id": "js-eas-cli-tmp",
+    "category": "js",
+    "name": "EAS CLI upload archives",
+    "paths": [
+      "$TMPDIR/eas-cli-nodejs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Project tarballs prepared by `eas build` / `eas update` uploads (untouched for a day); recreated on the next upload.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "js-eas-local-build",
+    "category": "js",
+    "name": "EAS local build workdirs",
+    "paths": [
+      "$TMPDIR/eas-build-local-nodejs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Working directories of `eas build --local`; recreated per build (do not clean during a local build).",
+    "mode": "group",
+    "older_than": "2h0m0s"
+  },
+  {
+    "id": "js-electron-cache",
+    "category": "js",
+    "name": "Electron download cache",
+    "paths": [
+      "~/Library/Caches/electron",
+      "~/Library/Caches/electron-builder",
+      "~/.cache/electron",
+      "~/.cache/electron-builder"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Electron / electron-builder downloads; fetched again by the next install or build.",
+    "mode": "group"
+  },
+  {
+    "id": "js-esbuild-cache",
+    "category": "js",
+    "name": "esbuild binary cache",
+    "paths": [
+      "~/Library/Caches/esbuild",
+      "~/.cache/esbuild"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "esbuild binaries downloaded as install fallback; fetched again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "js-expo-cli-caches",
+    "category": "js",
+    "name": "Expo CLI caches",
+    "paths": [
+      "~/.expo/native-modules-cache",
+      "~/.expo/schema-cache",
+      "~/.expo/versions-cache",
+      "~/.expo/cache",
+      "~/.expo/template-cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Schemas, SDK versions and templates cached by expo-cli; re-fetched automatically. The Expo login (~/.expo/state.json) is never touched.",
+    "mode": "group"
+  },
+  {
+    "id": "js-expo-go-android",
+    "category": "js",
+    "name": "Expo Go Android APK cache",
+    "paths": [
+      "~/.expo/android-apk-cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Expo Go APKs downloaded by `expo start --android`; downloaded again on demand.",
+    "mode": "group"
+  },
+  {
+    "id": "js-flipper-leftovers",
+    "category": "js",
+    "name": "Flipper leftovers",
+    "paths": [
+      "~/.flipper"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Flipper was removed from React Native 0.74+; these files are no longer used.",
+    "mode": "group",
+    "recommended": true
+  },
+  {
+    "id": "js-giget-cache",
+    "category": "js",
+    "name": "giget template cache",
+    "paths": [
+      "~/.cache/giget"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Templates downloaded by create-* / nuxi scaffolders; fetched again when scaffolding.",
+    "mode": "group"
+  },
+  {
+    "id": "js-jest-cache",
+    "category": "js",
+    "name": "Jest cache",
+    "paths": [
+      "$TMPDIR/jest_*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Jest transform and haste-map cache, one set per project path (every worktree adds ~100 MB); rebuilt on the next run.",
+    "mode": "group"
+  },
+  {
+    "id": "js-metro-cache",
+    "category": "js",
+    "name": "Metro bundler cache",
+    "paths": [
+      "$TMPDIR/metro-cache",
+      "$TMPDIR/metro-bundler-cache*",
+      "$TMPDIR/react-native-packager-cache-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Metro transform cache shared by every RN/Expo project; rebuilt on the next bundle (first start is slower, like --reset-cache).",
+    "mode": "group"
+  },
+  {
+    "id": "js-metro-file-maps",
+    "category": "js",
+    "name": "Metro / Haste file maps",
+    "paths": [
+      "$TMPDIR/metro-file-map-*",
+      "$TMPDIR/haste-map-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "One file map per project root (every worktree adds one); rebuilt when Metro starts.",
+    "mode": "group",
+    "files": true
+  },
+  {
+    "id": "js-mise-cache",
+    "category": "js",
+    "name": "mise download cache",
+    "paths": [
+      "~/Library/Caches/mise",
+      "~/.local/share/mise/downloads"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Archives and metadata cached by mise; installed tools are unaffected.",
+    "mode": "group"
+  },
+  {
+    "id": "js-next-swc-cache",
+    "category": "js",
+    "name": "Next.js SWC binaries",
+    "paths": [
+      "~/Library/Caches/next-swc",
+      "~/.cache/next-swc"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "SWC binaries downloaded by Next.js as fallback; fetched again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "js-node-compile-cache",
+    "category": "js",
+    "name": "Node module compile cache",
+    "paths": [
+      "$TMPDIR/node-compile-cache",
+      "$TMPDIR/v8-compile-cache-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "V8 code cache of CLIs using module.enableCompileCache (npm, AI CLIs...), one per Node version; rebuilt on the next run.",
+    "mode": "group"
+  },
+  {
+    "id": "js-node-gyp-headers",
+    "category": "js",
+    "name": "node-gyp Node headers",
+    "paths": [
+      "~/Library/Caches/node-gyp",
+      "~/.cache/node-gyp",
+      "~/.node-gyp",
+      "~/.electron-gyp"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Node headers downloaded to build native addons; re-downloaded (~60 MB) at the next native build.",
+    "mode": "group"
+  },
+  {
+    "id": "js-npm-binary-downloads",
+    "category": "js",
+    "name": "npm postinstall binary downloads",
+    "paths": [
+      "~/.npm/sentry-cli",
+      "~/.npm/_libvips",
+      "~/.npm/_prebuilds",
+      "~/Library/Caches/sentry-cli",
+      "~/.cache/sentry-cli"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Binaries downloaded by postinstall scripts (@sentry/cli, sharp libvips, prebuild-install); fetched again by the next install that needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "js-npm-cache",
+    "category": "js",
+    "name": "npm cache (_cacache)",
+    "paths": [
+      "~/.npm/_cacache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "npm's content cache; the next `npm install` / `npx` re-downloads what it needs. Existing node_modules are unaffected.",
+    "mode": "group"
+  },
+  {
+    "id": "js-npm-logs",
+    "category": "js",
+    "name": "npm debug logs",
+    "paths": [
+      "~/.npm/_logs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Debug logs written by every npm run; npm recreates the folder.",
+    "mode": "group"
+  },
+  {
+    "id": "js-nvm-download-cache",
+    "category": "js",
+    "name": "nvm download cache",
+    "paths": [
+      "~/.nvm/.cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Node archives kept by nvm after installing; only needed to reinstall the same version offline.",
+    "mode": "group"
+  },
+  {
+    "id": "js-playwright-tmp",
+    "category": "js",
+    "name": "Playwright temp profiles & artifacts",
+    "paths": [
+      "$TMPDIR/playwright-transform-cache-*",
+      "$TMPDIR/playwright-artifacts-*",
+      "$TMPDIR/playwright_chromiumdev_profile-*",
+      "$TMPDIR/playwright_firefoxdev_profile-*",
+      "$TMPDIR/playwright_webkitdev_profile-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Temporary browser profiles, traces and transform cache left by Playwright runs.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "js-pnpm-metadata-cache",
+    "category": "js",
+    "name": "pnpm metadata cache",
+    "paths": [
+      "~/Library/Caches/pnpm",
+      "~/.cache/pnpm"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Registry metadata cached by pnpm; re-fetched on the next resolution.",
+    "mode": "group"
+  },
+  {
+    "id": "js-prisma-engines",
+    "category": "js",
+    "name": "Prisma engines cache",
+    "paths": [
+      "~/.cache/prisma"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Prisma query/schema engines; downloaded again by the next `prisma generate`.",
+    "mode": "group"
+  },
+  {
+    "id": "js-puppeteer-chrome",
+    "category": "js",
+    "name": "Puppeteer Chrome",
+    "paths": [
+      "~/.cache/puppeteer/chrome/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Older Chrome builds downloaded by Puppeteer (the newest is kept); `npx puppeteer browsers install` brings one back.",
+    "mode": "each",
+    "keep_latest": 1
+  },
+  {
+    "id": "js-puppeteer-firefox",
+    "category": "js",
+    "name": "Puppeteer Firefox",
+    "paths": [
+      "~/.cache/puppeteer/firefox/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Older Firefox builds downloaded by Puppeteer (the newest is kept); re-downloaded on demand.",
+    "mode": "each",
+    "keep_latest": 1
+  },
+  {
+    "id": "js-puppeteer-headless-shell",
+    "category": "js",
+    "name": "Puppeteer chrome-headless-shell",
+    "paths": [
+      "~/.cache/puppeteer/chrome-headless-shell/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Older headless shells downloaded by Puppeteer (the newest is kept); re-downloaded on demand.",
+    "mode": "each",
+    "keep_latest": 1
+  },
+  {
+    "id": "js-react-native-prebuilt",
+    "category": "js",
+    "name": "React Native prebuilt tarballs",
+    "paths": [
+      "~/Library/Caches/ReactNative"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "React Native core/deps/Hermes prebuilt tarballs; downloaded again by the next `pod install` that needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "js-selenium-drivers",
+    "category": "js",
+    "name": "Selenium Manager drivers",
+    "paths": [
+      "~/.cache/selenium"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Browser drivers downloaded by selenium-manager; fetched again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "js-tsx-cache",
+    "category": "js",
+    "name": "tsx transform cache",
+    "paths": [
+      "$TMPDIR/tsx-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Transpiled files cached by tsx; rebuilt automatically.",
+    "mode": "group"
+  },
+  {
+    "id": "js-turbo-cache",
+    "category": "js",
+    "name": "Turborepo global cache",
+    "paths": [
+      "~/Library/Caches/turbo",
+      "~/.cache/turbo"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Global Turborepo cache (project .turbo dirs are listed with project artifacts); tasks re-run and refill it.",
+    "mode": "group"
+  },
+  {
+    "id": "js-typescript-ata",
+    "category": "js",
+    "name": "TypeScript type acquisition cache",
+    "paths": [
+      "~/Library/Caches/typescript",
+      "~/.cache/typescript"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "@types packages fetched by the editor TS server (VS Code, Cursor, Zed); re-acquired on demand.",
+    "mode": "group"
+  },
+  {
+    "id": "js-volta-inventory",
+    "category": "js",
+    "name": "Volta download inventory",
+    "paths": [
+      "~/.volta/tools/inventory"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Tarballs downloaded by Volta; installed tools keep working and Volta re-fetches on demand.",
+    "mode": "group"
+  },
+  {
+    "id": "js-yarn-classic-cache",
+    "category": "js",
+    "name": "Yarn classic (v1) cache",
+    "paths": [
+      "~/Library/Caches/Yarn/v*",
+      "~/.cache/yarn",
+      "~/.yarn-cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Yarn 1 package cache; re-downloaded by the next `yarn` v1 install (node_modules are real copies and keep working). Plain `yarn cache clean` may target the Berry cache instead when corepack runs Yarn 3/4.",
+    "mode": "group"
+  },
+  {
+    "id": "js-yarn-tmp",
+    "category": "js",
+    "name": "Yarn run temp dirs",
+    "paths": [
+      "$TMPDIR/yarn--*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Shim dirs created by each `yarn run` (v1) and never removed.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "langs-cargo-index",
+    "category": "langs",
+    "name": "Cargo registry index & git databases",
+    "paths": [
+      "~/.cargo/registry/index",
+      "~/.cargo/git/db"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "cargo"
+    ],
+    "note": "crates.io index cache and bare git repositories of git dependencies; fetched again by the next build.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-cargo-registry-cache",
+    "category": "langs",
+    "name": "Cargo downloaded crates",
+    "paths": [
+      "~/.cargo/registry/cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "cargo"
+    ],
+    "note": "Compressed .crate files downloaded by cargo; downloaded again by the next build that needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-cargo-sources",
+    "category": "langs",
+    "name": "Cargo extracted crate sources & git checkouts",
+    "paths": [
+      "~/.cargo/registry/src",
+      "~/.cargo/git/checkouts"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "cargo",
+      "rust-analyzer"
+    ],
+    "note": "Sources of dependencies extracted by cargo (read by rust-analyzer); re-extracted or downloaded again by the next build.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-conda-pkgs",
+    "category": "langs",
+    "name": "conda package cache",
+    "paths": [
+      "~/miniconda3/pkgs",
+      "~/anaconda3/pkgs",
+      "~/miniforge3/pkgs",
+      "~/mambaforge/pkgs",
+      "~/.conda/pkgs",
+      "~/opt/miniconda3/pkgs",
+      "~/opt/anaconda3/pkgs"
+    ],
+    "risk": "moderate",
+    "method": "command",
+    "command": [
+      "conda",
+      "clean",
+      "--all",
+      "--yes"
+    ],
+    "requires": "conda",
+    "note": "Package tarballs and extracted packages cached by conda; `conda clean --all` keeps what environments need.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-dev-cli-caches",
+    "category": "langs",
+    "name": "Dev CLI caches (gh, pre-commit)",
+    "paths": [
+      "~/.cache/gh",
+      "~/.cache/pre-commit"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "GitHub CLI API cache and pre-commit hook environments; recreated by the next command (pre-commit reinstalls its hooks).",
+    "mode": "group"
+  },
+  {
+    "id": "langs-ivy-sbt-cache",
+    "category": "langs",
+    "name": "Ivy / sbt caches",
+    "paths": [
+      "~/.ivy2/cache",
+      "~/.sbt/boot",
+      "~/.cache/coursier"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "JVM dependencies cached by Ivy, sbt and Coursier; downloaded again by the next build.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-nuget-http-cache",
+    "category": "langs",
+    "name": "NuGet HTTP & plugin caches",
+    "paths": [
+      "~/.local/share/NuGet/http-cache",
+      "~/.local/share/NuGet/plugins-cache",
+      "~/.local/share/NuGet/v3-cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "HTTP responses and plugins cached by NuGet / dotnet; downloaded again at the next restore.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-nuget-packages",
+    "category": "langs",
+    "name": "NuGet global packages",
+    "paths": [
+      "~/.nuget/packages"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Packages restored by dotnet / NuGet for all projects; restored again (downloaded) by the next build.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-pip-cache",
+    "category": "langs",
+    "name": "pip download cache",
+    "paths": [
+      "~/Library/Caches/pip",
+      "~/.cache/pip"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Wheels and HTTP responses cached by pip; downloaded again at the next install.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-pipenv-pyenv-cache",
+    "category": "langs",
+    "name": "pipenv / pyenv download caches",
+    "paths": [
+      "~/Library/Caches/pipenv",
+      "~/.pyenv/cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Downloads cached by pipenv and pyenv (installed Pythons are kept); downloaded again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-poetry-cache",
+    "category": "langs",
+    "name": "Poetry package cache",
+    "paths": [
+      "~/Library/Caches/pypoetry/cache",
+      "~/Library/Caches/pypoetry/artifacts"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Package metadata and archives cached by Poetry (its virtualenvs are never touched); downloaded again at the next install.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-python-user-site",
+    "category": "langs",
+    "name": "Python user packages (pip --user)",
+    "paths": [
+      "~/Library/Python/*"
+    ],
+    "risk": "caution",
+    "method": "report",
+    "note": "Packages installed with `pip install --user` for this Python version (often forgotten); list them with `python3 -m pip list --user` before uninstalling.",
+    "mode": "each"
+  },
+  {
+    "id": "langs-ruby-gem-caches",
+    "category": "langs",
+    "name": "RubyGems / Bundler download caches",
+    "paths": [
+      "~/.rbenv/versions/*/lib/ruby/gems/*/cache",
+      "~/.gem/ruby/*/cache",
+      "~/.gem/specs",
+      "~/.bundle/cache",
+      "~/.rbenv/cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Downloaded .gem archives, gem specs and Ruby source tarballs kept after installation (installed gems keep working); downloaded again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-rustup-downloads",
+    "category": "langs",
+    "name": "rustup downloads & temp files",
+    "paths": [
+      "~/.rustup/downloads",
+      "~/.rustup/tmp"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Component archives downloaded by rustup and leftovers of interrupted installs (toolchains are kept).",
+    "mode": "group"
+  },
+  {
+    "id": "langs-uv-cache",
+    "category": "langs",
+    "name": "uv cache",
+    "paths": [
+      "~/.cache/uv",
+      "~/Library/Caches/uv"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "uv"
+    ],
+    "note": "Packages and Python builds cached by uv (environments are copies, they keep working); downloaded again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "langs-zig-bazel-cache",
+    "category": "langs",
+    "name": "Zig / Bazel global caches",
+    "paths": [
+      "~/.cache/zig",
+      "~/.cache/bazel",
+      "~/Library/Caches/bazel"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Global build caches of Zig and Bazel; rebuilt by the next build (can take long for big Bazel workspaces).",
+    "mode": "group"
+  },
+  {
+    "id": "apple-coresimulator-logs",
+    "category": "simulators",
+    "name": "CoreSimulator logs",
+    "paths": [
+      "~/Library/Logs/CoreSimulator/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Host-side logs of CoreSimulator and of each simulator (per-UDID folders) not written for a week; recreated by simulator activity.",
+    "mode": "group",
+    "older_than": "168h0m0s"
+  },
+  {
+    "id": "apple-simulator-device-set-tmp",
+    "category": "simulators",
+    "name": "Simulator device-set temp copies",
+    "paths": [
+      "~/Library/Developer/CoreSimulator/Devices/device_set.plist.sb-*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Leftovers of interrupted atomic writes of device_set.plist (the registry itself is never touched).",
+    "mode": "group",
+    "older_than": "24h0m0s",
+    "files": true
+  },
+  {
+    "id": "app-discord-cache",
+    "category": "system",
+    "name": "Discord caches",
+    "paths": [
+      "~/Library/Application Support/discord/Cache",
+      "~/Library/Application Support/discord/Code Cache",
+      "~/Library/Application Support/discord/GPUCache",
+      "~/Library/Application Support/discord/DawnCache",
+      "~/Library/Application Support/discord/DawnGraphiteCache",
+      "~/Library/Application Support/discord/DawnWebGPUCache",
+      "~/Library/Application Support/discord/GrShaderCache",
+      "~/Library/Application Support/discord/ShaderCache",
+      "~/Library/Application Support/discord/GraphiteDawnCache",
+      "~/Library/Application Support/discord/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Discord"
+    ],
+    "note": "Discord web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-discord-service-worker-cache",
+    "category": "system",
+    "name": "Discord offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/discord/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Discord"
+    ],
+    "note": "Discord offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-figma-cache",
+    "category": "system",
+    "name": "Figma caches",
+    "paths": [
+      "~/Library/Application Support/Figma/DesktopProfile/*/Cache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/Code Cache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/GPUCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/DawnCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/DawnGraphiteCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/DawnWebGPUCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/GrShaderCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/ShaderCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/GraphiteDawnCache",
+      "~/Library/Application Support/Figma/DesktopProfile/*/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Figma"
+    ],
+    "note": "Figma web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-figma-service-worker-cache",
+    "category": "system",
+    "name": "Figma offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Figma/DesktopProfile/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Figma"
+    ],
+    "note": "Figma offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-github-desktop-cache",
+    "category": "system",
+    "name": "GitHub Desktop caches",
+    "paths": [
+      "~/Library/Application Support/GitHub Desktop/Cache",
+      "~/Library/Application Support/GitHub Desktop/Code Cache",
+      "~/Library/Application Support/GitHub Desktop/GPUCache",
+      "~/Library/Application Support/GitHub Desktop/DawnCache",
+      "~/Library/Application Support/GitHub Desktop/DawnGraphiteCache",
+      "~/Library/Application Support/GitHub Desktop/DawnWebGPUCache",
+      "~/Library/Application Support/GitHub Desktop/GrShaderCache",
+      "~/Library/Application Support/GitHub Desktop/ShaderCache",
+      "~/Library/Application Support/GitHub Desktop/GraphiteDawnCache",
+      "~/Library/Application Support/GitHub Desktop/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "GitHub Desktop"
+    ],
+    "note": "GitHub Desktop web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-github-desktop-service-worker-cache",
+    "category": "system",
+    "name": "GitHub Desktop offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/GitHub Desktop/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "GitHub Desktop"
+    ],
+    "note": "GitHub Desktop offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-linear-cache",
+    "category": "system",
+    "name": "Linear caches",
+    "paths": [
+      "~/Library/Application Support/Linear/Cache",
+      "~/Library/Application Support/Linear/Code Cache",
+      "~/Library/Application Support/Linear/GPUCache",
+      "~/Library/Application Support/Linear/DawnCache",
+      "~/Library/Application Support/Linear/DawnGraphiteCache",
+      "~/Library/Application Support/Linear/DawnWebGPUCache",
+      "~/Library/Application Support/Linear/GrShaderCache",
+      "~/Library/Application Support/Linear/ShaderCache",
+      "~/Library/Application Support/Linear/GraphiteDawnCache",
+      "~/Library/Application Support/Linear/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Linear"
+    ],
+    "note": "Linear web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-linear-service-worker-cache",
+    "category": "system",
+    "name": "Linear offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Linear/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Linear"
+    ],
+    "note": "Linear offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-notion-cache",
+    "category": "system",
+    "name": "Notion caches",
+    "paths": [
+      "~/Library/Application Support/Notion/Cache",
+      "~/Library/Application Support/Notion/Code Cache",
+      "~/Library/Application Support/Notion/GPUCache",
+      "~/Library/Application Support/Notion/DawnCache",
+      "~/Library/Application Support/Notion/DawnGraphiteCache",
+      "~/Library/Application Support/Notion/DawnWebGPUCache",
+      "~/Library/Application Support/Notion/GrShaderCache",
+      "~/Library/Application Support/Notion/ShaderCache",
+      "~/Library/Application Support/Notion/GraphiteDawnCache",
+      "~/Library/Application Support/Notion/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Notion"
+    ],
+    "note": "Notion web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-notion-calendar-cache",
+    "category": "system",
+    "name": "Notion Calendar caches",
+    "paths": [
+      "~/Library/Application Support/Notion Calendar/Cache",
+      "~/Library/Application Support/Notion Calendar/Code Cache",
+      "~/Library/Application Support/Notion Calendar/GPUCache",
+      "~/Library/Application Support/Notion Calendar/DawnCache",
+      "~/Library/Application Support/Notion Calendar/DawnGraphiteCache",
+      "~/Library/Application Support/Notion Calendar/DawnWebGPUCache",
+      "~/Library/Application Support/Notion Calendar/GrShaderCache",
+      "~/Library/Application Support/Notion Calendar/ShaderCache",
+      "~/Library/Application Support/Notion Calendar/GraphiteDawnCache",
+      "~/Library/Application Support/Notion Calendar/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Notion Calendar"
+    ],
+    "note": "Notion Calendar web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-notion-calendar-service-worker-cache",
+    "category": "system",
+    "name": "Notion Calendar offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Notion Calendar/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Notion Calendar"
+    ],
+    "note": "Notion Calendar offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-notion-service-worker-cache",
+    "category": "system",
+    "name": "Notion offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Notion/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Notion"
+    ],
+    "note": "Notion offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-obsidian-cache",
+    "category": "system",
+    "name": "Obsidian caches",
+    "paths": [
+      "~/Library/Application Support/obsidian/Cache",
+      "~/Library/Application Support/obsidian/Code Cache",
+      "~/Library/Application Support/obsidian/GPUCache",
+      "~/Library/Application Support/obsidian/DawnCache",
+      "~/Library/Application Support/obsidian/DawnGraphiteCache",
+      "~/Library/Application Support/obsidian/DawnWebGPUCache",
+      "~/Library/Application Support/obsidian/GrShaderCache",
+      "~/Library/Application Support/obsidian/ShaderCache",
+      "~/Library/Application Support/obsidian/GraphiteDawnCache",
+      "~/Library/Application Support/obsidian/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Obsidian"
+    ],
+    "note": "Obsidian web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-obsidian-service-worker-cache",
+    "category": "system",
+    "name": "Obsidian offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/obsidian/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Obsidian"
+    ],
+    "note": "Obsidian offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-postman-cache",
+    "category": "system",
+    "name": "Postman caches",
+    "paths": [
+      "~/Library/Application Support/Postman/Cache",
+      "~/Library/Application Support/Postman/Code Cache",
+      "~/Library/Application Support/Postman/GPUCache",
+      "~/Library/Application Support/Postman/DawnCache",
+      "~/Library/Application Support/Postman/DawnGraphiteCache",
+      "~/Library/Application Support/Postman/DawnWebGPUCache",
+      "~/Library/Application Support/Postman/GrShaderCache",
+      "~/Library/Application Support/Postman/ShaderCache",
+      "~/Library/Application Support/Postman/GraphiteDawnCache",
+      "~/Library/Application Support/Postman/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Postman"
+    ],
+    "note": "Postman web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-postman-service-worker-cache",
+    "category": "system",
+    "name": "Postman offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Postman/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Postman"
+    ],
+    "note": "Postman offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-slack-cache",
+    "category": "system",
+    "name": "Slack caches",
+    "paths": [
+      "~/Library/Application Support/Slack/Cache",
+      "~/Library/Application Support/Slack/Code Cache",
+      "~/Library/Application Support/Slack/GPUCache",
+      "~/Library/Application Support/Slack/DawnCache",
+      "~/Library/Application Support/Slack/DawnGraphiteCache",
+      "~/Library/Application Support/Slack/DawnWebGPUCache",
+      "~/Library/Application Support/Slack/GrShaderCache",
+      "~/Library/Application Support/Slack/ShaderCache",
+      "~/Library/Application Support/Slack/GraphiteDawnCache",
+      "~/Library/Application Support/Slack/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Slack"
+    ],
+    "note": "Slack web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-slack-service-worker-cache",
+    "category": "system",
+    "name": "Slack offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Slack/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Slack"
+    ],
+    "note": "Slack offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "app-teams-cache",
+    "category": "system",
+    "name": "Microsoft Teams caches",
+    "paths": [
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Cache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Code Cache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/GPUCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/DawnCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/DawnGraphiteCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/DawnWebGPUCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/GrShaderCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/ShaderCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/GraphiteDawnCache",
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Crashpad/completed"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "MSTeams",
+      "Microsoft Teams"
+    ],
+    "note": "Microsoft Teams web caches (HTTP, JavaScript code, GPU) and sent crash reports; rebuilt by the app, your data and login are kept.",
+    "mode": "group"
+  },
+  {
+    "id": "app-teams-service-worker-cache",
+    "category": "system",
+    "name": "Microsoft Teams offline web cache (Service Worker)",
+    "paths": [
+      "~/Library/Containers/com.microsoft.teams2/Data/Library/Application Support/Microsoft/MSTeams/EBWebView/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "MSTeams",
+      "Microsoft Teams"
+    ],
+    "note": "Microsoft Teams offline copy of its web client; downloaded again at the next launch (slower first start).",
+    "mode": "group"
+  },
+  {
+    "id": "browser-arc-cache",
+    "category": "system",
+    "name": "Arc caches",
+    "paths": [
+      "~/Library/Caches/Arc/User Data/*/Cache",
+      "~/Library/Caches/Arc/User Data/*/Code Cache",
+      "~/Library/Application Support/Arc/User Data/*/GPUCache",
+      "~/Library/Application Support/Arc/User Data/*/DawnCache",
+      "~/Library/Application Support/Arc/User Data/*/DawnGraphiteCache",
+      "~/Library/Application Support/Arc/User Data/*/DawnWebGPUCache",
+      "~/Library/Application Support/Arc/User Data/GrShaderCache",
+      "~/Library/Application Support/Arc/User Data/ShaderCache",
+      "~/Library/Application Support/Arc/User Data/GraphiteDawnCache",
+      "~/Library/Application Support/Arc/User Data/GPUPersistentCache",
+      "~/Library/Application Support/Arc/User Data/component_crx_cache",
+      "~/Library/Application Support/Arc/User Data/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Arc"
+    ],
+    "note": "Arc HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-arc-models",
+    "category": "system",
+    "name": "Arc on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Arc/User Data/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Arc/User Data/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Arc/User Data/optimization_guide_model_store",
+      "~/Library/Application Support/Arc/User Data/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Arc"
+    ],
+    "note": "Machine-learning models Arc downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-arc-service-worker-cache",
+    "category": "system",
+    "name": "Arc site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Arc/User Data/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Arc"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Arc); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-brave-cache",
+    "category": "system",
+    "name": "Brave caches",
+    "paths": [
+      "~/Library/Caches/BraveSoftware/Brave-Browser/*/Cache",
+      "~/Library/Caches/BraveSoftware/Brave-Browser/*/Code Cache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/*/GPUCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/*/DawnCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/*/DawnGraphiteCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/*/DawnWebGPUCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/GrShaderCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/ShaderCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/GraphiteDawnCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/GPUPersistentCache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/component_crx_cache",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Brave Browser"
+    ],
+    "note": "Brave HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-brave-models",
+    "category": "system",
+    "name": "Brave on-device AI models",
+    "paths": [
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/OptGuideOnDeviceModel",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/optimization_guide_model_store",
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Brave Browser"
+    ],
+    "note": "Machine-learning models Brave downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-brave-service-worker-cache",
+    "category": "system",
+    "name": "Brave site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/BraveSoftware/Brave-Browser/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Brave Browser"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Brave); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-chrome-cache",
+    "category": "system",
+    "name": "Google Chrome caches",
+    "paths": [
+      "~/Library/Caches/Google/Chrome/*/Cache",
+      "~/Library/Caches/Google/Chrome/*/Code Cache",
+      "~/Library/Application Support/Google/Chrome/*/GPUCache",
+      "~/Library/Application Support/Google/Chrome/*/DawnCache",
+      "~/Library/Application Support/Google/Chrome/*/DawnGraphiteCache",
+      "~/Library/Application Support/Google/Chrome/*/DawnWebGPUCache",
+      "~/Library/Application Support/Google/Chrome/GrShaderCache",
+      "~/Library/Application Support/Google/Chrome/ShaderCache",
+      "~/Library/Application Support/Google/Chrome/GraphiteDawnCache",
+      "~/Library/Application Support/Google/Chrome/GPUPersistentCache",
+      "~/Library/Application Support/Google/Chrome/component_crx_cache",
+      "~/Library/Application Support/Google/Chrome/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Google Chrome"
+    ],
+    "note": "Google Chrome HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-chrome-models",
+    "category": "system",
+    "name": "Google Chrome on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Google/Chrome/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Google/Chrome/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Google/Chrome/optimization_guide_model_store",
+      "~/Library/Application Support/Google/Chrome/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Google Chrome"
+    ],
+    "note": "Machine-learning models Google Chrome downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-chrome-service-worker-cache",
+    "category": "system",
+    "name": "Google Chrome site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Google/Chrome/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Google Chrome"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Google Chrome); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-chromium-cache",
+    "category": "system",
+    "name": "Chromium caches",
+    "paths": [
+      "~/Library/Caches/Chromium/*/Cache",
+      "~/Library/Caches/Chromium/*/Code Cache",
+      "~/Library/Application Support/Chromium/*/GPUCache",
+      "~/Library/Application Support/Chromium/*/DawnCache",
+      "~/Library/Application Support/Chromium/*/DawnGraphiteCache",
+      "~/Library/Application Support/Chromium/*/DawnWebGPUCache",
+      "~/Library/Application Support/Chromium/GrShaderCache",
+      "~/Library/Application Support/Chromium/ShaderCache",
+      "~/Library/Application Support/Chromium/GraphiteDawnCache",
+      "~/Library/Application Support/Chromium/GPUPersistentCache",
+      "~/Library/Application Support/Chromium/component_crx_cache",
+      "~/Library/Application Support/Chromium/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Chromium"
+    ],
+    "note": "Chromium HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-chromium-models",
+    "category": "system",
+    "name": "Chromium on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Chromium/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Chromium/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Chromium/optimization_guide_model_store",
+      "~/Library/Application Support/Chromium/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Chromium"
+    ],
+    "note": "Machine-learning models Chromium downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-chromium-service-worker-cache",
+    "category": "system",
+    "name": "Chromium site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Chromium/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Chromium"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Chromium); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-comet-cache",
+    "category": "system",
+    "name": "Comet caches",
+    "paths": [
+      "~/Library/Caches/Comet/*/Cache",
+      "~/Library/Caches/Comet/*/Code Cache",
+      "~/Library/Application Support/Comet/*/GPUCache",
+      "~/Library/Application Support/Comet/*/DawnCache",
+      "~/Library/Application Support/Comet/*/DawnGraphiteCache",
+      "~/Library/Application Support/Comet/*/DawnWebGPUCache",
+      "~/Library/Application Support/Comet/GrShaderCache",
+      "~/Library/Application Support/Comet/ShaderCache",
+      "~/Library/Application Support/Comet/GraphiteDawnCache",
+      "~/Library/Application Support/Comet/GPUPersistentCache",
+      "~/Library/Application Support/Comet/component_crx_cache",
+      "~/Library/Application Support/Comet/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Comet"
+    ],
+    "note": "Comet HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-comet-models",
+    "category": "system",
+    "name": "Comet on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Comet/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Comet/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Comet/optimization_guide_model_store",
+      "~/Library/Application Support/Comet/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Comet"
+    ],
+    "note": "Machine-learning models Comet downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-comet-service-worker-cache",
+    "category": "system",
+    "name": "Comet site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Comet/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Comet"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Comet); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-dia-cache",
+    "category": "system",
+    "name": "Dia caches",
+    "paths": [
+      "~/Library/Caches/Dia/User Data/*/Cache",
+      "~/Library/Caches/Dia/User Data/*/Code Cache",
+      "~/Library/Application Support/Dia/User Data/*/GPUCache",
+      "~/Library/Application Support/Dia/User Data/*/DawnCache",
+      "~/Library/Application Support/Dia/User Data/*/DawnGraphiteCache",
+      "~/Library/Application Support/Dia/User Data/*/DawnWebGPUCache",
+      "~/Library/Application Support/Dia/User Data/GrShaderCache",
+      "~/Library/Application Support/Dia/User Data/ShaderCache",
+      "~/Library/Application Support/Dia/User Data/GraphiteDawnCache",
+      "~/Library/Application Support/Dia/User Data/GPUPersistentCache",
+      "~/Library/Application Support/Dia/User Data/component_crx_cache",
+      "~/Library/Application Support/Dia/User Data/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Dia"
+    ],
+    "note": "Dia HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-dia-model-cache",
+    "category": "system",
+    "name": "Dia on-device models",
+    "paths": [
+      "~/Library/Caches/company.thebrowser.dia/ModelFileCache"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Dia"
+    ],
+    "note": "Classification models Dia downloads for its assistant; downloaded again when needed.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-dia-models",
+    "category": "system",
+    "name": "Dia on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Dia/User Data/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Dia/User Data/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Dia/User Data/optimization_guide_model_store",
+      "~/Library/Application Support/Dia/User Data/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Dia"
+    ],
+    "note": "Machine-learning models Dia downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-dia-service-worker-cache",
+    "category": "system",
+    "name": "Dia site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Dia/User Data/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Dia"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Dia); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-edge-cache",
+    "category": "system",
+    "name": "Microsoft Edge caches",
+    "paths": [
+      "~/Library/Caches/Microsoft Edge/*/Cache",
+      "~/Library/Caches/Microsoft Edge/*/Code Cache",
+      "~/Library/Application Support/Microsoft Edge/*/GPUCache",
+      "~/Library/Application Support/Microsoft Edge/*/DawnCache",
+      "~/Library/Application Support/Microsoft Edge/*/DawnGraphiteCache",
+      "~/Library/Application Support/Microsoft Edge/*/DawnWebGPUCache",
+      "~/Library/Application Support/Microsoft Edge/GrShaderCache",
+      "~/Library/Application Support/Microsoft Edge/ShaderCache",
+      "~/Library/Application Support/Microsoft Edge/GraphiteDawnCache",
+      "~/Library/Application Support/Microsoft Edge/GPUPersistentCache",
+      "~/Library/Application Support/Microsoft Edge/component_crx_cache",
+      "~/Library/Application Support/Microsoft Edge/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Microsoft Edge"
+    ],
+    "note": "Microsoft Edge HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-edge-models",
+    "category": "system",
+    "name": "Microsoft Edge on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Microsoft Edge/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Microsoft Edge/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Microsoft Edge/optimization_guide_model_store",
+      "~/Library/Application Support/Microsoft Edge/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Microsoft Edge"
+    ],
+    "note": "Machine-learning models Microsoft Edge downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-edge-service-worker-cache",
+    "category": "system",
+    "name": "Microsoft Edge site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Microsoft Edge/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Microsoft Edge"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Microsoft Edge); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-firefox-cache",
+    "category": "system",
+    "name": "Firefox caches",
+    "paths": [
+      "~/Library/Caches/Firefox/Profiles/*/cache2",
+      "~/Library/Caches/Firefox/Profiles/*/startupCache",
+      "~/Library/Caches/Firefox/Profiles/*/thumbnails"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "firefox"
+    ],
+    "note": "Firefox HTTP cache, startup cache and thumbnails (the profile in Application Support is never touched); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-google-updater-cache",
+    "category": "system",
+    "name": "Google Updater downloads",
+    "paths": [
+      "~/Library/Application Support/Google/GoogleUpdater/crx_cache",
+      "~/Library/Application Support/Google/GoogleUpdater/*.old"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Update packages and previous versions kept by Google's updater (Chrome); downloaded again when an update is pending.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-vivaldi-cache",
+    "category": "system",
+    "name": "Vivaldi caches",
+    "paths": [
+      "~/Library/Caches/Vivaldi/*/Cache",
+      "~/Library/Caches/Vivaldi/*/Code Cache",
+      "~/Library/Application Support/Vivaldi/*/GPUCache",
+      "~/Library/Application Support/Vivaldi/*/DawnCache",
+      "~/Library/Application Support/Vivaldi/*/DawnGraphiteCache",
+      "~/Library/Application Support/Vivaldi/*/DawnWebGPUCache",
+      "~/Library/Application Support/Vivaldi/GrShaderCache",
+      "~/Library/Application Support/Vivaldi/ShaderCache",
+      "~/Library/Application Support/Vivaldi/GraphiteDawnCache",
+      "~/Library/Application Support/Vivaldi/GPUPersistentCache",
+      "~/Library/Application Support/Vivaldi/component_crx_cache",
+      "~/Library/Application Support/Vivaldi/extensions_crx_cache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Vivaldi"
+    ],
+    "note": "Vivaldi HTTP, JavaScript code, GPU / shader and component download caches (never the profile: logins, history and extensions are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-vivaldi-models",
+    "category": "system",
+    "name": "Vivaldi on-device AI models",
+    "paths": [
+      "~/Library/Application Support/Vivaldi/OptGuideOnDeviceModel",
+      "~/Library/Application Support/Vivaldi/OptGuideOnDeviceClassifierModel",
+      "~/Library/Application Support/Vivaldi/optimization_guide_model_store",
+      "~/Library/Application Support/Vivaldi/screen_ai"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Vivaldi"
+    ],
+    "note": "Machine-learning models Vivaldi downloads in the background (on-device AI, screen reader OCR, page classification); downloaded again when a feature needs them.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-vivaldi-service-worker-cache",
+    "category": "system",
+    "name": "Vivaldi site offline caches (Service Worker)",
+    "paths": [
+      "~/Library/Application Support/Vivaldi/*/Service Worker/CacheStorage"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Vivaldi"
+    ],
+    "note": "Offline copies of web apps kept by their service workers (Vivaldi); sites download them again, installed web apps lose offline data.",
+    "mode": "group"
+  },
+  {
+    "id": "browser-zen-cache",
+    "category": "system",
+    "name": "Zen browser caches",
+    "paths": [
+      "~/Library/Caches/zen/Profiles/*/cache2",
+      "~/Library/Caches/zen/Profiles/*/startupCache"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "zen"
+    ],
+    "note": "Zen browser HTTP and startup caches (profiles are kept); rebuilt while browsing.",
+    "mode": "group"
+  },
+  {
+    "id": "system-fontconfig-cache",
+    "category": "system",
+    "name": "fontconfig cache",
+    "paths": [
+      "~/.cache/fontconfig"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Font index built by fontconfig (Homebrew tools, LibreOffice, ImageMagick...); rebuilt in seconds.",
+    "mode": "group"
+  },
+  {
+    "id": "system-geoservices-cache",
+    "category": "system",
+    "name": "Apple Maps tile cache (GeoServices)",
+    "paths": [
+      "~/Library/Caches/GeoServices"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Map tiles cached by macOS location services and Maps; downloaded again when a map is displayed.",
+    "mode": "group"
+  },
+  {
+    "id": "system-image-caches",
+    "category": "system",
+    "name": "Image & crash-reporter caches (Kingfisher, Sentry)",
+    "paths": [
+      "~/Library/Caches/com.onevcat.Kingfisher.ImageCache.*",
+      "~/Library/Caches/io.sentry",
+      "~/Library/Caches/SentryCrash"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Image caches of apps using Kingfisher and crash reports already sent by the Sentry SDK; rebuilt by the apps.",
+    "mode": "group"
+  },
+  {
+    "id": "system-languagetool-cache",
+    "category": "system",
+    "name": "LanguageTool server download (language_tool_python)",
+    "paths": [
+      "~/.cache/language_tool_python"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "LanguageTool server downloaded by the language_tool_python package; downloaded again (~400 MB) on its next use.",
+    "mode": "group"
+  },
+  {
+    "id": "system-microsoft-autoupdate-cache",
+    "category": "system",
+    "name": "Microsoft AutoUpdate downloads",
+    "paths": [
+      "~/Library/Caches/com.microsoft.autoupdate.fba",
+      "~/Library/Caches/com.microsoft.autoupdate2"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Update packages downloaded by Microsoft AutoUpdate; downloaded again when an update is pending.",
+    "mode": "group"
+  },
+  {
+    "id": "system-mole-cache",
+    "category": "system",
+    "name": "mole analyzer cache",
+    "paths": [
+      "~/.cache/mole"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Scan cache of the mole cleaner (its settings in ~/.config/mole are kept); rebuilt by its next analysis.",
+    "mode": "group"
+  },
+  {
+    "id": "system-music-artwork-cache",
+    "category": "system",
+    "name": "Apple Music / TV artwork cache",
+    "paths": [
+      "~/Library/Containers/com.apple.AMPArtworkAgent/Data/Documents/artwork"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Music",
+      "TV"
+    ],
+    "note": "Album and show artwork cached by the Music and TV apps; downloaded again while browsing the library.",
+    "mode": "group"
+  },
+  {
+    "id": "system-proton-bridge-logs",
+    "category": "system",
+    "name": "Proton Mail Bridge logs",
+    "paths": [
+      "~/Library/Application Support/protonmail/bridge-v3/logs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "bridge",
+      "Proton Mail Bridge"
+    ],
+    "note": "Proton Mail Bridge log files (its local mail store and credentials are never touched); rewritten by the bridge.",
+    "mode": "group"
+  },
+  {
+    "id": "system-spotify-cache",
+    "category": "system",
+    "name": "Spotify streaming cache",
+    "paths": [
+      "~/Library/Caches/com.spotify.client"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Spotify"
+    ],
+    "note": "Streaming cache of the Spotify app (downloaded playlists live elsewhere and are kept); refilled while listening.",
+    "mode": "group"
+  },
+  {
+    "id": "system-user-log-files",
+    "category": "system",
+    "name": "App log files (~/Library/Logs)",
+    "paths": [
+      "~/Library/Logs/*.log",
+      "~/Library/Logs/*.log.*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Loose log files in ~/Library/Logs not written for a week; recreated by the app.",
+    "mode": "group",
+    "older_than": "168h0m0s",
+    "files": true
+  },
+  {
+    "id": "system-user-logs",
+    "category": "system",
+    "name": "App logs & crash reports (~/Library/Logs)",
+    "paths": [
+      "~/Library/Logs/*"
+    ],
+    "exclude": [
+      "CoreSimulator",
+      "Google",
+      "JetBrains",
+      "Zed",
+      "Homebrew",
+      "com.openai.codex",
+      "mole",
+      "lu-cleaner"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Log folders and crash reports untouched for a week; apps create new ones as needed (running apps keep writing to their open file).",
+    "mode": "group",
+    "older_than": "168h0m0s"
+  },
+  {
+    "id": "apple-carthage-cache",
+    "category": "xcode",
+    "name": "Carthage cache",
+    "paths": [
+      "~/Library/Caches/org.carthage.CarthageKit"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Carthage dependency clones and downloaded binaries; `carthage bootstrap` fetches them again (slow).",
+    "mode": "group"
+  },
+  {
+    "id": "apple-cocoapods-cache",
+    "category": "xcode",
+    "name": "CocoaPods download cache",
+    "paths": [
+      "~/Library/Caches/CocoaPods"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Pod sources and podspecs downloaded by `pod install` (same as `pod cache clean --all`); the next pod install downloads what it needs again.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-cocoapods-master-repo",
+    "category": "xcode",
+    "name": "CocoaPods legacy master spec repo",
+    "paths": [
+      "~/.cocoapods/repos/master",
+      "~/.cocoapods/repos/cocoapods"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "Git clone of the whole public Specs repo, unused since CocoaPods 1.8 switched to the CDN (`pod repo remove master`); only re-cloned if a Podfile still declares the GitHub Specs source.",
+    "mode": "each",
+    "allow_git_repo": true
+  },
+  {
+    "id": "apple-cocoapods-trunk",
+    "category": "xcode",
+    "name": "CocoaPods trunk spec index",
+    "paths": [
+      "~/.cocoapods/repos/trunk"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "CDN index of public podspecs; pod install re-fetches the specs it needs lazily (slower first install). Private spec repos are left alone.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-device-logs",
+    "category": "xcode",
+    "name": "Device crash logs imported by Xcode",
+    "paths": [
+      "~/Library/Developer/Xcode/iOS Device Logs",
+      "~/Library/Developer/Xcode/watchOS Device Logs"
+    ],
+    "risk": "caution",
+    "method": "delete",
+    "process_guard": [
+      "Xcode"
+    ],
+    "note": "Crash and device logs copied from connected devices (Devices window). Devices purge their own crash logs, so these copies are often the only ones left: keep the ones you may still need to symbolicate; Xcode only re-imports logs still on a connected device.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-dvt-downloads",
+    "category": "xcode",
+    "name": "Xcode component downloads",
+    "paths": [
+      "~/Library/Developer/DVTDownloads/*"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "process_guard": [
+      "Xcode",
+      "xcodebuild"
+    ],
+    "note": "Staging area of Xcode component downloads (runtimes, Metal toolchain, personalization manifests); installed components are not affected, an interrupted download restarts.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-fastlane-caches",
+    "category": "xcode",
+    "name": "fastlane caches",
+    "paths": [
+      "~/Library/Caches/tools.fastlane",
+      "~/.fastlane/frameit"
+    ],
+    "risk": "moderate",
+    "method": "delete",
+    "note": "fastlane snapshot working files and frameit device frames; downloaded again when snapshot / frameit run. Session cookies (~/.fastlane/spaceship) are not touched.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-swiftpm-cache",
+    "category": "xcode",
+    "name": "Swift Package Manager cache",
+    "paths": [
+      "~/Library/Caches/org.swift.swiftpm"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "note": "Global SwiftPM repository & artifact cache (`swift package purge-cache`); packages are cloned again on the next resolve. Mirrors and registry settings (~/Library/org.swift.swiftpm) are not touched.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-xcode-caches",
+    "category": "xcode",
+    "name": "Xcode app caches",
+    "paths": [
+      "~/Library/Caches/com.apple.dt.*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Xcode"
+    ],
+    "note": "Caches of Xcode, xcodebuild and Instruments (~/Library/Caches/com.apple.dt.*); recreated automatically.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-xcode-dist-staging",
+    "category": "xcode",
+    "name": "Xcode export / distribution staging",
+    "paths": [
+      "$TMPDIR/XcodeDistPipeline.*",
+      "$TMPDIR/*.xcdistributionlogs"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Xcode",
+      "xcodebuild"
+    ],
+    "note": "Temporary copies and logs of Organizer › Distribute App / xcodebuild -exportArchive runs; recreated per export.",
+    "mode": "group",
+    "older_than": "24h0m0s"
+  },
+  {
+    "id": "apple-xcode-docs-cache",
+    "category": "xcode",
+    "name": "Xcode documentation cache",
+    "paths": [
+      "~/Library/Developer/Xcode/DocumentationCache/*",
+      "~/Library/Developer/Xcode/DocumentationIndex/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Xcode"
+    ],
+    "note": "Downloaded developer documentation and its search index; Xcode fetches them again when the documentation window is opened.",
+    "mode": "group"
+  },
+  {
+    "id": "apple-xcode-module-cache",
+    "category": "xcode",
+    "name": "Xcode shared module cache",
+    "paths": [
+      "~/Library/Developer/Xcode/DerivedData/*.noindex"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Xcode",
+      "xcodebuild"
+    ],
+    "note": "ModuleCache.noindex / SymbolCache.noindex shared by every project: precompiled clang & Swift modules, rebuilt by the next build (slower first build).",
+    "mode": "group"
+  },
+  {
+    "id": "apple-xcode-products",
+    "category": "xcode",
+    "name": "Xcode install products",
+    "paths": [
+      "~/Library/Developer/Xcode/Products/*"
+    ],
+    "risk": "safe",
+    "method": "delete",
+    "process_guard": [
+      "Xcode",
+      "xcodebuild"
+    ],
+    "note": "Output of Product › Build For › Installing / xcodebuild install; recreated by the next such build.",
+    "mode": "group"
+  }
+]

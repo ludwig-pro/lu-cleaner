@@ -23,10 +23,10 @@ import threading
 import time
 
 
-def fixture(base, packages):
+def fixture(base, packages, *, projects=12, try_clone=True):
     roots = []
     payload = b"bounded benchmark fixture\n" * 8
-    for n in range(12):
+    for n in range(projects):
         root = base / "roots" / f"r{n:02d}"
         root.mkdir(parents=True)
         (root / "package.json").write_text('{"private":true}')
@@ -47,6 +47,8 @@ def fixture(base, packages):
     flat.mkdir()
     for i in range(2048):
         (flat / f"f{i:04d}").write_bytes(payload)
+    if not try_clone:
+        return roots, False
     clone = subprocess.run(["/bin/cp", "-c", str(flat / "f0000"), str(flat / "clone")], capture_output=True)
     return roots, clone.returncode == 0
 
@@ -254,7 +256,7 @@ def main():
         env = dict(os.environ)
         for key in ("GOMAXPROCS", "GOFLAGS", "LU_WALKERS", "LU_NO_BULK", "LU_NO_CLONES", "LU_NO_CACHE", "XDG_CACHE_HOME", "LU_CLEANER_CONFIG"):
             env.pop(key, None)
-        env.update(HOME=str(base/"home"), XDG_CONFIG_HOME=str(base/"config"), LU_TRACE="1")
+        env.update(HOME=str(base/"home"), XDG_STATE_HOME=str(base/"home/.local/state"), XDG_CONFIG_HOME=str(base/"config"), LU_TRACE="1")
         Path(env["HOME"]).mkdir()
         config = Path(env["XDG_CONFIG_HOME"])/"lu-cleaner/config.toml"
         config.parent.mkdir(parents=True); config.write_text('roots = []\nworktree_roots = []\nmin_size = "0"\n')
@@ -267,6 +269,7 @@ def main():
             records = {"cold": [], "warm": [], "cancel": []}
             for _ in range(opts.samples):
                 shutil.rmtree(Path(env["HOME"])/"Library/Caches/lu-cleaner", ignore_errors=True)
+                (Path(env["XDG_STATE_HOME"])/"lu-cleaner/sizes-rust-v1.json").unlink(missing_ok=True)
                 for cache in ("cold", "warm"):
                     record, report = measure(args, env)
                     records[cache].append(record); all_reports.append(normalized(report))

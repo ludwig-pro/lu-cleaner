@@ -1,48 +1,32 @@
 ---
 title: Installation
-description: Install lu-cleaner on macOS with go install or from source, add a short alias, grant Full Disk Access, and update or uninstall it.
+description: Install lu-cleaner on macOS with Cargo or from source, add a short alias, grant Full Disk Access, and update or uninstall it.
 sidebar:
   order: 1
 ---
 
 import { Steps, LinkCard, CardGrid } from '@astrojs/starlight/components';
 
-lu-cleaner is a single Go binary. It installs no daemon, launch agent or background service, and it never asks for `sudo`. Its [configuration file](/lu-cleaner/reference/configuration/) and private application state are created when needed. Update backups live beside the executable.
+lu-cleaner is a single Rust binary. It installs no daemon, launch agent or background service, and it never asks for `sudo`. Its [configuration file](/lu-cleaner/reference/configuration/) and private application state are created when needed. Update backups live beside the executable.
 
 ## Requirements
 
 | Requirement | Details |
 | --- | --- |
 | **macOS 12 Monterey or later** | Apple Silicon or Intel. lu-cleaner is macOS-only: it relies on APFS, `getattrlistbulk`, `xcrun simctl` and the macOS layout of `~/Library`. |
-| **Go 1.25 or later** | Only needed to build and install the binary. |
+| **Stable Rust and Cargo** | Only needed to build and install the binary. |
 | **git** | Used by the worktree scanner (`git worktree list`, `git worktree remove`). Without it, worktrees are simply not scanned. The Xcode Command Line Tools provide it. |
 
 Everything else is optional: Xcode, Android Studio, Docker, Node.js version managers and AI tools are only inspected when they are installed.
 
-## Install with `go install`
-
-This is the recommended way:
+## Install with Cargo
 
 ```bash
-go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
-```
-
-Go places the binary in `$(go env GOPATH)/bin`, which is usually `~/go/bin` (or in `$GOBIN` if you set it). If your shell cannot find `lu-cleaner` afterwards, add that folder to your `PATH`:
-
-```bash
-echo 'export PATH="$PATH:$(go env GOPATH)/bin"' >> ~/.zshrc
-source ~/.zshrc
-```
-
-Check the installation:
-
-```bash
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git lu-cleaner
 lu-cleaner version
 ```
 
-:::note
-A binary built by `go install` reports its version as `dev`, because the version string is injected at build time by the Makefile. Everything else behaves the same.
-:::
+Cargo installs into `~/.cargo/bin` by default. Add this directory to your `PATH` if needed.
 
 ## Build from source
 
@@ -57,14 +41,14 @@ Use this to try an unreleased change or to contribute.
    cd lu-cleaner
    ```
 
-2. Build `bin/lu-cleaner`. The version is taken from `git describe`:
+2. Build `bin/lu-cleaner`. The development version comes from `Cargo.toml`.
 
    ```bash
    make build
    ./bin/lu-cleaner scan --summary
    ```
 
-3. Install it into `$(go env GOPATH)/bin`:
+3. Install it into `~/.cargo/bin`:
 
    ```bash
    make install
@@ -124,19 +108,13 @@ LU_NO_UPDATE=1 lu-cleaner
 
 Export `LU_NO_UPDATE=1` in your shell configuration to keep checks disabled. Any nonempty value disables checks.
 
-Direct release binaries and stable tagged `go install` binaries are supported when their executable and directory belong to you and have safe permissions. The prompt warns that updating a `go install` binary replaces it with the precompiled GitHub release. Unknown development builds, prereleases, symlinks and package-managed paths are skipped. You can continue using your original installation method.
+Directly installed stable binaries in a directory you own are eligible. Development builds and symlinks skip the check.
 
 The updater downloads only the official release archive and its `checksums.txt`, verifies SHA-256, and validates the universal macOS executable before installation. This verifies integrity against the release account, not an independent publisher signature. Downloads are limited to 60 seconds. Failures before replacement leave the executable intact; cleanup still runs.
 
 Before replacing the executable atomically, lu-cleaner creates a unique, verified `.lu-cleaner-backup-*` in the same directory. Its exact path is printed after success. The current invocation continues with its original version. The next invocation runs the new version. Backups are never removed automatically. If directory synchronization fails after replacement, the updater reports that the update is installed with uncertain durability and keeps the backup. It does not overwrite the installed executable with an automatic rollback.
 
 The check timestamp and cross-process locks live in `$XDG_STATE_HOME/lu-cleaner/update`, or `~/.local/state/lu-cleaner/update` by default. They contain no release cache, executable path or credential. Two lu-cleaner processes coordinate checks and installations. Other programs running as your user can still change your writable executable between its final check and replacement.
-
-To update manually with Go, run the same installation command again:
-
-```bash
-go install github.com/ludwig-pro/lu-cleaner/cmd/lu-cleaner@latest
-```
 
 From a clone, pull and reinstall:
 
