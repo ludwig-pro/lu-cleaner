@@ -56,4 +56,8 @@ digest=$(shasum -a 256 "dist/$archive" | cut -d' ' -f1)
 for file in install.sh lu-cleaner.rb; do
   sed -e "s|@URL@|$url|g" -e "s|@VERSION@|$version|g" -e "s|@SHA256@|$digest|g" "packaging/$file.in" > "dist/$file"
 done
+if [[ "${GITHUB_REF_NAME:-}" == "v0.6.0+build.1" ]]; then
+  awk '{ print } /^  license / { print "  revision 1" }' dist/lu-cleaner.rb > "$work/revised.rb"
+  mv "$work/revised.rb" dist/lu-cleaner.rb
+fi
 (cd dist && shasum -a 256 "$archive" "$pkg" install.sh lu-cleaner.rb > checksums.txt && shasum -a 256 -c checksums.txt)

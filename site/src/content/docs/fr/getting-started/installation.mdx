@@ -123,7 +123,7 @@ Toutes les commandes lancées depuis ce terminal bénéficient de l'accès compl
 | `lu-cleaner update --off` | Désactiver les vérifications automatiques |
 | `lu-cleaner update --auto` | Réactiver les mises à jour automatiques |
 
-Avec **Homebrew**, la CLI délègue la mise à jour à `brew upgrade --formula ludwig-pro/tap/lu-cleaner` et respecte les versions épinglées. Avec **le .pkg ou le script**, elle compare le SHA-256 de l’archive à la somme publiée et au commit de la formule signé par GitHub Actions. Elle vérifie les deux architectures et la signature macOS, conserve une sauvegarde puis remplace l’exécutable de manière atomique. La confiance repose sur GitHub et le dépôt de publication.
+Avec **Homebrew**, la CLI délègue la mise à jour à `brew upgrade --formula ludwig-pro/tap/lu-cleaner` et respecte les versions épinglées. Avec **le .pkg ou le script**, elle compare le SHA-256 de l’archive à la somme publiée et au commit de la formule créé par GitHub Actions et signé par GitHub. Elle vérifie les deux architectures et la signature macOS, conserve une sauvegarde puis remplace l’exécutable de manière atomique. La confiance repose sur GitHub et le dépôt de publication.
 
 `scan`, `doctor`, les simulations, les scripts, les sorties JSON, la CI et les exécutions en tant que root ne déclenchent aucune mise à jour automatique. Pour suspendre la vérification une fois, lancez `LU_NO_UPDATE=1 lu-cleaner`. Les préférences sont enregistrées dans le dossier `update` de l’état privé.
 
