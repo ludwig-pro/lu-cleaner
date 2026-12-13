@@ -140,9 +140,10 @@ fn run(c: &Cli) -> Result<()> {
     rayon::ThreadPoolBuilder::new()
         .num_threads(s.workers)
         .build_global()?;
-    if let Err(e) = state::start(&s.home, c, &s) {
-        eprintln!("diagnostics unavailable: {e}")
-    }
+    let reporter = state::start(&s.home, c, &s).unwrap_or_else(|e| {
+        eprintln!("diagnostics unavailable: {e}");
+        None
+    });
     if cancelled() {
         return Ok(());
     }
@@ -173,14 +174,15 @@ fn run(c: &Cli) -> Result<()> {
         eprintln!("Scanning…")
     }
     let report = scan::collect(c, &s)?;
-    if c.cleaning() {
-        return clean::clean(c, &s, &report.items, None);
-    }
-    if c.picker() {
-        if let Some(selected) = ui::pick(c, &s, &report)? {
-            return clean::clean(c, &s, &report.items, Some(&selected));
-        }
-        return Ok(());
-    }
-    report.display(c, &s)
+    let picked = if c.cleaning() {
+        None
+    } else if c.picker() {
+        let Some(selected) = ui::pick(c, &s, &report)? else {
+            return Ok(());
+        };
+        Some(selected)
+    } else {
+        return report.display(c, &s);
+    };
+    clean::clean(c, &s, &report.items, picked.as_ref(), reporter.as_ref())
 }

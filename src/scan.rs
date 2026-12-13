@@ -166,8 +166,10 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         if let Some(reason) = warning {
             it.report(reason)
         }
-        if it.cleanable && it.warn.is_empty() && procs.busy(it) {
-            it.warn = "project or app in use, or process state unavailable".into()
+        if it.cleanable && it.warn.is_empty() {
+            if let Some(reason) = procs.busy_reason(it) {
+                it.warn = reason
+            }
         }
         it.finish(s, now);
     }

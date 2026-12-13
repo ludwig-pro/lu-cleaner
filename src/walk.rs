@@ -177,18 +177,27 @@ pub(crate) fn entries(
 }
 
 fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io::Result<()> {
+    // Detect bare repositories like SwiftPM's mirrors using the entries already
+    // read for this directory. The cleanup guard checks again before removal.
+    let (mut head, mut objects, mut refs) = (false, false, false);
     let errors = entries(dir, |name, e| {
         if e.dir && e.dev != dev {
             return;
         }
         if name == ".git" {
             acc.stat.checkout = true
+        } else if e.dir {
+            objects |= name == "objects";
+            refs |= name == "refs";
+        } else if e.regular && name == "HEAD" {
+            head = true
         }
         if e.dir && !e.cloud {
             stack.push(dir.join(name))
         }
         acc.push(e);
     })?;
+    acc.stat.checkout |= head && objects && refs;
     acc.stat.errors += errors;
     Ok(())
 }
@@ -270,6 +279,22 @@ pub fn measure(path: &Path, parallel: bool) -> io::Result<Stats> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recognizes_bare_repositories_only_within_one_directory() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = root.path().join("repositories/package");
+        fs::create_dir_all(repo.join("objects")).unwrap();
+        fs::create_dir_all(repo.join("refs")).unwrap();
+        fs::write(root.path().join("HEAD"), "unrelated").unwrap();
+        for parallel in [false, true] {
+            assert!(!measure(root.path(), parallel).unwrap().checkout);
+        }
+        fs::write(repo.join("HEAD"), "ref: refs/heads/main").unwrap();
+        for parallel in [false, true] {
+            assert!(measure(root.path(), parallel).unwrap().checkout);
+        }
+    }
+
     #[test]
     fn links_and_shared_streams() {
         let mut a = Acc::default();

@@ -22,8 +22,11 @@ pub mod apple {
     use crate::{config, events, model::Stamp, state, walk::Stats};
     use serde::{Deserialize, Serialize};
     use std::{collections::HashMap, io::Read, path::PathBuf};
+    // Older measurements only recognized .git entries, missing bare repositories.
+    const MEASUREMENT_VERSION: u8 = 2;
     #[derive(Serialize, Deserialize)]
     pub struct Cache {
+        measurement_version: u8,
         since: u64,
         uuid: [u8; 16],
         rows: HashMap<PathBuf, (Stats, Stamp)>,
@@ -36,6 +39,7 @@ pub mod apple {
                 return None;
             }
             let mut fresh = Self {
+                measurement_version: MEASUREMENT_VERSION,
                 since,
                 uuid,
                 rows: HashMap::new(),
@@ -46,7 +50,12 @@ pub mod apple {
                 let mut data = Vec::new();
                 file.take(16 << 20).read_to_end(&mut data).ok()?;
                 let mut old: Self = serde_json::from_slice(&data).ok()?;
-                if old.since == 0 || since < old.since || old.uuid != uuid || old.rows.is_empty() {
+                if old.measurement_version != MEASUREMENT_VERSION
+                    || old.since == 0
+                    || since < old.since
+                    || old.uuid != uuid
+                    || old.rows.is_empty()
+                {
                     return None;
                 }
                 let changes = events::changes(&dir, old.since)?;

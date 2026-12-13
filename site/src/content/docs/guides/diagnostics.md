@@ -44,13 +44,14 @@ The free Developer plan provides a [30-day lookback for event details](https://s
 | Command name, eco/fast mode, fixed component and error code | Arguments, project names, roots, Git URLs, personal paths |
 | Fixed internal error code | Panic message, environment, local variables, logs |
 | ID for this individual error event | File contents, SQLite data, AI conversations, cleanup history |
-The HTTPS recipient sees the connection IP address. With consent, an internal Rust panic can write a local report and trigger one upload attempt with a two-second timeout. There is no offline queue. The local report expires after seven days on the next diagnostics access.
+
+The HTTPS recipient sees the connection IP address. With consent, a Rust panic produces an `internal_panic` report. A cleanup with one or more failed operations produces one `cleanup_failed` report. Safety skips, dry runs and cancellations do not trigger cleanup reports. The CLI saves each report locally and attempts one upload with a two-second timeout. There is no offline queue. The local report expires after seven days on the next diagnostics access.
 
 ## Limits and failures
 
 A sudden termination or system failure can prevent report creation. Rescan before resuming cleanup after an internal error.
 
-Local cleanup history is separate and stays on the machine. The CLI keeps one current and one previous file of up to 5 MiB each. A failed history write produces a warning.
+Use `lu-cleaner history` to see which operations succeeded or failed and why. The history stays on your machine, even when reporting is enabled. Its JSON output includes local paths, so avoid sharing it publicly. The CLI keeps one current and one previous file of up to 5 MiB each. A failed history write produces a warning.
 
 ## Configuring the receiver
 

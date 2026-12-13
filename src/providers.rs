@@ -119,10 +119,12 @@ const SOURCES: &[Source] = sources! {
     }
     "system" "langs" "brew,go,cargo" {
         "homebrew-cache" Moderate false "Library/Caches/Homebrew";
-        "go-build-cache" Safe false "Library/Caches/go-build";
-        "go-module-cache" Moderate false "go/pkg/mod";
         "rustup-toolchain" Caution true ".rustup/toolchains/*";
         "rbenv-ruby" Caution true ".rbenv/versions/*";
+    }
+    "system" "langs" "go" {
+        "go-build-cache" Safe false "Library/Caches/go-build";
+        "go-module-cache" Moderate false "go/pkg/mod";
     }
     "system" "containers" "Docker,colima,limactl" {
         "colima-vm" Never false ".colima/*/diffdisk";
@@ -342,4 +344,33 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     }
     items.extend(devices);
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{cli::Cli, system::Processes};
+    use clap::Parser;
+
+    #[test]
+    fn go_caches_ignore_unrelated_package_managers() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "-k", "go-build-cache,go-module-cache"]);
+        let s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        for dir in ["Library/Caches/go-build", "go/pkg/mod"] {
+            fs::create_dir_all(s.home.join(dir)).unwrap();
+        }
+        let items = scan(&s, &Guard::new(&s).unwrap(), crate::now());
+        assert_eq!(items.len(), 2);
+        let mut procs = Processes {
+            valid: true,
+            names: vec!["cargo".into(), "brew".into()],
+            ..Default::default()
+        };
+        assert!(items.iter().all(|it| procs.busy_reason(it).is_none()));
+        procs.names.push("go".into());
+        for item in &items {
+            assert_eq!(procs.busy_reason(item).as_deref(), Some("go is running"));
+        }
+    }
 }

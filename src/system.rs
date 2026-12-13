@@ -179,16 +179,24 @@ impl Processes {
         }
         s
     }
-    pub fn busy(&self, it: &crate::model::Item) -> bool {
-        !self.valid
-            || self.names.iter().any(|n| {
-                it.process_guard
-                    .iter()
-                    .any(|guard| n.eq_ignore_ascii_case(guard))
+    pub fn busy_reason(&self, it: &crate::model::Item) -> Option<String> {
+        if !self.valid {
+            return Some("process list unavailable".into());
+        }
+        if let Some(app) = it.process_guard.iter().find(|guard| {
+            self.names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(guard))
+        }) {
+            return Some(format!("{app} is running"));
+        }
+        self.cwd
+            .iter()
+            .chain(&self.exe)
+            .any(|path| {
+                it.targets().any(|p| path.starts_with(p))
+                    || it.project.as_ref().is_some_and(|p| path.starts_with(p))
             })
-            || self.cwd.iter().chain(&self.exe).any(|cwd| {
-                it.targets().any(|p| cwd.starts_with(p))
-                    || it.project.as_ref().is_some_and(|p| cwd.starts_with(p))
-            })
+            .then(|| "a process is using this directory or project".into())
     }
 }

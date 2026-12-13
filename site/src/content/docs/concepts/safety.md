@@ -48,6 +48,8 @@ For each selected item, the executor runs these checks. The first one that fails
 
 With `--dry-run` (`-n`), all of these checks run for real, the worktree rules included, and nothing is executed after them, so the plan you see includes the skips you would get. Only git's own refusals at removal time cannot be previewed.
 
+For a permanent deletion of the DotSlash cache, lu-cleaner can grant the owner write access to nonempty read-only directories inside the verified cache, including its root. It checks ownership and directory identity first. If deletion fails, it tries to restore the original permissions on surviving directories. Dry runs and Trash moves leave permissions unchanged.
+
 ## The safety guard
 
 The guard is the last line of defence. Its rules are hard-coded and independent from the catalog and the scanners. Scanners consult it too, so protected paths never appear in the list in the first place. Like APFS, paths are compared case-insensitively and regardless of Unicode normalization: `~/Dev` and `~/dev`, or a name typed with a composed `é` and the same name stored decomposed by Finder, are the same path.

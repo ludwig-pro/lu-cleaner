@@ -110,7 +110,7 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         return vec![];
     }
     let mut paths = Vec::new();
-    let mut seen = HashSet::new();
+    let mut selected = HashSet::new();
     let age = e
         .older_than
         .split('h')
@@ -136,7 +136,6 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         };
         for p in found {
             if g.protected(&p)
-                || !seen.insert(p.clone())
                 || e.exclude
                     .iter()
                     .any(|x| glob::Pattern::new(x).is_ok_and(|v| v.matches(&label(&p))))
@@ -153,7 +152,9 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             if age > 0 && now.saturating_sub(mt) < age {
                 continue;
             }
-            paths.push(p)
+            if selected.insert(p.clone()) {
+                paths.push(p)
+            }
         }
     }
     paths.sort_by_cached_key(|p| std::cmp::Reverse(modified(p)));
@@ -162,8 +163,16 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     } else {
         0
     };
+    for kept in paths.drain(..keep.min(paths.len())) {
+        selected.remove(&kept);
+    }
+    if e.mode == "group" && !e.files {
+        // Chrome's */GPUCache can be inside GPUPersistentCache. Measuring or
+        // removing both counts bytes twice and invalidates the second stamp.
+        paths.retain(|p| !p.ancestors().skip(1).any(|a| selected.contains(a)));
+    }
     let mut items: Vec<Item> = Vec::new();
-    for p in paths.into_iter().skip(keep) {
+    for p in paths {
         if e.mode == "group" && !items.is_empty() {
             let it = &mut items[0];
             if let Some(first) = it.path.take() {

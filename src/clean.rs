@@ -2,7 +2,7 @@ use crate::{
     cli::{Cli, Risk},
     config::Settings,
     guard::{checkout, no_links, Guard},
-    model::{human, stamp, Item},
+    model::{human, stamp, Item, Stamp},
     system::{disk, run, Processes},
     walk,
 };
@@ -12,13 +12,124 @@ use std::{
     collections::HashSet,
     ffi::CString,
     fs,
-    os::unix::{ffi::OsStrExt, fs::MetadataExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     process::Command,
     time::Instant,
 };
 
-fn verify_tree(root: &Path, worktree: bool) -> Result<()> {
+struct ReadOnlyDir {
+    path: PathBuf,
+    original: fs::Metadata,
+}
+
+impl ReadOnlyDir {
+    // Chmod the verified directory by descriptor. Never change a file (which
+    // might be hard-linked outside the cache), a symlink, or a replacement.
+    fn set_writable(&self, writable: bool) -> Result<()> {
+        ensure!(no_links(&self.path), "target changed");
+        #[cfg(target_os = "macos")]
+        let flags = libc::O_NOFOLLOW_ANY;
+        #[cfg(not(target_os = "macos"))]
+        let flags = libc::O_NOFOLLOW;
+        let dir = fs::File::options()
+            .read(true)
+            .custom_flags(flags | libc::O_DIRECTORY)
+            .open(&self.path)?;
+        let m = dir.metadata()?;
+        let old = &self.original;
+        ensure!(
+            m.dev() == old.dev()
+                && m.ino() == old.ino()
+                && m.uid() == unsafe { libc::geteuid() }
+                && !walk::dataless(&m)
+                && m.mode()
+                    == if writable {
+                        old.mode()
+                    } else {
+                        old.mode() | 0o200
+                    },
+            "target changed"
+        );
+        let mut permissions = old.permissions();
+        if writable {
+            ensure!(
+                m.ctime() == old.ctime() && m.ctime_nsec() == old.ctime_nsec(),
+                "target changed"
+            );
+            permissions.set_mode(old.mode() | 0o200);
+        }
+        dir.set_permissions(permissions)?;
+        Ok(())
+    }
+}
+
+fn remove_directory(root: &Path, expected: &Stamp, readonly: &[ReadOnlyDir]) -> Result<()> {
+    let mut changed = Vec::new();
+    let result = (|| {
+        // Prepare descendants first so an intentional root ctime change
+        // happens immediately before removal.
+        for dir in readonly.iter().rev().filter(|d| d.path.starts_with(root)) {
+            ensure!(!crate::cancelled(), "interrupted");
+            dir.set_writable(true)?;
+            changed.push(dir);
+        }
+        if let Some(last) = changed.last() {
+            let current = stamp(root).context("target changed")?;
+            ensure!(
+                no_links(root)
+                    && current.dev == expected.dev
+                    && current.ino == expected.ino
+                    && (last.path == root || current.ctime == expected.ctime),
+                "target changed"
+            );
+        }
+        fs::remove_dir_all(root)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        for dir in changed.into_iter().rev() {
+            let _ = dir.set_writable(false);
+        }
+    }
+    result
+}
+
+#[test]
+fn replaced_cache_directory_aborts_and_restores_earlier_permissions() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().canonicalize().unwrap();
+    let cache = home.join("dotslash");
+    for path in [cache.join("a"), cache.join("b")] {
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("tool"), b"binary").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    let mut readonly = Vec::new();
+    verify_tree(&cache, false, Some(&mut readonly)).unwrap();
+    assert_eq!(readonly.len(), 2);
+    let outside = home.join("outside");
+    let expected = stamp(&cache).unwrap();
+    fs::set_permissions(&readonly[0].path, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::rename(&readonly[0].path, &outside).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o555)).unwrap();
+    std::os::unix::fs::symlink(&outside, &readonly[0].path).unwrap();
+    assert!(remove_directory(&cache, &expected, &readonly).is_err());
+    for path in [&readonly[1].path, &outside] {
+        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o555);
+        assert!(path.join("tool").exists());
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+fn verify_tree(
+    root: &Path,
+    worktree: bool,
+    mut readonly: Option<&mut Vec<ReadOnlyDir>>,
+) -> Result<()> {
     let first = root.symlink_metadata()?;
     if !first.is_dir() {
         return Ok(());
@@ -31,7 +142,27 @@ fn verify_tree(root: &Path, worktree: bool) -> Result<()> {
             dir == root && worktree || !checkout(&dir),
             "contains a nested repository"
         );
-        for child in fs::read_dir(&dir)? {
+        let mut children = fs::read_dir(&dir)?.peekable();
+        if let Some(dirs) = readonly
+            .as_deref_mut()
+            .filter(|_| children.peek().is_some())
+        {
+            let m = dir.symlink_metadata()?;
+            ensure!(m.is_dir() && m.dev() == first.dev(), "directory changed");
+            ensure!(
+                m.uid() == unsafe { libc::geteuid() },
+                "cache directory owned by another user"
+            );
+            if m.mode() & 0o200 == 0 {
+                dirs.push(ReadOnlyDir {
+                    path: dir.clone(),
+                    original: m,
+                });
+            } else {
+                ensure!(writable_dir(&dir)?, "cache directory is not writable");
+            }
+        }
+        for child in children {
             let child = child?;
             let m = child.metadata()?;
             ensure!(
@@ -74,9 +205,19 @@ fn exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
         Err(std::io::Error::last_os_error())
     }
 }
+fn writable_dir(path: &Path) -> Result<bool> {
+    let name = CString::new(path.as_os_str().as_bytes())?;
+    Ok(unsafe { libc::access(name.as_ptr(), libc::W_OK | libc::X_OK) } == 0)
+}
 fn trash(p: &Path, h: &Path, dry: bool) -> Result<()> {
     let dest = h.join(".Trash");
     ensure!(!p.starts_with(&dest), "already in Trash");
+    // Moving a directory to a different parent requires updating its '..'.
+    #[cfg(target_os = "linux")]
+    ensure!(
+        !p.is_dir() || writable_dir(p)?,
+        "read-only directory cannot be moved to Trash"
+    );
     if !dest.try_exists()? {
         if dry {
             return Ok(());
@@ -128,10 +269,12 @@ fn verify_simulator(root: &Path, id: &str) -> Result<()> {
     ensure!(valid, "simulator state or location changed");
     Ok(())
 }
-fn verify(it: &Item, c: &Cli, s: &Settings, guard: &Guard) -> Result<()> {
+fn verify(it: &Item, c: &Cli, s: &Settings, guard: &Guard) -> Result<Vec<ReadOnlyDir>> {
+    let mut readonly = Vec::new();
     if it.method == "command" && it.kind.starts_with("docker-") {
         ensure!(!s.trash && it.cleanable, "cannot move engine data to Trash");
-        return crate::docker::verify(it);
+        crate::docker::verify(it)?;
+        return Ok(readonly);
     }
     guard.check(s, it)?;
     if let Some(id) = it.meta.get("udid") {
@@ -155,10 +298,11 @@ fn verify(it: &Item, c: &Cli, s: &Settings, guard: &Guard) -> Result<()> {
         "cannot move commands or worktrees to Trash"
     );
     ensure!(!it.require_force || c.force, "requires --force");
-    ensure!(
-        c.force || !Processes::read().busy(it),
-        "process in use or unavailable"
-    );
+    if !c.force {
+        if let Some(reason) = Processes::read().busy_reason(it) {
+            bail!(reason)
+        }
+    }
     for (i, p) in it.targets().enumerate() {
         if it.provider == "artifacts" {
             crate::artifacts::recheck(it, p)?
@@ -173,12 +317,23 @@ fn verify(it: &Item, c: &Cli, s: &Settings, guard: &Guard) -> Result<()> {
                 "database is in use"
             );
         }
-        verify_tree(p, it.method == "worktree")?;
+        if it.method == "delete" {
+            // Check every parent in the group before deleting any children.
+            let parent = p.parent().context("missing target parent")?;
+            ensure!(
+                writable_dir(parent)?,
+                "parent directory is read-only or inaccessible"
+            );
+        }
+        let dotslash = !s.trash && it.method == "delete" && it.kind == "js-dotslash-cache";
+        verify_tree(
+            p,
+            it.method == "worktree",
+            dotslash.then_some(&mut readonly),
+        )?;
         let current = walk::measure(p, true)?;
-        ensure!(
-            current.errors == 0 && Some(&current) == it.stats.get(i),
-            "tree changed or incomplete since scan"
-        );
+        ensure!(current.errors == 0, "could not recheck every entry");
+        ensure!(Some(&current) == it.stats.get(i), "tree changed since scan");
     }
     match it.method.as_str() {
         "worktree" => crate::worktrees::remove(it, c.force, true)?,
@@ -187,17 +342,23 @@ fn verify(it: &Item, c: &Cli, s: &Settings, guard: &Guard) -> Result<()> {
             verify_simulator(it.first(), arg)?
         }
         "delete" => {
-            if s.trash {
-                for p in it.targets() {
+            // Walking a large group can take time. Recheck all roots before
+            // changing the first one, then each again at the actual operation.
+            for (p, expected) in it.targets().zip(&it.stamps) {
+                ensure!(
+                    no_links(p) && stamp(p).as_ref() == Some(expected),
+                    "target changed since scan"
+                );
+                if s.trash {
                     trash(p, &s.home, true)?
                 }
             }
         }
         _ => bail!("unsupported cleanup operation"),
     }
-    Ok(())
+    Ok(readonly)
 }
-fn execute(c: &Cli, s: &Settings, it: &Item) -> Result<()> {
+fn execute(c: &Cli, s: &Settings, it: &Item, readonly: &[ReadOnlyDir]) -> Result<()> {
     if c.dry_run {
         return Ok(());
     }
@@ -212,14 +373,15 @@ fn execute(c: &Cli, s: &Settings, it: &Item) -> Result<()> {
         "delete" => {
             for (i, p) in it.targets().enumerate() {
                 ensure!(!crate::cancelled(), "interrupted");
+                let expected = it.stamps.get(i).context("missing target stamp")?;
                 ensure!(
-                    no_links(p) && stamp(p).as_ref() == it.stamps.get(i),
+                    no_links(p) && stamp(p).as_ref() == Some(expected),
                     "target changed"
                 );
                 if s.trash {
                     trash(p, &s.home, false)?
                 } else if p.is_dir() {
-                    fs::remove_dir_all(p)?
+                    remove_directory(p, expected, readonly)?
                 } else {
                     fs::remove_file(p)?
                 }
@@ -234,11 +396,13 @@ pub fn clean(
     s: &Settings,
     items: &[Item],
     picked: Option<&HashSet<String>>,
+    reporter: Option<&crate::state::Reporter>,
 ) -> Result<()> {
     let start = Instant::now();
     let before = disk(&s.home);
     let mut results = Vec::new();
-    let mut failed = false;
+    let mut failed = 0;
+    let mut skipped = 0;
     let mut estimate = 0;
     let mut trashed = 0;
     let mut plan: Vec<_> = items
@@ -268,31 +432,30 @@ pub fn clean(
         } else {
             &it.method
         };
-        let check = verify(it, c, s, &Guard::new(s)?);
         let mut freed = 0;
         let mut moved = 0;
-        let mut message = String::new();
-        let status = if let Err(e) = check {
-            message = e.to_string();
-            "skipped"
-        } else if let Err(e) = execute(c, s, it) {
-            message = e.to_string();
-            failed = true;
-            "failed"
-        } else {
-            covered.extend(it.targets().cloned());
-            if s.trash {
-                moved = it.size;
-                trashed += moved
-            } else {
-                freed = it.freed;
-                estimate += freed
+        let (status, message) = match verify(it, c, s, &Guard::new(s)?) {
+            Err(e) => {
+                skipped += 1;
+                ("skipped", e.to_string())
             }
-            if c.dry_run {
-                "dry-run"
-            } else {
-                "done"
-            }
+            Ok(readonly) => match execute(c, s, it, &readonly) {
+                Err(e) => {
+                    failed += 1;
+                    ("failed", e.to_string())
+                }
+                Ok(()) => {
+                    covered.extend(it.targets().cloned());
+                    if s.trash {
+                        moved = it.size;
+                        trashed += moved
+                    } else {
+                        freed = it.freed;
+                        estimate += freed
+                    }
+                    (if c.dry_run { "dry-run" } else { "done" }, String::new())
+                }
+            },
         };
         if !c.json {
             println!(
@@ -318,12 +481,18 @@ pub fn clean(
         )?
     } else {
         println!(
-            "{} items · {} estimated freed · {} to Trash",
-            results.len(),
+            "{} {} · {skipped} skipped · {failed} failed · {} estimated freed · {} to Trash",
+            results.len() - skipped - failed,
+            if c.dry_run { "dry-run" } else { "done" },
             human(estimate),
             human(trashed)
         )
     }
-    ensure!(!failed, "cleanup failed");
+    if failed > 0 {
+        if let Some(reporter) = reporter {
+            reporter.report(crate::state::Fault::CleanupFailed);
+        }
+        bail!("cleanup failed for {failed} of {} items", results.len());
+    }
     Ok(())
 }
