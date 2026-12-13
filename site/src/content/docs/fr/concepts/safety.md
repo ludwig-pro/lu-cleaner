@@ -48,6 +48,8 @@ Pour chaque élément sélectionné, l'exécuteur effectue ces vérifications. L
 
 Avec `--dry-run` (`-n`), toutes ces vérifications s'exécutent réellement, règles des worktrees comprises, et rien n'est exécuté ensuite : le plan que vous voyez inclut donc les éléments qui seraient ignorés. Seuls les refus de git lui-même au moment de la suppression ne peuvent pas être prévus.
 
+Lors d’une suppression définitive du cache DotSlash, lu-cleaner peut rendre les dossiers non vides du cache accessibles en écriture à leur propriétaire, y compris le dossier racine. Il vérifie d’abord leur identité et leur propriétaire. Si la suppression échoue, il tente de rétablir les permissions initiales des dossiers restants. Les simulations et les déplacements vers la corbeille conservent les permissions.
+
 ## Le garde-fou de sécurité
 
 Le garde-fou est la dernière ligne de défense. Ses règles sont codées en dur et indépendantes du catalogue et des scanners. Les scanners le consultent aussi, si bien que les chemins protégés n'apparaissent même pas dans la liste. Comme sur APFS, les chemins sont comparés sans tenir compte de la casse ni de la normalisation Unicode : `~/Dev` et `~/dev`, ou un nom tapé avec un `é` composé et le même nom enregistré sous forme décomposée par le Finder, sont le même chemin.

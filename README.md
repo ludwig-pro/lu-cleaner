@@ -59,7 +59,7 @@ Alternatively, download the [universal .pkg](https://github.com/ludwig-pro/lu-cl
 Build the tagged release with Cargo using the following command.
 
 ```bash
-cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.7.1 lu-cleaner
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.7.2 lu-cleaner
 ```
 
 Official binaries **update automatically by default** during interactive sessions, at most once per 24 hours. Homebrew upgrades go through Homebrew. Direct updates verify the release digest against the signed tap commit, check the executable and keep a backup. Run `lu-cleaner update --status`, choose `--prompt`, `--off` or `--auto`, or use `--rollback` after a direct upgrade. Reports and simulations skip automatic checks. Cargo and local builds stay under your control.

@@ -44,13 +44,14 @@ Le forfait Developer gratuit fournit [30 jours d'historique détaillé des évé
 | Nom de commande, mode eco/fast, composant et code d'erreur fixes | Arguments, noms de projets, racines, URL Git, chemins personnels |
 | Code fixe de panne interne | Texte de la panne, environnement, variables locales, logs |
 | Identifiant de cet événement uniquement | Contenus de fichiers, bases SQLite, conversations IA, historique de nettoyage |
-Le destinataire HTTPS voit l’adresse IP de la connexion. Les rapports sont facultatifs. Après accord, une erreur interne de Rust peut déclencher l’écriture d’un rapport local et une tentative d’envoi avec un délai de deux secondes. La CLI ne garde aucune file d’envoi. Le rapport expire après sept jours, lors du prochain accès aux diagnostics.
+
+Le destinataire HTTPS voit l’adresse IP de la connexion. Avec votre accord, une panne interne de Rust génère un rapport `internal_panic`. Si une ou plusieurs opérations de nettoyage échouent, la CLI génère un seul rapport `cleanup_failed`. Les éléments ignorés par sécurité, les simulations et les annulations ne déclenchent aucun rapport de nettoyage. La CLI enregistre le rapport localement et tente de l’envoyer une seule fois avec un délai de deux secondes. Elle ne garde aucune file d’envoi. Le rapport expire après sept jours, lors du prochain accès aux diagnostics.
 
 ## Limites et erreurs
 
 Une interruption brutale du processus ou une panne du système peut empêcher la création du rapport. En cas d’erreur, relancez un scan avant de reprendre un nettoyage.
 
-L’historique des nettoyages est distinct et reste sur la machine. La CLI conserve un fichier courant et un précédent de 5 Mio maximum chacun. Une erreur d’écriture affiche un avertissement.
+Utilisez `lu-cleaner history` pour voir les opérations réussies et le motif des échecs. Cet historique reste sur votre machine, même si les rapports sont activés. Sa sortie JSON contient des chemins locaux, évitez de la publier. La CLI conserve un fichier courant et un précédent de 5 Mio maximum chacun. Une erreur d’écriture affiche un avertissement.
 
 ## Brancher le destinataire
 

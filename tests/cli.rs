@@ -270,6 +270,80 @@ fn inspection_and_diagnostics_are_read_only() {
 }
 
 #[test]
+fn cleanup_distinguishes_failures_from_skips_and_keeps_details_local() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    // Only the fixture executable is on PATH. Verification succeeds, the
+    // actual operation fails, and a separate file cleanup can still finish.
+    let docker = h.write(
+        "bin/docker",
+        r#"#!/bin/sh
+case "$*" in
+    "context show") echo private-context ;;
+    "context inspect "*) echo unix:///private/socket ;;
+    *"system df "*) echo '{"Type":"Build Cache","Reclaimable":"1GB"}' ;;
+    *) exit 1 ;;
+esac
+"#,
+    );
+    fs::set_permissions(docker, fs::Permissions::from_mode(0o700)).unwrap();
+    let dsn = "https://public@example.invalid/42";
+    let run = |args: &[&str]| {
+        h.command()
+            .env("PATH", h.path("bin"))
+            .env("LU_DIAGNOSTICS_DSN", dsn)
+            // An unsupported proxy scheme makes curl fail without sending data.
+            .env("https_proxy", "disabled://127.0.0.1")
+            .args(["--yes", "-k", "docker-build-cache,js-dotslash-cache"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let skipped = run(&["--trash"]);
+    assert!(skipped.status.success());
+    assert!(String::from_utf8_lossy(&skipped.stdout).contains("0 done · 1 skipped · 0 failed"));
+    let cache = h.write("Library/Caches/dotslash/file", "test");
+    let dry = run(&["--dry-run"]);
+    assert!(dry.status.success());
+    assert!(cache.exists());
+    assert_eq!(h.json(&["history"])["total"], 0);
+
+    let failed = run(&[]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&failed.stdout).contains("1 done · 0 skipped · 1 failed"));
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("cleanup failed for 1 of 2 items"));
+    assert!(!cache.exists());
+    assert_eq!(h.json(&["history"])["total"], 2);
+    let history = h.run(&["history"]);
+    assert!(String::from_utf8_lossy(&history.stdout).contains("command failed"));
+    let report = h.path(".local/state/lu-cleaner/diagnostics/last-report.json");
+    assert!(!report.exists());
+
+    let enabled = h
+        .command()
+        .env("LU_DIAGNOSTICS_DSN", dsn)
+        .args(["diagnostics", "enable", "--accept-notice", "2026-10-03.2"])
+        .output()
+        .unwrap();
+    assert!(enabled.status.success());
+    assert!(run(&["--trash"]).status.success());
+    assert!(run(&["--dry-run"]).status.success());
+    assert!(!report.exists());
+    let failed = run(&["--json"]);
+    assert_eq!(failed.status.code(), Some(1));
+    let result: Value = serde_json::from_slice(&failed.stdout).unwrap();
+    assert_eq!(result["results"][0]["status"], "failed");
+    let exported = h.json(&["diagnostics", "export"]);
+    assert_eq!(exported["message"], "cleanup_failed");
+    assert_eq!(exported["tags"]["command"], "clean");
+    assert!(!exported.to_string().contains("private-context"));
+    assert!(!exported.to_string().contains("command failed"));
+    assert_eq!(h.json(&["diagnostics", "disable"])["enabled"], false);
+    assert!(!report.exists());
+}
+
+#[test]
 fn avd_requires_matching_registration_and_preserves_active_image() {
     let h = Home::new();
     let dir = h.path(".android/avd/test.avd");

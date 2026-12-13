@@ -10,7 +10,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     time::Duration,
 };
 pub fn private(dir: &Path) -> Result<()> {
@@ -121,8 +121,13 @@ pub fn history(home: &Path, c: &Cli, limit: usize) -> Result<()> {
         );
     }
     for v in rows {
+        let reason = v["message"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(|s| format!("  {}", crate::safe(s)))
+            .unwrap_or_default();
         println!(
-            "{}  {}  {:>10}  {}",
+            "{}  {}  {:>10}  {}{reason}",
             v["time"],
             v["status"],
             human(v["size"].as_u64().unwrap_or(0)),
@@ -137,6 +142,7 @@ pub fn history(home: &Path, c: &Cli, limit: usize) -> Result<()> {
     Ok(())
 }
 const NOTICE: &str = "2026-10-03.2";
+#[derive(Clone)]
 struct Recipient {
     key: String,
     host: String,
@@ -177,6 +183,10 @@ fn consent(dir: &Path) -> Result<Value> {
 }
 fn authorized(v: &Value, r: &Recipient) -> bool {
     v["decision"] == "granted" && v["notice"] == NOTICE && v["target"] == r.digest
+}
+fn consent_lock(dir: &Path) -> Result<fs::File> {
+    private(dir)?;
+    open(&dir.join("consent.lock"), true)
 }
 fn expire(dir: &Path) -> Result<()> {
     let p = dir.join("last-report.json");
@@ -239,6 +249,8 @@ pub fn diagnostics(home: &Path, c: &Cli, cmd: &DiagCmd) -> Result<()> {
                     bail!("explicit consent required with --accept-notice {NOTICE}")
                 }
             }
+            let lock = consent_lock(&dir)?;
+            lock.lock()?;
             store(
                 &dir.join("consent.json"),
                 &json!({"decision":if yes{"granted"}else{"declined"},"notice":NOTICE,"target":r.as_ref().map_or("",|r|r.digest.as_str()),"updated":chrono::Utc::now()}),
@@ -246,6 +258,7 @@ pub fn diagnostics(home: &Path, c: &Cli, cmd: &DiagCmd) -> Result<()> {
             if !yes && dir.join("last-report.json").try_exists()? {
                 fs::remove_file(dir.join("last-report.json"))?
             }
+            drop(lock);
             if c.json {
                 return crate::output(&json!({"enabled":yes}));
             }
@@ -254,8 +267,18 @@ pub fn diagnostics(home: &Path, c: &Cli, cmd: &DiagCmd) -> Result<()> {
     }
     Ok(())
 }
-pub fn start(home: &Path, c: &Cli, s: &crate::config::Settings) -> Result<()> {
-    let Some(r) = recipient() else { return Ok(()) };
+#[derive(Clone)]
+pub struct Reporter {
+    dir: PathBuf,
+    recipient: Recipient,
+    command: &'static str,
+    mode: &'static str,
+}
+
+pub fn start(home: &Path, c: &Cli, s: &crate::config::Settings) -> Result<Option<Reporter>> {
+    let Some(r) = recipient() else {
+        return Ok(None);
+    };
     let dir = state(home).join("diagnostics");
     expire(&dir)?;
     let old = consent(&dir)?;
@@ -274,7 +297,7 @@ pub fn start(home: &Path, c: &Cli, s: &crate::config::Settings) -> Result<()> {
         )?;
     }
     if !authorized(&consent(&dir)?, &r) {
-        return Ok(());
+        return Ok(None);
     }
     let command = match c.cmd {
         Some(crate::cli::Cmd::Artifacts { .. }) => "artifacts",
@@ -283,20 +306,74 @@ pub fn start(home: &Path, c: &Cli, s: &crate::config::Settings) -> Result<()> {
         Some(crate::cli::Cmd::Clean { .. }) => "clean",
         Some(crate::cli::Cmd::Analyze { .. }) => "analyze",
         Some(crate::cli::Cmd::Doctor { .. }) => "doctor",
+        None if c.picker() || c.cleaning() => "clean",
         _ => "scan",
     };
-    let mode = if s.eco { "eco" } else { "fast" };
+    let reporter = Reporter {
+        dir,
+        recipient: r,
+        command,
+        mode: if s.eco { "eco" } else { "fast" },
+    };
+    let hook = reporter.clone();
     let original = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // Never serialize the panic payload, arguments, file names or environment.
         original(info);
-        if !consent(&dir).is_ok_and(|v| authorized(&v, &r)) {
+        hook.report(Fault::Panic);
+    }));
+    Ok(Some(reporter))
+}
+
+// Only fixed codes cross the diagnostics boundary. Never pass an item, its
+// paths, the underlying error or a panic payload to the reporter.
+pub enum Fault {
+    Panic,
+    CleanupFailed,
+}
+
+impl Reporter {
+    fn enabled(&self) -> bool {
+        !crate::cancelled() && consent(&self.dir).is_ok_and(|v| authorized(&v, &self.recipient))
+    }
+
+    fn save(&self, fault: Fault) -> Option<Value> {
+        // Never recreate a report cleared by a concurrent disable, or block
+        // a panic hook waiting for a consent change to finish.
+        let lock = consent_lock(&self.dir).ok()?;
+        lock.try_lock().ok()?;
+        if !self.enabled() {
+            return None;
+        }
+        let (component, code) = match fault {
+            Fault::Panic => ("cli", "internal_panic"),
+            Fault::CleanupFailed => ("clean", "cleanup_failed"),
+        };
+        let mut id = [0; 16];
+        getrandom::fill(&mut id).ok()?;
+        let report = json!({
+            "event_id": format!("{:032x}", u128::from_be_bytes(id)),
+            "level": "error",
+            "platform": "native",
+            "release": VERSION,
+            "message": code,
+            "tags": {
+                "command": self.command, "mode": self.mode,
+                "os": std::env::consts::OS, "arch": std::env::consts::ARCH,
+                "component": component, "error_code": code, "notice": NOTICE
+            }
+        });
+        store(&self.dir.join("last-report.json"), &report).ok()?;
+        Some(report)
+    }
+
+    pub fn report(&self, fault: Fault) {
+        let Some(report) = self.save(fault) else {
+            return;
+        };
+        if !self.enabled() {
             return;
         }
-        let report = json!({"event_id":format!("{:032x}",chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()),"level":"error","platform":"native","release":VERSION,"message":"internal_panic","tags":{"command":command,"mode":mode,"os":std::env::consts::OS,"arch":std::env::consts::ARCH}});
-        if store(&dir.join("last-report.json"), &report).is_err() {
-            return;
-        }
+        let r = &self.recipient;
         let url = format!(
             "https://{}/api/{}/store/?sentry_version=7&sentry_key={}",
             r.host, r.project, r.key
@@ -315,6 +392,70 @@ pub fn start(home: &Path, c: &Cli, s: &crate::config::Settings) -> Result<()> {
             ]),
             3,
         );
-    }));
-    Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_report_is_sanitized_and_rechecks_consent() {
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().canonicalize().unwrap().join("diagnostics");
+        let reporter = Reporter {
+            dir: dir.clone(),
+            recipient: Recipient {
+                key: "privatekey".into(),
+                host: "example.invalid".into(),
+                project: "123".into(),
+                digest: "recipient".into(),
+            },
+            command: "clean",
+            mode: "eco",
+        };
+        let path = dir.join("last-report.json");
+        let grant = |decision: &str, notice: &str, target: &str| {
+            store(
+                &dir.join("consent.json"),
+                &json!({"decision": decision, "notice": notice, "target": target}),
+            )
+            .unwrap();
+        };
+        assert!(reporter.save(Fault::CleanupFailed).is_none());
+        grant("granted", NOTICE, "different");
+        assert!(reporter.save(Fault::CleanupFailed).is_none());
+        grant("granted", "expired", "recipient");
+        assert!(reporter.save(Fault::CleanupFailed).is_none());
+        assert!(!path.exists());
+
+        grant("granted", NOTICE, "recipient");
+        let changing = consent_lock(&dir).unwrap();
+        changing.lock().unwrap();
+        assert!(reporter.save(Fault::CleanupFailed).is_none());
+        drop(changing);
+        let panic = reporter.save(Fault::Panic).unwrap();
+        assert_eq!(panic["message"], "internal_panic");
+        let report = reporter.save(Fault::CleanupFailed).unwrap();
+        let id = report["event_id"].as_str().unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(panic["event_id"], id);
+        let stored: Value = serde_json::from_reader(open(&path, false).unwrap()).unwrap();
+        assert_eq!(stored, report);
+        assert_eq!(
+            report,
+            json!({
+                "event_id": id, "level": "error", "platform": "native", "release": VERSION,
+                "message": "cleanup_failed",
+                "tags": {
+                    "command": "clean", "mode": "eco", "component": "clean",
+                    "error_code": "cleanup_failed", "notice": NOTICE,
+                    "os": std::env::consts::OS, "arch": std::env::consts::ARCH
+                }
+            })
+        );
+        grant("declined", NOTICE, "recipient");
+        assert!(reporter.save(Fault::CleanupFailed).is_none());
+    }
 }
