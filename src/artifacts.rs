@@ -1,3 +1,5 @@
+mod status;
+
 use crate::{
     cli::Risk,
     config::{Config, Settings},
@@ -6,7 +8,7 @@ use crate::{
     system::git,
     walk::dataless,
 };
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::{
@@ -85,26 +87,24 @@ pub fn known(k: &str, _cfg: &Config) -> bool {
         .iter()
         .any(|r| k == r.kind || (!r.alt_kind.is_empty() && k == r.alt_kind))
 }
-fn matches(pat: &str, name: &str) -> bool {
-    if pat.contains(['*', '?', '[']) {
-        glob::Pattern::new(pat).is_ok_and(|p| p.matches(name))
-    } else {
-        pat == name
-    }
-}
 fn any(pats: &[String], names: &HashSet<String>) -> bool {
     pats.iter().any(|pat| {
         names.contains(pat)
-            || (pat.contains(['*', '?', '[']) && names.iter().any(|n| matches(pat, n)))
+            || (pat.contains(['*', '?', '['])
+                && glob::Pattern::new(pat).is_ok_and(|p| names.iter().any(|n| p.matches(n))))
     })
 }
 pub fn has_marker(p: &Path, markers: &[String]) -> bool {
+    let patterns: Vec<_> = markers
+        .iter()
+        .filter_map(|m| glob::Pattern::new(m).ok())
+        .collect();
     fs::read_dir(p).is_ok_and(|mut es| {
         es.any(|e| {
             e.is_ok_and(|e| {
-                markers
-                    .iter()
-                    .any(|m| matches(m, &e.file_name().to_string_lossy()))
+                let name = e.file_name();
+                let name = name.to_string_lossy();
+                patterns.iter().any(|m| m.matches(&name))
                     && e.file_type().is_ok_and(|t| !t.is_symlink())
             })
         })
@@ -129,33 +129,6 @@ fn valid_tag(p: &Path) -> bool {
             .is_ok()
         && &tag == b"Signature: 8a477f597d28d172789f06886806bc55"
 }
-fn tokens(gitroot: &Path, path: &Path) -> Result<(bool, bool)> {
-    let rel = path
-        .strip_prefix(gitroot)?
-        .to_str()
-        .context("non-UTF8 git path")?;
-    let tracked = !git(gitroot, &["ls-files", "-z", "--cached", "--", rel])?.is_empty();
-    // check-ignore cannot use the literal pathspec environment on some Git builds.
-    let ignored = crate::system::run(
-        std::process::Command::new("git")
-            .current_dir(gitroot)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .env_remove("GIT_LITERAL_PATHSPECS")
-            .args([
-                "-c",
-                "core.fsmonitor=false",
-                "check-ignore",
-                "-q",
-                "--",
-                rel,
-            ]),
-        15,
-    )
-    .is_ok();
-    Ok((tracked, ignored))
-}
 pub fn recheck(it: &Item, p: &Path) -> Result<()> {
     if it.kind == "python-venv" {
         ensure!(
@@ -171,20 +144,21 @@ pub fn recheck(it: &Item, p: &Path) -> Result<()> {
     let current = p.parent().and_then(find_git);
     ensure!(current == it.git, "repository changed");
     if let Some(g) = current {
-        let (tracked, ignored) = tokens(&g, p)?;
-        ensure!(!tracked && (!it.ignored || ignored), "git status changed");
+        let current = status::single(&g, p)?;
         ensure!(
-            !registered(&g)?.iter().any(|wt| wt.starts_with(p)),
+            current == status::Status::Ignored
+                || (!it.ignored && current == status::Status::Untracked),
+            "git status changed"
+        );
+        ensure!(
+            !crate::worktrees::registered(&g)?
+                .paths
+                .iter()
+                .any(|wt| wt.starts_with(p)),
             "contains a registered worktree"
         );
     }
     Ok(())
-}
-pub fn registered(g: &Path) -> Result<Vec<PathBuf>> {
-    Ok(git(g, &["worktree", "list", "--porcelain", "-z"])?
-        .split('\0')
-        .filter_map(|s| s.strip_prefix("worktree ").map(PathBuf::from))
-        .collect())
 }
 fn find_git(p: &Path) -> Option<PathBuf> {
     p.ancestors()
@@ -246,41 +220,6 @@ impl Project<'_> {
         it.project = Some(self.dir.to_owned());
         it.activity = self.activity;
         it.strong = rule.risk == Risk::Safe;
-        let mut status = "none";
-        if let Some(g) = &self.repo {
-            match tokens(g, p) {
-                Ok((true, _)) => {
-                    it.report("contains tracked files");
-                    it.risk = Risk::Never;
-                    status = "tracked"
-                }
-                Err(_) => {
-                    it.report("git status unavailable");
-                    status = "unknown"
-                }
-                Ok((false, ignored)) => {
-                    it.ignored = ignored;
-                    status = if ignored { "ignored" } else { "untracked" }
-                }
-            }
-        }
-        it.meta.insert("git".into(), status.into());
-        if rule.need_content || rule.generic && !it.ignored {
-            let content = names(p);
-            if !any(&rule.content, &content)
-                || (rule.generic
-                    && self.repo.is_some()
-                    && !it.ignored
-                    && !rule.content_beats_ignore)
-            {
-                return None;
-            }
-            if self.repo.is_none() && !rule.strong.is_empty() && !any(&rule.strong, &content) {
-                it.risk = Risk::Caution;
-                it.warn = "weak evidence of generated output".into();
-                it.veto = true;
-            }
-        }
         if kind == "node_modules" {
             let pm = if self.markers.contains("pnpm-lock.yaml") {
                 "pnpm"
@@ -304,20 +243,126 @@ impl Project<'_> {
     }
 }
 type Pending = (PathBuf, usize, Option<PathBuf>);
+// A directory can match more than one rule (e.g. build), or contain
+// multiple sub-targets. Preserve rule order and defer descent until we know
+// whether Git and content evidence accept any of the candidates.
+struct Candidates {
+    choices: Vec<(Item, Option<&'static Rule>)>,
+    descend: Option<Pending>,
+}
+impl Candidates {
+    fn single(item: Item) -> Self {
+        Self {
+            choices: vec![(item, None)],
+            descend: None,
+        }
+    }
+
+    fn resolve(self, states: &status::Index) -> (Vec<Item>, Option<Pending>) {
+        use status::Status;
+        let mut accepted = Vec::new();
+        for (mut it, rule) in self.choices {
+            if it.kind == "ignored-dir" {
+                accepted.push(it);
+                break;
+            }
+            let state = it.git.as_ref().map(|repo| {
+                states
+                    .get(repo)
+                    .and_then(|paths| paths.get(it.first()))
+                    .copied()
+                    .unwrap_or(Status::Unknown)
+            });
+            let name = match state {
+                Some(Status::Tracked) => {
+                    it.report("contains tracked files");
+                    it.risk = Risk::Never;
+                    "tracked"
+                }
+                Some(Status::Unknown) => {
+                    it.report("git status unavailable");
+                    "unknown"
+                }
+                Some(Status::Ignored) => {
+                    it.ignored = true;
+                    "ignored"
+                }
+                Some(Status::Untracked) => "untracked",
+                None => "none",
+            };
+            it.meta.insert("git".into(), name.into());
+            if it.kind == "extra-artifact"
+                && (!accepted.is_empty() || (it.git.is_some() && !it.ignored))
+            {
+                continue;
+            }
+            if let Some(rule) = rule {
+                if rule.need_content || rule.generic && !it.ignored {
+                    if rule.generic && it.git.is_some() && !it.ignored && !rule.content_beats_ignore
+                    {
+                        continue;
+                    }
+                    let content = names(it.first());
+                    if !any(&rule.content, &content) {
+                        continue;
+                    }
+                    if it.git.is_none() && !rule.strong.is_empty() && !any(&rule.strong, &content) {
+                        it.risk = Risk::Caution;
+                        it.warn = "weak evidence of generated output".into();
+                        it.veto = true;
+                    }
+                }
+            }
+            accepted.push(it);
+            if rule.is_none_or(|r| r.sub.is_empty()) {
+                break;
+            }
+        }
+        let next = if accepted.is_empty() {
+            self.descend
+        } else {
+            None
+        };
+        (accepted, next)
+    }
+}
+
+#[derive(Default)]
+struct Discovery {
+    groups: Vec<Candidates>,
+    // Direct candidates precede Git's generic ignored directories. In the
+    // parallel walk, completed child searches also precede those fallbacks.
+    // Count deferred searches when reconstructing this order after batching.
+    children: HashMap<PathBuf, usize>,
+}
+impl Discovery {
+    fn extend(&mut self, other: Self) {
+        self.groups.extend(other.groups);
+        self.children.extend(other.children);
+    }
+}
+
 fn discover(
     s: &Settings,
     guard: &Guard,
     first: Pending,
     extra: bool,
     visited: &AtomicUsize,
-) -> Vec<Item> {
-    let mut out = Vec::new();
+) -> Discovery {
+    let mut out = Discovery::default();
     let mut stack = vec![first];
     while let Some((dir, d, mut repo)) = stack.pop() {
         if crate::cancelled() || visited.fetch_add(1, Ordering::Relaxed) >= 250000 {
             break;
         }
-        if guard.skipped(&dir) || !real_dir(&dir) || d >= s.cfg.max_depth {
+        if d >= s.cfg.max_depth
+            || guard.skipped(&dir)
+            || !(if d == 0 {
+                real_dir(&dir)
+            } else {
+                guard.local_dir(&dir)
+            })
+        {
             continue;
         }
         let Ok(entries) = fs::read_dir(&dir) else {
@@ -367,7 +412,7 @@ fn discover(
                 ..Default::default()
             };
             if let Some(it) = project.candidate(&dir, &rule) {
-                out.push(it);
+                out.groups.push(Candidates::single(it));
                 continue;
             }
         }
@@ -382,7 +427,7 @@ fn discover(
             if guard.skipped(&p) {
                 continue;
             }
-            let mut matched = false;
+            let mut choices = Vec::new();
             for r in matching(&n) {
                 if !r.markers.is_empty() && !any(&r.markers, &project.markers) {
                     continue;
@@ -393,15 +438,8 @@ fn discover(
                     p.join(&r.sub)
                 };
                 if let Some(it) = project.candidate(&path, r) {
-                    out.push(it);
-                    matched = true;
-                    if r.sub.is_empty() {
-                        break;
-                    }
+                    choices.push((it, Some(r)));
                 }
-            }
-            if matched {
-                continue;
             }
             if s.cfg.extra_artifacts.contains(&n) && valid_extra(&n) {
                 let r = Rule {
@@ -411,28 +449,30 @@ fn discover(
                     ..Default::default()
                 };
                 if let Some(mut item) = project.candidate(&p, &r) {
-                    if repo.is_none() || item.ignored {
-                        item.veto = true;
-                        out.push(item);
-                        continue;
-                    }
+                    item.veto = true;
+                    choices.push((item, None));
                 }
             }
-            if !n.starts_with('.')
-                && !matches!(n.as_str(), "node_modules" | "Pods" | "target" | "vendor")
-                && !guard.external(&p)
-            {
-                stack.push((p, d + 1, repo.clone()));
+            let descend = (!n.starts_with('.')
+                && !matches!(n.as_str(), "node_modules" | "Pods" | "target" | "vendor"))
+            .then(|| (p, d + 1, repo.clone()));
+            if choices.is_empty() {
+                stack.extend(descend);
+            } else {
+                out.groups.push(Candidates { choices, descend });
             }
         }
         // Divide a single projects root among the same bounded pool as sizing.
-        if d < 2 && stack.len() > 1 && rayon::current_num_threads() > 1 {
-            out.extend(
-                std::mem::take(&mut stack)
-                    .into_par_iter()
-                    .flat_map_iter(|job| discover(s, guard, job, extra, visited))
-                    .collect::<Vec<_>>(),
-            );
+        let parallel = d < 2 && rayon::current_num_threads() > 1;
+        let children = stack.len();
+        if parallel && children > 1 {
+            let searches: Vec<_> = std::mem::take(&mut stack)
+                .into_par_iter()
+                .map(|job| discover(s, guard, job, extra, visited))
+                .collect();
+            for search in searches {
+                out.extend(search);
+            }
         }
         if repo.as_ref() == Some(&dir) && !extra && s.kind("ignored-dir", "artifacts") {
             if let Ok(ignored) = git(
@@ -446,6 +486,9 @@ fn discover(
                     "-z",
                 ],
             ) {
+                if parallel && !ignored.is_empty() {
+                    out.children.insert(dir.clone(), children);
+                }
                 for rel in ignored.split('\0').filter_map(|v| v.strip_suffix('/')) {
                     let p = dir.join(rel);
                     if rel.starts_with('.')
@@ -453,7 +496,6 @@ fn discover(
                         || !real_dir(&p)
                         || checkout(&p)
                         || guard.protected(&p)
-                        || out.iter().any(|x| x.first() == p)
                     {
                         continue;
                     }
@@ -469,13 +511,64 @@ fn discover(
                     it.git = repo.clone();
                     it.project = repo.clone();
                     it.warn = "unrecognized ignored directory".into();
-                    out.push(it)
+                    out.groups.push(Candidates::single(it))
                 }
             }
         }
     }
     out
 }
+// Keep each root's traversal budget and precedence independent, while sharing
+// Git probes across roots that point into the same checkout.
+#[derive(Default)]
+struct Search {
+    extra: bool,
+    visited: AtomicUsize,
+    pending: Vec<Pending>,
+    items: Vec<Item>,
+    fallback: Vec<Item>,
+}
+impl Search {
+    fn discover(&mut self, s: &Settings, guard: &Guard) -> Discovery {
+        std::mem::take(&mut self.pending)
+            .into_par_iter()
+            .map(|job| discover(s, guard, job, self.extra, &self.visited))
+            .reduce(Discovery::default, |mut left, right| {
+                left.extend(right);
+                left
+            })
+    }
+
+    fn resolve(&mut self, found: Discovery, states: &status::Index) {
+        let Discovery {
+            groups,
+            mut children,
+        } = found;
+        let resolved: Vec<_> = groups.into_par_iter().map(|g| g.resolve(states)).collect();
+        for (accepted, descend) in resolved {
+            if let Some((p, _, _)) = &descend {
+                if let Some(count) = p.parent().and_then(|dir| children.get_mut(dir)) {
+                    *count += 1;
+                }
+            }
+            for it in accepted {
+                if it.kind == "ignored-dir"
+                    && it
+                        .git
+                        .as_ref()
+                        .and_then(|g| children.get(g))
+                        .is_some_and(|n| *n > 1)
+                {
+                    self.fallback.push(it);
+                } else {
+                    self.items.push(it);
+                }
+            }
+            self.pending.extend(descend);
+        }
+    }
+}
+
 pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     if !s.kinds.is_empty() && !s.kinds.iter().any(|k| k == "artifacts" || known(k, &s.cfg)) {
         return vec![];
@@ -494,21 +587,45 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
             }
         }
     }
-    let mut items: Vec<_> = roots
-        .par_iter()
-        .flat_map_iter(|(r, x)| {
-            discover(
-                s,
-                guard,
-                (r.clone(), 0, find_git(r)),
-                *x,
-                &AtomicUsize::new(0),
-            )
+    let mut searches: Vec<_> = roots
+        .into_par_iter()
+        .map(|(root, extra)| {
+            let repo = find_git(&root);
+            Search {
+                extra,
+                pending: vec![(root, 0, repo)],
+                ..Search::default()
+            }
         })
+        .collect();
+    while searches.iter().any(|q| !q.pending.is_empty()) && !crate::cancelled() {
+        let found: Vec<_> = searches
+            .par_iter_mut()
+            .map(|q| q.discover(s, guard))
+            .collect();
+        let states = status::check(
+            found
+                .iter()
+                .flat_map(|d| &d.groups)
+                .flat_map(|g| &g.choices)
+                .filter(|(it, _)| it.kind != "ignored-dir")
+                .filter_map(|(it, _)| Some((it.git.as_deref()?, it.first()))),
+        );
+        searches
+            .par_iter_mut()
+            .zip(found)
+            .for_each(|(q, d)| q.resolve(d, &states));
+    }
+    let mut items: Vec<_> = searches
+        .into_iter()
+        .flat_map(|q| q.items.into_iter().chain(q.fallback))
         .collect();
     items.sort_by(|a, b| a.first().cmp(b.first()));
     let mut seen = HashSet::new();
     items.retain(|it| seen.insert(it.first().to_owned()));
+    // Keep all discovered artifacts out of source activity, even when
+    // only a subset of projects needs an activity timestamp.
+    items.retain(|it| s.kind(&it.kind, &it.provider));
     let projects: HashSet<_> = items.iter().filter_map(|it| it.project.clone()).collect();
     let activity: HashMap<_, _> = projects
         .into_par_iter()
@@ -540,14 +657,11 @@ fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
             let Ok(t) = e.file_type() else { continue };
             if t.is_file() {
                 newest = newest.max(e.metadata().map_or(0, |m| crate::walk::nanos(&m)))
-            } else if t.is_dir()
-                && !e.file_name().to_string_lossy().starts_with('.')
-                && !skip.contains(&e.path())
-                && !guard.skipped(&e.path())
-                && !guard.external(&e.path())
-                && real_dir(&e.path())
-            {
-                stack.push(e.path())
+            } else if t.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
+                let path = e.path();
+                if !skip.contains(&path) && !guard.skipped(&path) && guard.local_dir(&path) {
+                    stack.push(path);
+                }
             }
         }
     }

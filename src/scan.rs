@@ -10,62 +10,42 @@ use crate::{
 };
 use anyhow::{ensure, Result};
 use rayon::prelude::*;
+use serde::Serialize;
 use serde_json::{json, Value};
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, HashMap},
-    path::PathBuf,
-    time::Instant,
-};
+use std::{cmp::Reverse, collections::BTreeMap, time::Instant};
 
+#[derive(Serialize)]
 pub struct Report {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub deep: Option<crate::deep::Inventory>,
     pub items: Vec<Item>,
     pub errors: BTreeMap<String, String>,
+    #[serde(rename = "took_ms")]
     pub ms: u64,
+    #[serde(rename = "timing_ms")]
     pub timing: BTreeMap<&'static str, u64>,
 }
-pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
-    let start = Instant::now();
-    let now = crate::now();
-    let g = Guard::new(s)?;
-    let mut timing = BTreeMap::new();
-    #[cfg(target_os = "macos")]
-    let replay = (!c.dry_run
-        && !c.cleaning()
-        && ["LU_NO_CACHE", "LU_NO_CLONES", "LU_NO_BULK"]
+fn discover(
+    s: &Settings,
+    g: &Guard,
+    now: i64,
+    timing: &mut BTreeMap<&'static str, u64>,
+) -> Vec<Item> {
+    let tools = s.cats.is_empty()
+        || s.cats
             .iter()
-            .all(|n| std::env::var_os(n).is_none()))
-    .then(|| {
-        let home = s.home.clone();
-        std::thread::spawn(move || crate::cache::apple::Cache::load(&home))
-    });
-    let tasks = ["artifacts", "catalog", "worktrees", "tools", "docker"];
+            .any(|x| !matches!(x.as_str(), "artifacts" | "worktrees"));
+    let tasks = ["artifacts", "catalog", "worktrees", "tools"];
     let mut items = Vec::new();
     let batches: Vec<_> = tasks
         .into_par_iter()
         .map(|name| {
             let t = Instant::now();
             let data = match name {
-                "artifacts" if s.category("artifacts") => artifacts::scan(s, &g),
-                "catalog"
-                    if s.cats.is_empty()
-                        || s.cats
-                            .iter()
-                            .any(|x| !matches!(x.as_str(), "artifacts" | "worktrees")) =>
-                {
-                    catalog::scan(s, &g, now)
-                }
-                "docker" => crate::docker::scan(s),
-                "worktrees" => worktrees::scan(s, &g),
-                "tools"
-                    if s.cats.is_empty()
-                        || s.cats
-                            .iter()
-                            .any(|x| !matches!(x.as_str(), "artifacts" | "worktrees")) =>
-                {
-                    providers::scan(s, &g, now)
-                }
+                "artifacts" if s.category("artifacts") => artifacts::scan(s, g),
+                "catalog" if tools => catalog::scan(s, g, now),
+                "worktrees" => worktrees::scan(s, g),
+                "tools" if tools => providers::scan(s, g, now),
                 _ => vec![],
             };
             (name, data, t.elapsed().as_millis() as u64)
@@ -82,58 +62,74 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
             && s.kind(&it.kind, &it.provider)
             && it.targets().all(|p| !g.protected(p))
     });
-    let mut paths: Vec<_> = items.iter().flat_map(|it| it.targets().cloned()).collect();
-    paths.sort_unstable();
-    paths.dedup();
+    items
+}
+
+pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
+    let start = Instant::now();
+    let now = crate::now();
+    let g = Guard::new(s)?;
+    let mut timing = BTreeMap::new();
+    // Start replay before discovery. The initial handoff only waits for
+    // the on-disk index. Each possible cache hit waits for validation
+    // inside the measurement pool, so unrelated paths can run alongside.
     #[cfg(target_os = "macos")]
-    let cache = replay.and_then(|t| t.join().ok().flatten());
-    #[cfg(target_os = "macos")]
-    let hits = std::sync::atomic::AtomicUsize::new(0);
-    let parallel = paths.len() < s.workers;
-    let size_start = Instant::now();
-    let (stats, procs) = rayon::join(
-        || {
-            paths
-                .into_par_iter()
-                .map(|path| {
-                    let before = model::stamp(&path);
-                    #[cfg(target_os = "macos")]
-                    if let Some((stamp, st)) = before
-                        .as_ref()
-                        .and_then(|b| cache.as_ref()?.get(&path, b).map(|v| (b, v)))
-                    {
-                        hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        return (path, Ok((st, stamp.clone())));
-                    }
-                    let result = walk::measure(&path, parallel)
-                        .map_err(|e| e.to_string())
-                        .and_then(|v| {
-                            if before.is_none() || model::stamp(&path) != before {
-                                return Err("target changed during scan".into());
-                            }
-                            Ok((v, before.unwrap()))
-                        });
-                    (path, result)
-                })
-                .collect::<HashMap<PathBuf, _>>()
-        },
-        Processes::read,
-    );
-    timing.insert("measurement", size_start.elapsed().as_millis() as u64);
-    ensure!(!crate::cancelled(), "interrupted");
-    #[cfg(target_os = "macos")]
-    if let Some(cache) = cache {
-        if c.verbose {
-            eprintln!("size cache: {} hit(s)", hits.into_inner())
+    let replay = (!c.dry_run
+        && !c.cleaning()
+        && ["LU_NO_CACHE", "LU_NO_CLONES", "LU_NO_BULK"]
+            .iter()
+            .all(|n| std::env::var_os(n).is_none()))
+    .then(|| crate::cache::apple::start(&s.home));
+    // Docker reports engine usage directly. Do not hold up local sizing
+    // while an independent CLI waits for the daemon.
+    let local = || {
+        let items = discover(s, &g, now, &mut timing);
+        let paths = items.iter().flat_map(|it| it.targets().cloned()).collect();
+        #[cfg(target_os = "macos")]
+        let cache = replay.and_then(|ready| ready());
+        #[cfg(target_os = "macos")]
+        let hits = std::sync::atomic::AtomicUsize::new(0);
+        let size_start = Instant::now();
+        #[cfg(target_os = "macos")]
+        let cached = |path: &std::path::Path, stamp: &model::Stamp| {
+            let st = cache.as_ref()?.get(path, stamp)?;
+            hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Some(st)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let cached = |_: &std::path::Path, _: &model::Stamp| None;
+        let stats = walk::measure_all(paths, cached);
+        timing.insert("measurement", size_start.elapsed().as_millis() as u64);
+        #[cfg(target_os = "macos")]
+        if let Some(cache) = cache {
+            if c.verbose {
+                eprintln!("size cache: {} hit(s)", hits.into_inner())
+            }
+            cache.save(&s.home, &stats);
         }
-        cache.save(&s.home, &stats);
+        (items, stats)
+    };
+    let ((mut items, stats), (docker, elapsed)) = rayon::join(local, || {
+        let start = Instant::now();
+        (crate::docker::scan(s), start.elapsed().as_millis() as u64)
+    });
+    ensure!(!crate::cancelled(), "interrupted");
+    if !docker.is_empty() {
+        timing.insert("docker", elapsed);
+        items.extend(
+            docker
+                .into_iter()
+                .filter(|it| s.kind(&it.kind, &it.provider)),
+        );
     }
+    // Take the snapshot after our own subprocesses have exited.
+    let procs = Processes::read();
     let mut errors = BTreeMap::new();
+    let busy_reason = procs.index();
     for it in &mut items {
         let mut warning = None;
-        let targets: Vec<_> = it.targets().cloned().collect();
-        for p in targets {
-            match &stats[&p] {
+        for p in it.path.iter().chain(&it.paths) {
+            match &stats[p] {
                 Ok((st, stamp)) => {
                     it.size += st.size;
                     it.freed += st.freed;
@@ -150,7 +146,7 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
                     if st.cloud {
                         warning = Some("contains cloud placeholders")
                     }
-                    if g.external(&p) {
+                    if g.external_device(stamp.dev) {
                         warning = Some("on external volume")
                     }
                     if st.checkout && it.method != "worktree" {
@@ -166,8 +162,8 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         if let Some(reason) = warning {
             it.report(reason)
         }
-        if it.cleanable && it.warn.is_empty() {
-            if let Some(reason) = procs.busy_reason(it) {
+        if it.cleanable && it.warn.is_empty() && (it.size >= s.min || it.method == "command") {
+            if let Some(reason) = busy_reason(it) {
                 it.warn = reason
             }
         }
@@ -230,6 +226,7 @@ impl Report {
         let mut recommended = BTreeMap::new();
         let mut review = BTreeMap::new();
         let mut all = Vec::new();
+        let mut size = 0;
         for (cat, _) in CATEGORIES {
             let v: Vec<_> = self
                 .items
@@ -249,17 +246,20 @@ impl Report {
             }
             let bytes = total(v.iter().copied());
             recommended.insert(cat, total(v.iter().copied().filter(|it| it.recommended)));
-            let prior = total(all.iter().copied());
+            let prior = size;
             all.extend(v);
-            let overlap = (bytes + prior)
-                .saturating_sub(total(all.iter().copied()))
-                .min(bytes);
+            size = if cats.is_empty() {
+                bytes
+            } else {
+                total(all.iter().copied())
+            };
+            let overlap = (bytes + prior).saturating_sub(size).min(bytes);
             cats.insert(cat, bytes);
             if overlap > 0 {
                 shared.insert(cat, overlap);
             }
         }
-        json!({"size":total(self.items.iter().filter(|x|x.cleanable)),"recommended":total(self.items.iter().filter(|x|x.recommended)),"items":self.items.len(),"by_category":cats,"shared_by_category":shared,"recommended_by_category":recommended,"review_by_category":review})
+        json!({"size":size,"recommended":total(self.items.iter().filter(|x|x.recommended)),"items":self.items.len(),"by_category":cats,"shared_by_category":shared,"recommended_by_category":recommended,"review_by_category":review})
     }
     pub fn display(&self, c: &Cli, s: &Settings) -> Result<()> {
         let totals = self.totals();
@@ -270,14 +270,26 @@ impl Report {
         };
         let disk = disk(&s.home);
         if c.json {
-            let mut out = json!({"version":VERSION,"generated_at":chrono::Utc::now(),"disk":disk,"items":self.items,"totals":totals,"errors":self.errors,"timing_ms":self.timing,"took_ms":self.ms});
-            if let Some(deep) = &self.deep {
-                out["deep"] = serde_json::to_value(deep)?;
+            // Write items and deep findings directly to the buffered writer.
+            #[derive(Serialize)]
+            struct Output<'a> {
+                version: &'static str,
+                generated_at: chrono::DateTime<chrono::Utc>,
+                disk: Value,
+                totals: Value,
+                #[serde(skip_serializing_if = "Option::is_none")]
+                comparison: Option<Value>,
+                #[serde(flatten)]
+                report: &'a Report,
             }
-            if let Some(diff) = comparison {
-                out["comparison"] = diff;
-            }
-            return crate::output(&out);
+            return crate::output(&Output {
+                version: VERSION,
+                generated_at: chrono::Utc::now(),
+                disk,
+                totals,
+                comparison,
+                report: self,
+            });
         }
         let (summary, top) = match c.cmd {
             Some(Cmd::Scan {
@@ -377,9 +389,8 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
             .map(|e| e.path())
             .filter(|p| !g.skipped(p))
             .collect();
-        let parallel = files.len() < s.workers;
         let mut entries:Vec<_>=files.par_iter().map(|p|{
-            let st=walk::measure(p,parallel).unwrap_or(walk::Stats{errors:1,..Default::default()});
+            let st=walk::measure(p).unwrap_or(walk::Stats{errors:1,..Default::default()});
             json!({"name":model::label(p),"path":p,"size":st.size,"files":st.files,"dir":st.dirs>0,"unreadable":st.errors})
         }).collect();
         entries.sort_by_key(|x| Reverse(x["size"].as_u64()));
@@ -421,7 +432,7 @@ pub fn doctor(c: &Cli, s: &Settings, scan: bool) -> Result<()> {
     let d = disk(&s.home);
     let pct = 100.0 * d["used"].as_f64().unwrap_or(0.) / d["total"].as_f64().unwrap_or(1.).max(1.);
     let p = s.home.join(".Trash");
-    let trash = walk::measure(&p, true).unwrap_or_default();
+    let trash = walk::measure(&p).unwrap_or_default();
     let snapshots: Vec<_> = crate::system::run(
         std::process::Command::new("tmutil").args(["listlocalsnapshots", "/"]),
         5,
@@ -450,7 +461,7 @@ pub fn doctor(c: &Cli, s: &Settings, scan: bool) -> Result<()> {
     for (id, title) in CATEGORIES {
         let rows: Vec<_> = report.items.iter().filter(|i| i.category == id).collect();
         if !rows.is_empty() {
-            categories.push(json!({"id":id,"title":title,"items":rows.len(),"size":total(rows.iter().copied().filter(|x|x.cleanable)),"recommended":total(rows.iter().copied().filter(|x|x.recommended))}))
+            categories.push(json!({"id":id,"title":title,"items":rows.len(),"size":totals["by_category"][id].as_u64().unwrap_or_default(),"recommended":totals["recommended_by_category"][id].as_u64().unwrap_or_default()}))
         }
     }
     let processes = Processes::read();

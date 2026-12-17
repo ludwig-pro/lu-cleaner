@@ -2,7 +2,7 @@ use crate::{
     cli::Risk,
     config::Settings,
     guard::{no_links, Guard},
-    model::{label, modified, Item},
+    model::{label, Item},
     system::executable,
 };
 use rayon::prelude::*;
@@ -65,22 +65,42 @@ pub fn audit(s: &Settings, json: bool) -> anyhow::Result<()> {
 }
 // Expand a component at a time. Never use a symlink as the prefix for a glob.
 pub fn expand(root: &Path, pattern: &str) -> Vec<PathBuf> {
+    expand_if(root, pattern, |_| true)
+}
+
+// Apply file-specific filters to the final component while its metadata
+// is already in hand. Intermediate directories still pass every link and
+// placeholder check, regardless of their own size or age.
+pub fn expand_if(
+    root: &Path,
+    pattern: &str,
+    accept: impl Fn(&fs::Metadata) -> bool,
+) -> Vec<PathBuf> {
     let mut level = vec![root.to_owned()];
-    for part in pattern.split('/') {
+    let mut parts = pattern.split('/').peekable();
+    while let Some(part) = parts.next() {
         if crate::cancelled() || part.is_empty() || part == ".." || part == "." {
             return Vec::new();
         }
+        let last = parts.peek().is_none();
+        let valid = |m: fs::Metadata| {
+            !m.is_symlink() && !crate::walk::dataless(&m) && (!last || accept(&m))
+        };
+        let pattern = if part.contains(['*', '?', '[']) {
+            let Ok(pat) = glob::Pattern::new(part) else {
+                return Vec::new();
+            };
+            Some(pat)
+        } else {
+            None
+        };
         let mut next = Vec::new();
         for dir in level {
-            if part.contains(['*', '?', '[']) {
-                let Ok(pat) = glob::Pattern::new(part) else {
-                    continue;
-                };
+            if let Some(pat) = &pattern {
                 if let Ok(entries) = fs::read_dir(&dir) {
                     for e in entries.flatten() {
                         if pat.matches(&e.file_name().to_string_lossy())
-                            && e.metadata()
-                                .is_ok_and(|m| !m.is_symlink() && !crate::walk::dataless(&m))
+                            && e.metadata().is_ok_and(valid)
                         {
                             next.push(e.path())
                         }
@@ -88,9 +108,7 @@ pub fn expand(root: &Path, pattern: &str) -> Vec<PathBuf> {
                 }
             } else {
                 let p = dir.join(part);
-                if p.symlink_metadata()
-                    .is_ok_and(|m| !m.is_symlink() && !crate::walk::dataless(&m))
-                {
+                if p.symlink_metadata().is_ok_and(valid) {
                     next.push(p)
                 }
             }
@@ -153,26 +171,26 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
                 continue;
             }
             if selected.insert(p.clone()) {
-                paths.push(p)
+                paths.push((p, mt))
             }
         }
     }
-    paths.sort_by_cached_key(|p| std::cmp::Reverse(modified(p)));
+    paths.sort_by_key(|(_, mt)| std::cmp::Reverse(*mt));
     let keep = if e.keep_latest > 0 {
         e.keep_latest.max(s.cfg.keep_latest)
     } else {
         0
     };
-    for kept in paths.drain(..keep.min(paths.len())) {
+    for (kept, _) in paths.drain(..keep.min(paths.len())) {
         selected.remove(&kept);
     }
     if e.mode == "group" && !e.files {
         // Chrome's */GPUCache can be inside GPUPersistentCache. Measuring or
         // removing both counts bytes twice and invalidates the second stamp.
-        paths.retain(|p| !p.ancestors().skip(1).any(|a| selected.contains(a)));
+        paths.retain(|(p, _)| !p.ancestors().skip(1).any(|a| selected.contains(a)));
     }
     let mut items: Vec<Item> = Vec::new();
-    for p in paths {
+    for (p, _) in paths {
         if e.mode == "group" && !items.is_empty() {
             let it = &mut items[0];
             if let Some(first) = it.path.take() {

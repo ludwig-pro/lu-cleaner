@@ -124,7 +124,8 @@ fn package(name: &str) -> bool {
 
 impl Search<'_> {
     // Limit stack depth even for a deliberately pathological directory tree.
-    // Fan out the upper levels only; small subtrees stay on the same worker.
+    // Keep small subtrees on one worker, but also split wide levels under
+    // paths such as ~/dev/client/node_modules and simulator data folders.
     fn visit(&self, dir: &Path, dev: u64, depth: usize, opaque: bool, generated: bool) -> Tree {
         let mut tree = Tree::default();
         if crate::cancelled() || depth >= 160 || !crate::guard::real_dir(dir) {
@@ -223,7 +224,7 @@ impl Search<'_> {
             has_large_child |= sub.size >= self.file_min;
             tree.merge(sub);
         };
-        if depth < 3 && children.len() > 1 {
+        if (depth < 3 && children.len() > 1) || (depth < 12 && children.len() >= 64) {
             children
                 .par_iter()
                 .map(child)
@@ -319,7 +320,6 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
     }
     roots.sort();
     let mut included = Vec::new();
-    let mut tree = Tree::default();
     for root in roots {
         if included.iter().any(|p: &PathBuf| root.starts_with(p)) {
             continue;
@@ -331,9 +331,18 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
             continue;
         }
         ensure!(allowed, "protected deep scan root");
-        let dev = root.symlink_metadata()?.dev();
-        tree.merge(search.visit(&root, dev, 0, false, false));
         included.push(root);
+    }
+    let mut tree = Tree::default();
+    let roots: Result<Vec<_>> = included
+        .par_iter()
+        .map(|root| {
+            let dev = root.symlink_metadata()?.dev();
+            Ok(search.visit(root, dev, 0, false, false))
+        })
+        .collect();
+    for sub in roots? {
+        tree.merge(sub);
     }
     ensure!(!crate::cancelled(), "interrupted");
     mac::retain_leftovers(s, &included, &mut tree.findings);

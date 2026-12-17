@@ -1,11 +1,13 @@
 //! Bounded sizing. Keep the hot counters local and only allocate a table for
 //! inodes with more than one link or a shared APFS data stream.
+use crate::model::{stamp, stamp_from, Stamp};
 use rayon::prelude::*;
 use std::{
     collections::HashMap,
     fs, io,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::Instant,
 };
 
@@ -89,7 +91,6 @@ impl From<&fs::Metadata> for Entry {
 struct Acc {
     stat: Stats,
     links: HashMap<(u64, u64), (u64, Entry)>,
-    streams: HashMap<(u64, u64), (u32, u32, u64, u64)>,
 }
 impl Acc {
     #[inline]
@@ -120,30 +121,32 @@ impl Acc {
         }
         self
     }
-    fn finish(mut self) -> Stats {
-        for (_, (n, e)) in self.links {
-            self.stat.size += e.alloc;
+    fn finish(&self) -> Stats {
+        let mut stat = self.stat;
+        let mut streams = HashMap::<_, (u32, u32, u64, u64)>::new();
+        for &(n, e) in self.links.values() {
+            stat.size += e.alloc;
             if n < e.nlink {
                 continue;
             }
             if e.refs > 1 {
-                let f = self.streams.entry((e.dev, e.stream)).or_default();
+                let f = streams.entry((e.dev, e.stream)).or_default();
                 f.0 += 1;
                 f.1 = f.1.max(e.refs);
                 f.2 = f.2.max(e.alloc);
                 f.3 += e.private;
             } else {
-                self.stat.freed += e.private
+                stat.freed += e.private
             }
         }
-        for (_, (seen, refs, alloc, private)) in self.streams {
-            self.stat.freed += if seen >= refs {
+        for (seen, refs, alloc, private) in streams.into_values() {
+            stat.freed += if seen >= refs {
                 alloc.max(private)
             } else {
                 private
             };
         }
-        self.stat
+        stat
     }
 }
 
@@ -159,19 +162,62 @@ pub(crate) fn entries(
         return Ok(0);
     }
     let mut errors = 0;
-    for child in fs::read_dir(dir)? {
+    let inspect = |child: io::Result<fs::DirEntry>| {
+        let child = child.ok()?;
+        let meta = child.metadata().ok()?;
+        Some((child.file_name(), Entry::from(&meta)))
+    };
+    let mut accept = |result: Option<(std::ffi::OsString, Entry)>| {
+        if let Some((name, entry)) = result {
+            emit(&name, entry);
+        } else {
+            errors += 1
+        }
+    };
+    let mut children = fs::read_dir(dir)?;
+    // Small directories need no batch buffers. For a flat directory the
+    // portable reader has no subtrees to divide, so stat bounded batches
+    // in parallel and feed the same callback in directory order.
+    let serial = if rayon::current_num_threads() == 1 {
+        usize::MAX
+    } else {
+        512
+    };
+    for child in children.by_ref().take(serial) {
         if crate::cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        let Ok(child) = child else {
-            errors += 1;
-            continue;
-        };
-        let Ok(meta) = child.metadata() else {
-            errors += 1;
-            continue;
-        };
-        emit(&child.file_name(), Entry::from(&meta));
+        accept(inspect(child));
+    }
+    let mut batch = Vec::new();
+    let mut stats = Vec::new();
+    while let Some(first) = children.next() {
+        if crate::cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        batch.push(first);
+        batch.extend(
+            children
+                .by_ref()
+                .take(4095)
+                .take_while(|_| !crate::cancelled()),
+        );
+        batch
+            .par_drain(..)
+            .map(|entry| {
+                if crate::cancelled() {
+                    None
+                } else {
+                    inspect(entry)
+                }
+            })
+            .collect_into_vec(&mut stats);
+        if crate::cancelled() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        for result in stats.drain(..) {
+            accept(result);
+        }
     }
     Ok(errors)
 }
@@ -201,60 +247,84 @@ fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io
     acc.stat.errors += errors;
     Ok(())
 }
-fn serial(root: PathBuf, dev: u64, acc: &mut Acc) {
-    let mut stack = vec![root];
-    while let Some(dir) = stack.pop() {
-        if crate::cancelled() {
-            return;
+
+type Measurement = Result<(Stats, Stamp), String>;
+type Nested = HashMap<PathBuf, OnceLock<Measurement>>;
+
+fn split_budget() -> usize {
+    match rayon::current_num_threads() {
+        1 => 1,
+        n => 4 * n.next_power_of_two(),
+    }
+}
+
+fn verified(path: &Path, before: Option<Stamp>, stats: Stats) -> Measurement {
+    match before {
+        Some(id) if stamp(path).as_ref() == Some(&id) => Ok((stats, id)),
+        _ => Err("target changed during scan".into()),
+    }
+}
+
+// A single long tail (often node_modules or a package store) can dominate
+// even when there are many targets. Divide pending directories, not depth:
+// a single-child chain costs no tasks or recursion. Bound the number of
+// splits per tree and keep a local accumulator for each batch.
+fn visit(mut stack: Vec<PathBuf>, dev: u64, budget: usize, nested: Option<&Nested>) -> Acc {
+    let mut acc = Acc::default();
+    while !stack.is_empty() && !crate::cancelled() {
+        if budget > 1 && stack.len() > 1 {
+            let other = stack.split_off(stack.len() / 2);
+            let (left, right) = rayon::join(
+                || visit(stack, dev, budget / 2, nested),
+                || visit(other, dev, budget / 2, nested),
+            );
+            return acc.join(left).join(right);
         }
-        if read_dir(&dir, dev, acc, &mut stack).is_err() {
+        let dir = stack.pop().unwrap();
+        if let Some(slot) = nested.and_then(|targets| targets.get(&dir)) {
+            // The parent already charged the directory entry. For the child,
+            // use its own root stat, just like an independent measurement.
+            let Ok(m) = dir.symlink_metadata() else {
+                acc.stat.errors += 1;
+                continue;
+            };
+            if !m.is_dir() || dataless(&m) || m.dev() != dev {
+                acc.stat.errors += 1;
+                continue;
+            }
+            let subtree = visit(vec![dir.clone()], dev, split_budget(), None);
+            let mut root = Acc::default();
+            root.push(Entry::from(&m));
+            root.stat.merge(subtree.finish());
+            let _ = slot.set(verified(&dir, stamp_from(&m), root.stat));
+            // Join raw inode counts, not the child's finalized totals: a
+            // hardlink or an APFS stream may also occur outside this child.
+            acc = acc.join(subtree);
+        } else if read_dir(&dir, dev, &mut acc, &mut stack).is_err() {
             acc.stat.errors += 1
         }
     }
+    acc
 }
-// Split at a wide level when there are fewer trees than available workers.
-// Rayon steals batches of subdirectories. No thread is spawned per folder.
-fn split(root: PathBuf, dev: u64, depth: u8) -> Acc {
-    let mut acc = Acc::default();
-    let mut subdirs = Vec::new();
-    if read_dir(&root, dev, &mut acc, &mut subdirs).is_err() {
-        acc.stat.errors += 1
-    }
-    if subdirs.is_empty() || crate::cancelled() {
-        return acc;
-    }
-    if subdirs.len() >= rayon::current_num_threads() || depth >= 4 {
-        let children = subdirs
-            .into_par_iter()
-            .fold(Acc::default, |mut local, d| {
-                serial(d, dev, &mut local);
-                local
-            })
-            .reduce(Acc::default, Acc::join);
-        acc.join(children)
-    } else {
-        acc.join(
-            subdirs
-                .into_par_iter()
-                .map(|d| split(d, dev, depth + 1))
-                .reduce(Acc::default, Acc::join),
-        )
-    }
+pub fn measure(path: &Path) -> io::Result<Stats> {
+    let m = path.symlink_metadata()?;
+    measure_from(path, &m, None)
 }
-pub fn measure(path: &Path, parallel: bool) -> io::Result<Stats> {
+
+fn measure_from(path: &Path, m: &fs::Metadata, nested: Option<&Nested>) -> io::Result<Stats> {
     if crate::cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
     }
     let start = Instant::now();
-    let m = path.symlink_metadata()?;
     let mut a = Acc::default();
-    a.push(Entry::from(&m));
-    if m.is_dir() && !dataless(&m) {
-        if parallel && rayon::current_num_threads() > 1 {
-            a = a.join(split(path.to_owned(), m.dev(), 0))
-        } else {
-            serial(path.to_owned(), m.dev(), &mut a)
-        }
+    a.push(Entry::from(m));
+    if m.is_dir() && !dataless(m) {
+        a = a.join(visit(
+            vec![path.to_owned()],
+            m.dev(),
+            split_budget(),
+            nested,
+        ));
     }
     if crate::cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
@@ -276,9 +346,116 @@ pub fn measure(path: &Path, parallel: bool) -> io::Result<Stats> {
     }
     Ok(s)
 }
+
+// Only the scan shares walks. Verification measures each target afresh.
+pub fn measure_all(
+    mut paths: Vec<PathBuf>,
+    cached: impl Fn(&Path, &Stamp) -> Option<Stats> + Sync,
+) -> HashMap<PathBuf, Measurement> {
+    paths.sort_unstable();
+    paths.dedup();
+    let mut roots: Vec<(PathBuf, bool)> = Vec::new();
+    let mut nested = Nested::new();
+    for path in paths {
+        match roots.last_mut() {
+            Some((parent, has_children)) if path.starts_with(parent.as_path()) => {
+                *has_children = true;
+                nested.insert(path, OnceLock::new());
+            }
+            _ => roots.push((path, false)),
+        }
+    }
+    let measure = |path: &Path, children: Option<&Nested>| {
+        if crate::cancelled() {
+            return Err("interrupted".into());
+        }
+        let m = path.symlink_metadata().map_err(|e| e.to_string())?;
+        let before = stamp_from(&m);
+        if let Some(id) = &before {
+            if let Some(stats) = cached(path, id) {
+                return Ok((stats, id.clone()));
+            }
+        }
+        let stats = measure_from(path, &m, children).map_err(|e| e.to_string())?;
+        verified(path, before, stats)
+    };
+    let mut results: HashMap<_, _> = roots
+        .into_par_iter()
+        .map(|(p, has_children)| {
+            let result = measure(&p, has_children.then_some(&nested));
+            (p, result)
+        })
+        .collect();
+    // Cached parents, deeper nesting, file targets and unvisited branches
+    // still require an independent measurement (or a validated cache hit).
+    results.par_extend(nested.into_par_iter().map(|(p, slot)| {
+        let result = slot.into_inner().unwrap_or_else(|| measure(&p, None));
+        (p, result)
+    }));
+    results
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nested_targets_keep_separate_link_counts_and_fall_back_on_parent_cache_hits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path().join("worktree");
+        let child = parent.join("node_modules");
+        let inner = child.join("pkg");
+        fs::create_dir_all(&inner).unwrap();
+        let f = inner.join("file");
+        fs::write(&f, [1; 8192]).unwrap();
+        fs::hard_link(&f, parent.join("another-link")).unwrap();
+        fs::write(parent.join(".git"), b"gitdir: elsewhere").unwrap();
+        let paths = vec![child.clone(), inner, parent.clone(), f, child.clone()];
+        let independent = measure(&parent).unwrap();
+        for hit in [false, true] {
+            let results = measure_all(paths.clone(), |p, _| {
+                (hit && p == parent).then_some(independent)
+            });
+            assert_eq!(results.len(), 4);
+            for path in &paths {
+                let expected = (measure(path).unwrap(), stamp(path).unwrap());
+                assert_eq!(results[path].as_ref().unwrap(), &expected);
+            }
+        }
+    }
+
+    #[test]
+    fn split_walk_matches_one_worker_across_directory_boundaries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tree = tmp.path().join("tree");
+        let base = tree.join("a/b/c/d/e/f/wide");
+        for i in 0..64 {
+            let p = base.join(i.to_string());
+            fs::create_dir_all(&p).unwrap();
+            fs::write(p.join("file"), b"content").unwrap();
+        }
+        fs::hard_link(base.join("0/file"), base.join("63/alias")).unwrap();
+        fs::hard_link(base.join("1/file"), tmp.path().join("outside")).unwrap();
+        std::os::unix::fs::symlink(".", base.join("3/cycle")).unwrap();
+        fs::write(base.join("4/.git"), b"gitdir: elsewhere").unwrap();
+        // Cross the portable reader's threshold within one directory.
+        for i in 0..600 {
+            fs::write(base.join(format!("flat-{i}")), b"flat").unwrap();
+        }
+        let run = |n| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(n)
+                .build()
+                .unwrap()
+                .install(|| measure(&tree).unwrap())
+        };
+        let expected = run(1);
+        assert_eq!(expected.files, 667);
+        assert!(expected.checkout && expected.shared);
+        for n in [2, 4, 8] {
+            assert_eq!(run(n), expected);
+        }
+    }
+
     #[test]
     fn recognizes_bare_repositories_only_within_one_directory() {
         let root = tempfile::tempdir().unwrap();
@@ -286,13 +463,9 @@ mod tests {
         fs::create_dir_all(repo.join("objects")).unwrap();
         fs::create_dir_all(repo.join("refs")).unwrap();
         fs::write(root.path().join("HEAD"), "unrelated").unwrap();
-        for parallel in [false, true] {
-            assert!(!measure(root.path(), parallel).unwrap().checkout);
-        }
+        assert!(!measure(root.path()).unwrap().checkout);
         fs::write(repo.join("HEAD"), "ref: refs/heads/main").unwrap();
-        for parallel in [false, true] {
-            assert!(measure(root.path(), parallel).unwrap().checkout);
-        }
+        assert!(measure(root.path()).unwrap().checkout);
     }
 
     #[test]

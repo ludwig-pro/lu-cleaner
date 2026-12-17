@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fs,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -18,7 +18,9 @@ pub struct Stamp {
     pub ctime: (i64, i64),
 }
 pub fn stamp(p: &Path) -> Option<Stamp> {
-    let m = p.symlink_metadata().ok()?;
+    stamp_from(&p.symlink_metadata().ok()?)
+}
+pub fn stamp_from(m: &fs::Metadata) -> Option<Stamp> {
     if m.is_symlink() || !(m.is_dir() || m.is_file()) {
         return None;
     }
@@ -173,27 +175,69 @@ pub fn observed<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
 }
 
 fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> u64 {
-    let all: Vec<_> = items.collect();
-    let paths: HashSet<&Path> = all
-        .iter()
-        .flat_map(|it| it.targets().map(PathBuf::as_path))
-        .collect();
-    let mut seen = HashSet::new();
+    let mut paths = Vec::new();
     let mut sum = 0;
-    for it in all {
+    for it in items {
         let bytes = if allocated { it.size } else { it.freed };
         if it.targets().next().is_none() {
             sum += bytes;
             continue;
         }
         for (i, p) in it.targets().enumerate() {
-            if seen.insert(p) && !p.ancestors().skip(1).any(|x| paths.contains(x)) {
-                sum += it
-                    .stats
-                    .get(i)
-                    .map_or(bytes, |x| if allocated { x.size } else { x.freed });
-            }
+            let size = it
+                .stats
+                .get(i)
+                .map_or(bytes, |x| if allocated { x.size } else { x.freed });
+            paths.push((p.as_path(), size));
+        }
+    }
+    // Path sorts by component. Descendants immediately follow their parent,
+    // and a stable sort keeps the first measurement of each identical path.
+    paths.sort_by_key(|&(path, _)| path);
+    let mut previous: Option<&Path> = None;
+    for (path, size) in paths {
+        if !previous.is_some_and(|p| path.starts_with(p)) {
+            sum += size;
+            previous = Some(path);
         }
     }
     sum
+}
+
+#[test]
+fn overlap_totals_include_commands_and_disjoint_parts_of_groups() {
+    let group = Item {
+        paths: vec!["/tree/cache".into(), "/tree-extra".into()],
+        stats: vec![
+            Stats {
+                size: 30,
+                freed: 20,
+                ..Stats::default()
+            },
+            Stats {
+                size: 7,
+                freed: 4,
+                ..Stats::default()
+            },
+        ],
+        ..Item::default()
+    };
+    let parent = Item {
+        path: Some("/tree".into()),
+        size: 100,
+        freed: 80,
+        ..Item::default()
+    };
+    let command = Item {
+        size: 10,
+        freed: 10,
+        ..Item::default()
+    };
+    for items in [
+        [&group, &parent, &group, &command],
+        [&parent, &command, &group, &group],
+    ] {
+        assert_eq!(total(items.into_iter()), 94);
+        assert_eq!(observed(items.into_iter()), 117);
+    }
 }

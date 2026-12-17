@@ -7,6 +7,8 @@ use crate::{
     walk,
 };
 use anyhow::{bail, ensure, Context, Result};
+use rayon::prelude::*;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -125,16 +127,23 @@ fn replaced_cache_directory_aborts_and_restores_earlier_permissions() {
     }
 }
 
-fn verify_tree(
-    root: &Path,
-    worktree: bool,
-    mut readonly: Option<&mut Vec<ReadOnlyDir>>,
-) -> Result<()> {
+fn verify_tree(root: &Path, worktree: bool, readonly: Option<&mut Vec<ReadOnlyDir>>) -> Result<()> {
     let first = root.symlink_metadata()?;
     if !first.is_dir() {
         return Ok(());
     }
-    let mut stack = vec![root.to_owned()];
+    verify_dirs(root, root, first.dev(), worktree, readonly, true)
+}
+
+fn verify_dirs(
+    root: &Path,
+    start: &Path,
+    dev: u64,
+    worktree: bool,
+    mut readonly: Option<&mut Vec<ReadOnlyDir>>,
+    split: bool,
+) -> Result<()> {
+    let mut stack = vec![start.to_owned()];
     while let Some(dir) = stack.pop() {
         ensure!(!crate::cancelled(), "interrupted");
         ensure!(no_links(&dir), "changed directory or cloud placeholder");
@@ -148,7 +157,7 @@ fn verify_tree(
             .filter(|_| children.peek().is_some())
         {
             let m = dir.symlink_metadata()?;
-            ensure!(m.is_dir() && m.dev() == first.dev(), "directory changed");
+            ensure!(m.is_dir() && m.dev() == dev, "directory changed");
             ensure!(
                 m.uid() == unsafe { libc::geteuid() },
                 "cache directory owned by another user"
@@ -166,7 +175,7 @@ fn verify_tree(
             let child = child?;
             let m = child.metadata()?;
             ensure!(
-                m.dev() == first.dev() && !walk::dataless(&m),
+                m.dev() == dev && !walk::dataless(&m),
                 "mount point or cloud placeholder"
             );
             let name = child.file_name();
@@ -179,6 +188,13 @@ fn verify_tree(
             if m.is_dir() {
                 stack.push(child.path())
             }
+        }
+        // Only parallelize independent reads. Keep the DotSlash permission
+        // plan in traversal order, and all mutations after full verification.
+        if split && readonly.is_none() && stack.len() > 1 && rayon::current_num_threads() > 1 {
+            return stack
+                .par_iter()
+                .try_for_each(|dir| verify_dirs(root, dir, dev, worktree, None, false));
         }
     }
     Ok(())
@@ -331,7 +347,7 @@ fn verify(it: &Item, c: &Cli, s: &Settings, guard: &Guard) -> Result<Vec<ReadOnl
             it.method == "worktree",
             dotslash.then_some(&mut readonly),
         )?;
-        let current = walk::measure(p, true)?;
+        let current = walk::measure(p)?;
         ensure!(current.errors == 0, "could not recheck every entry");
         ensure!(Some(&current) == it.stats.get(i), "tree changed since scan");
     }
@@ -398,6 +414,16 @@ pub fn clean(
     picked: Option<&HashSet<String>>,
     reporter: Option<&crate::state::Reporter>,
 ) -> Result<()> {
+    #[derive(Serialize)]
+    struct Row<'a> {
+        item: &'a Item,
+        status: &'static str,
+        method: &'a str,
+        freed: u64,
+        trashed: u64,
+        message: String,
+        took: u64,
+    }
     let start = Instant::now();
     let before = disk(&s.home);
     let mut results = Vec::new();
@@ -418,6 +444,7 @@ pub fn clean(
         .collect();
     plan.sort_by_key(|x| x.first().components().count());
     let mut covered = HashSet::<PathBuf>::new();
+    let mut guard = Guard::new(s)?;
     for it in plan {
         ensure!(!crate::cancelled(), "interrupted");
         if it
@@ -434,7 +461,8 @@ pub fn clean(
         };
         let mut freed = 0;
         let mut moved = 0;
-        let (status, message) = match verify(it, c, s, &Guard::new(s)?) {
+        guard.refresh(s, it)?;
+        let (status, message) = match verify(it, c, s, &guard) {
             Err(e) => {
                 skipped += 1;
                 ("skipped", e.to_string())
@@ -471,14 +499,42 @@ pub fn clean(
                 eprintln!("warning: history unavailable: {e}")
             }
         }
-        results.push(json!({"item":it,"status":status,"method":method,"freed":freed,"trashed":moved,"message":message,"took":began.elapsed().as_nanos() as u64}));
+        results.push(Row {
+            item: it,
+            status,
+            method,
+            freed,
+            trashed: moved,
+            message,
+            took: began.elapsed().as_nanos() as u64,
+        });
     }
     let after = disk(&s.home);
     let delta = after["free"].as_i64().unwrap_or(0) - before["free"].as_i64().unwrap_or(0);
     if c.json {
-        crate::output(
-            &json!({"results":results,"estimated_freed":estimate,"trashed":trashed,"disk_before":before,"disk_after":after,"measured_freed":if c.dry_run{0}else{delta},"trash":s.trash,"dry_run":c.dry_run,"took":start.elapsed().as_nanos() as u64}),
-        )?
+        #[derive(Serialize)]
+        struct Summary<'a> {
+            results: &'a [Row<'a>],
+            estimated_freed: u64,
+            trashed: u64,
+            disk_before: serde_json::Value,
+            disk_after: serde_json::Value,
+            measured_freed: i64,
+            trash: bool,
+            dry_run: bool,
+            took: u64,
+        }
+        crate::output(&Summary {
+            results: &results,
+            estimated_freed: estimate,
+            trashed,
+            disk_before: before,
+            disk_after: after,
+            measured_freed: if c.dry_run { 0 } else { delta },
+            trash: s.trash,
+            dry_run: c.dry_run,
+            took: start.elapsed().as_nanos() as u64,
+        })?
     } else {
         println!(
             "{} {} · {skipped} skipped · {failed} failed · {} estimated freed · {} to Trash",

@@ -5,8 +5,9 @@ use std::{
     collections::BTreeSet,
     ffi::{c_void, CStr},
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
-    path::Path,
+    path::{Path, PathBuf},
     ptr::null,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
@@ -71,7 +72,7 @@ pub fn snapshot(home: &Path) -> Option<(u64, [u8; 16])> {
 struct Replay {
     done: bool,
     failed: bool,
-    paths: BTreeSet<String>,
+    paths: BTreeSet<PathBuf>,
     bytes: usize,
 }
 unsafe extern "C" fn callback(
@@ -118,10 +119,10 @@ unsafe extern "C" fn callback(
             r.failed = true;
             break;
         }
-        r.paths.insert(super::cache::key(&path));
+        r.paths.insert(crate::guard::key(&path));
     }
 }
-fn replay(since: u64, deadline: Instant) -> Option<BTreeSet<String>> {
+fn replay(since: u64, deadline: Instant, stop: &AtomicBool) -> Option<BTreeSet<PathBuf>> {
     let result = RefCell::new(Replay::default());
     let mut context = Context {
         version: 0,
@@ -147,6 +148,7 @@ fn replay(since: u64, deadline: Instant) -> Option<BTreeSet<String>> {
             FSEventStreamScheduleWithRunLoop(stream, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
             if FSEventStreamStart(stream) != 0 {
                 while Instant::now() < deadline
+                    && !stop.load(Ordering::Relaxed)
                     && !crate::cancelled()
                     && !result.borrow().done
                     && !result.borrow().failed
@@ -164,7 +166,7 @@ fn replay(since: u64, deadline: Instant) -> Option<BTreeSet<String>> {
     let r = result.into_inner();
     (r.done && !r.failed).then_some(r.paths)
 }
-pub fn changes(dir: &Path, since: u64) -> Option<BTreeSet<String>> {
+pub fn changes(dir: &Path, since: u64, stop: &AtomicBool) -> Option<BTreeSet<PathBuf>> {
     let deadline = Instant::now() + Duration::from_millis(450);
     // FSEvents persists events asynchronously. Require a unique marker in
     // historical events, even when the file system appears to be idle.
@@ -172,9 +174,9 @@ pub fn changes(dir: &Path, since: u64) -> Option<BTreeSet<String>> {
         .prefix("checkpoint-")
         .tempfile_in(dir)
         .ok()?;
-    let name = super::cache::key(&marker.path().canonicalize().ok()?);
-    while Instant::now() < deadline && !crate::cancelled() {
-        let paths = replay(since, deadline)?;
+    let name = crate::guard::key(&marker.path().canonicalize().ok()?);
+    while Instant::now() < deadline && !stop.load(Ordering::Relaxed) && !crate::cancelled() {
+        let paths = replay(since, deadline, stop)?;
         if paths.contains(&name) {
             return Some(paths);
         }

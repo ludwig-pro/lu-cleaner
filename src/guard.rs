@@ -6,6 +6,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
 use std::{
+    collections::HashSet,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -21,6 +22,9 @@ struct Rules {
 static RULES: LazyLock<Rules> =
     LazyLock::new(|| serde_json::from_str(include_str!("../data/guard.json")).unwrap());
 pub(crate) fn key(p: &Path) -> PathBuf {
+    if p.as_os_str().is_ascii() {
+        return p.as_os_str().to_ascii_lowercase().into();
+    }
     PathBuf::from(p.to_string_lossy().to_lowercase().nfc().collect::<String>())
 }
 // Only accept Darwin's private per-user temp directory, never an arbitrary
@@ -62,11 +66,26 @@ pub fn no_links(path: &Path) -> bool {
 pub struct Guard {
     roots: Vec<PathBuf>,
     protected: Vec<PathBuf>,
-    deny: Vec<PathBuf>,
+    globs: Vec<Vec<glob::Pattern>>,
+    home_key: PathBuf,
+    deny: HashSet<PathBuf>,
     excluded: Vec<PathBuf>,
     home: PathBuf,
     dev: u64,
     cloud: Vec<PathBuf>,
+}
+// Path ordering compares components, so a directory and all its descendants
+// are contiguous. Keep only the outer boundary of each protected subtree.
+fn compact(paths: &mut Vec<PathBuf>) {
+    paths.sort_unstable();
+    paths.dedup_by(|path, prev| path.starts_with(prev));
+}
+fn overlaps(boundaries: &[PathBuf], path: &Path) -> bool {
+    let i = boundaries.partition_point(|p| p.as_path() < path);
+    // The only possible ancestor is the previous boundary. The first
+    // boundary at or after path covers equality and protected descendants.
+    (i > 0 && path.starts_with(&boundaries[i - 1]))
+        || boundaries.get(i).is_some_and(|p| p.starts_with(path))
 }
 impl Guard {
     // Inspection can enter ancestors of protected data (e.g. ~/Library).
@@ -74,7 +93,6 @@ impl Guard {
     pub(crate) fn inventory_boundaries(&self) -> impl Iterator<Item = &Path> {
         self.protected
             .iter()
-            .chain(&self.excluded)
             .chain(&self.cloud)
             .map(PathBuf::as_path)
     }
@@ -84,8 +102,17 @@ impl Guard {
         let mut protected: Vec<_> = s.protect.iter().chain(&s.exclude).map(|p| key(p)).collect();
         protected.push(key(&crate::config::path(home)));
         protected.push(key(&crate::config::state(home)));
+        let mut globs = Vec::new();
         for rule in &RULES.protect {
             if rule.contains('*') {
+                let components = key(Path::new(rule));
+                globs.push(
+                    components
+                        .iter()
+                        .take_while(|part| *part != "**")
+                        .map(|part| glob::Pattern::new(&part.to_string_lossy()))
+                        .collect::<Result<Vec<_>, _>>()?,
+                );
                 let pattern = format!(
                     "{}/{}",
                     glob::Pattern::escape(&home.to_string_lossy()),
@@ -98,20 +125,24 @@ impl Guard {
                 protected.push(key(&home.join(rule)))
             }
         }
-        let roots = s
+        compact(&mut protected);
+        let mut roots: Vec<_> = s
             .roots
             .iter()
             .chain(&s.wt)
             .chain(&s.configured)
             .map(|p| key(p))
             .collect();
+        roots.sort_unstable();
+        roots.dedup();
         let deny = RULES
             .deny
             .iter()
             .map(|p| key(&home.join(p)))
             .chain(RULES.system.iter().map(|p| key(Path::new(p))))
             .collect();
-        let excluded = s.exclude.iter().map(|p| key(p)).collect();
+        let mut excluded = s.exclude.iter().map(|p| key(p)).collect();
+        compact(&mut excluded);
         let cloud = [
             "Library/Containers",
             "Library/Group Containers",
@@ -124,6 +155,8 @@ impl Guard {
         Ok(Self {
             roots,
             protected,
+            globs,
+            home_key: key(home),
             deny,
             excluded,
             home: home.clone(),
@@ -131,22 +164,57 @@ impl Guard {
             cloud,
         })
     }
+    // Match the shared prefix only. Either the target or the protected
+    // path can be the ancestor. For a recursive ** we conservatively stop
+    // at the last fixed-depth component.
+    fn touches_glob(&self, path: &Path) -> bool {
+        let k = key(path);
+        let Ok(rel) = k.strip_prefix(&self.home_key) else {
+            return self.home_key.starts_with(&k);
+        };
+        self.globs.iter().any(|parts| {
+            parts
+                .iter()
+                .zip(rel.iter())
+                .all(|(pat, name)| pat.matches(&name.to_string_lossy()))
+        })
+    }
+    // Only filesystem state can change within a cleanup plan. Re-expand
+    // globs for every potential overlap, including newly created matches.
+    pub fn refresh(&mut self, s: &Settings, it: &Item) -> Result<()> {
+        if it.targets().any(|p| self.touches_glob(p)) || self.home.metadata()?.dev() != self.dev {
+            *self = Self::new(s)?;
+        }
+        Ok(())
+    }
     pub fn skipped(&self, p: &Path) -> bool {
         self.cloud.iter().any(|d| p.starts_with(d))
-            || (!self.excluded.is_empty() && self.excluded.iter().any(|x| key(p).starts_with(x)))
+            || (!self.excluded.is_empty() && {
+                let k = key(p);
+                let i = self.excluded.partition_point(|x| x <= &k);
+                i > 0 && k.starts_with(&self.excluded[i - 1])
+            })
     }
     pub fn protected(&self, p: &Path) -> bool {
         let k = key(p);
         self.deny.contains(&k)
-            || self.roots.iter().any(|x| x.starts_with(&k))
             || self
-                .protected
-                .iter()
-                .any(|x| k.starts_with(x) || x.starts_with(&k))
-            || self.skipped(p)
+                .roots
+                .get(self.roots.partition_point(|x| x < &k))
+                .is_some_and(|x| x.starts_with(&k))
+            || overlaps(&self.protected, &k)
+            || self.cloud.iter().any(|d| p.starts_with(d))
     }
     pub fn external(&self, p: &Path) -> bool {
-        p.symlink_metadata().map_or(true, |m| m.dev() != self.dev)
+        p.symlink_metadata()
+            .map_or(true, |m| self.external_device(m.dev()))
+    }
+    pub fn external_device(&self, dev: u64) -> bool {
+        dev != self.dev
+    }
+    pub fn local_dir(&self, p: &Path) -> bool {
+        p.symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && !dataless(&m) && m.dev() == self.dev)
     }
     pub fn validate(&self, p: &Path, s: &Settings) -> Result<()> {
         ensure!(
@@ -164,9 +232,12 @@ impl Guard {
             .chain(&s.wt)
             .any(|root| {
                 root.components().count() >= 3
-                    && !RULES.system.iter().any(|x| key(root) == key(Path::new(x)))
                     && p != root
                     && p.starts_with(root)
+                    && {
+                        let k = key(root);
+                        !RULES.system.iter().any(|x| k == key(Path::new(x)))
+                    }
                     && root
                         .metadata()
                         .is_ok_and(|m| m.uid() == unsafe { libc::geteuid() })
@@ -225,5 +296,76 @@ impl Guard {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn indexed_boundaries_match_both_directions_of_the_component_check() {
+        let paths = [
+            "/a/b",
+            "/a/b/c",
+            "/a/b/d",
+            "/a/b",
+            "/a/b-2",
+            "/É/private",
+            "/é/private/z",
+            "/f/g",
+        ]
+        .map(|p| key(Path::new(p)));
+        let mut compacted = paths.to_vec();
+        compact(&mut compacted);
+        assert_eq!(compacted.len(), 4);
+        for p in [
+            "/",
+            "/a",
+            "/a/b",
+            "/a/b/c",
+            "/a/b/other",
+            "/a/b-2/sub",
+            "/a/b-3",
+            "/A/B/Z",
+            "/a/bb",
+            "/E\u{301}",
+            "/é/PRIVATE",
+            "/é/private/a",
+            "/é/public",
+            "/z",
+        ] {
+            let k = key(Path::new(p));
+            let expected = paths.iter().any(|d| d.starts_with(&k) || k.starts_with(d));
+            assert_eq!(overlaps(&compacted, &k), expected, "{p}");
+        }
+    }
+
+    #[test]
+    fn cleanup_refreshes_new_wildcard_matches_including_grouped_targets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan"]);
+        let s = Settings::new(&cli, home.clone()).unwrap();
+        let mut guard = Guard::new(&s).unwrap();
+        let state = home.join(".codex/state_10.sqlite-wal");
+        let project = home.join(".claude/projects/example");
+        assert!(guard.touches_glob(&project.join("MEMORY/note.md")));
+        assert!(guard.touches_glob(&home.join(".CODEX/GOALS_2.sqlite")));
+        assert!(!guard.touches_glob(&project.join("session.jsonl")));
+        assert!(!guard.touches_glob(&home.join(".codex/sessions/archive.jsonl")));
+        for (target, new_path) in [(&state, state.clone()), (&project, project.join("memory"))] {
+            assert!(!guard.protected(target));
+            std::fs::create_dir_all(new_path.parent().unwrap()).unwrap();
+            std::fs::write(&new_path, "keep").unwrap();
+            let it = Item {
+                paths: vec![home.join("unrelated"), target.clone()],
+                ..Item::default()
+            };
+            guard.refresh(&s, &it).unwrap();
+            assert!(guard.protected(target));
+            assert!(guard.protected(&new_path));
+        }
     }
 }

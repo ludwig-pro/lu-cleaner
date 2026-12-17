@@ -40,7 +40,7 @@ The application builds as one Rust executable. The default `fast` profile uses e
 - Inspect Git worktrees, project artifacts, simulators, Android devices, developer tools, caches and logs. See the [catalog](data/catalog.json) and [artifact rules](data/artifacts.json).
 - Browse the interactive dashboard, request JSON or run a dry run. The cleaner checks target identity, protected paths, project markers, active processes and Git status before removal.
 - On macOS the scanner uses bulk metadata reads, APFS clone information and FSEvents history. A missing or incomplete history triggers a fresh measurement. Cleanup always remeasures on disk.
-- See the [benchmark protocol and measurements](docs/SCAN_NATIVE_RUST.md) for the comparison with the previous CLI. The [older recordings](demo/) illustrate the previous interface.
+- See the [Rust backend benchmarks](docs/SCAN_BACKEND.md) for full scans, Git projects, duplicate detection and cleanup simulations. The [earlier CLI comparison](docs/SCAN_NATIVE_RUST.md) and [older recordings](demo/) cover the previous implementation.
 
 Some tools offer fewer cleanup actions than earlier versions. For example, Conda package caches and unidentified simulators require manual review.
 
@@ -59,7 +59,7 @@ Alternatively, download the [universal .pkg](https://github.com/ludwig-pro/lu-cl
 Build the tagged release with Cargo using the following command.
 
 ```bash
-cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.7.2 lu-cleaner
+cargo install --locked --git https://github.com/ludwig-pro/lu-cleaner.git --tag v0.7.3 lu-cleaner
 ```
 
 Official binaries **update automatically by default** during interactive sessions, at most once per 24 hours. Homebrew upgrades go through Homebrew. Direct updates verify the release digest against the signed tap commit, check the executable and keep a backup. Run `lu-cleaner update --status`, choose `--prompt`, `--off` or `--auto`, or use `--rollback` after a direct upgrade. Reports and simulations skip automatic checks. Cargo and local builds stay under your control.
