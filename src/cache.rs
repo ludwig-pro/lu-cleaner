@@ -1,86 +1,138 @@
 //! Read-only acceleration for expensive home directories. Cleanup bypasses
 //! this cache and remeasures the current targets before acting.
-use std::{collections::BTreeSet, path::Path};
-use unicode_normalization::UnicodeNormalization;
-pub fn key(p: &Path) -> String {
-    p.to_string_lossy().to_lowercase().nfc().collect()
+use crate::{
+    guard::key,
+    model::{stamp, Stamp},
+    walk::Stats,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, LazyLock,
+    },
+};
+
+fn changed(changes: &BTreeSet<PathBuf>, p: &Path) -> bool {
+    // Fold once per cached path. Component order puts the first possible
+    // descendant immediately at or after the directory itself.
+    let path = key(p);
+    path.ancestors().any(|a| changes.contains(a))
+        || changes
+            .range::<PathBuf, _>(&path..)
+            .next()
+            .is_some_and(|x| x.starts_with(&path))
 }
-fn changed(changes: &BTreeSet<String>, p: &Path) -> bool {
-    if p.ancestors().any(|a| changes.contains(&key(a))) {
-        return true;
+
+#[derive(Serialize, Deserialize)]
+struct Cache {
+    measurement_version: u8,
+    since: u64,
+    uuid: [u8; 16],
+    rows: HashMap<PathBuf, (Stats, Stamp)>,
+}
+
+type Changes = BTreeSet<PathBuf>;
+type Wait = Box<dyn FnOnce() -> Option<Changes> + Send + Sync>;
+
+pub struct Lookup {
+    cache: Cache,
+    stop: Arc<AtomicBool>,
+    changes: LazyLock<Option<Changes>, Wait>,
+}
+
+// Publish the candidate rows as soon as they are read. Only a matching
+// candidate waits for the (potentially much longer) history replay. The same
+// worker reads the file and validates the history, starting during discovery.
+fn prefetch(
+    load: impl FnOnce(mpsc::Sender<Cache>, &AtomicBool) -> Option<Changes> + Send + 'static,
+) -> impl FnOnce() -> Option<Lookup> {
+    let (send, ready) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let worker = std::thread::spawn(move || load(send, &flag));
+    move || {
+        Some(Lookup {
+            cache: ready.recv().ok()?,
+            stop,
+            changes: LazyLock::new(Box::new(move || worker.join().ok().flatten())),
+        })
     }
-    let prefix = format!("{}/", key(p));
-    changes
-        .range(prefix.clone()..)
-        .next()
-        .is_some_and(|x| x.starts_with(&prefix))
+}
+
+impl Lookup {
+    pub fn get(&self, path: &Path, before: &Stamp) -> Option<Stats> {
+        let (st, old) = self.cache.rows.get(path)?;
+        if old != before || changed(self.changes.as_ref()?, path) {
+            return None;
+        }
+        // History may have blocked since the caller read the root identity.
+        (stamp(path).as_ref() == Some(before)).then_some(*st)
+    }
+
+    fn finish(self) -> Cache {
+        // An unrelated scan never needs the history. Stop and join its
+        // worker so the marker and native stream are released before exit.
+        self.stop.store(true, Ordering::Relaxed);
+        LazyLock::force(&self.changes);
+        self.cache
+    }
 }
 
 #[cfg(target_os = "macos")]
 pub mod apple {
     use super::*;
-    use crate::{config, events, model::Stamp, state, walk::Stats};
-    use serde::{Deserialize, Serialize};
-    use std::{collections::HashMap, io::Read, path::PathBuf};
+    use crate::{config, events, state};
+    use std::io::Read;
     // Older measurements only recognized .git entries, missing bare repositories.
     const MEASUREMENT_VERSION: u8 = 2;
-    #[derive(Serialize, Deserialize)]
-    pub struct Cache {
-        measurement_version: u8,
-        since: u64,
-        uuid: [u8; 16],
-        rows: HashMap<PathBuf, (Stats, Stamp)>,
-    }
-    impl Cache {
-        pub fn load(home: &Path) -> Option<Self> {
-            let (since, uuid) = events::snapshot(home)?;
-            let dir = config::state(home);
-            if !dir.starts_with(home) {
+
+    pub fn start(home: &Path) -> impl FnOnce() -> Option<Lookup> {
+        let home = home.to_owned();
+        prefetch(move |send, stop| {
+            let (since, uuid) = events::snapshot(&home)?;
+            let dir = config::state(&home);
+            if !dir.starts_with(&home) {
                 return None;
             }
-            let mut fresh = Self {
-                measurement_version: MEASUREMENT_VERSION,
-                since,
-                uuid,
-                rows: HashMap::new(),
-            };
-            let previous = || -> Option<HashMap<PathBuf, (Stats, Stamp)>> {
+            let previous = || -> Option<Cache> {
                 state::private(&dir).ok()?;
                 let file = state::open(&dir.join("sizes-rust-v1.json"), false).ok()?;
                 let mut data = Vec::new();
                 file.take(16 << 20).read_to_end(&mut data).ok()?;
-                let mut old: Self = serde_json::from_slice(&data).ok()?;
+                let mut old: Cache = serde_json::from_slice(&data).ok()?;
                 if old.measurement_version != MEASUREMENT_VERSION
                     || old.since == 0
                     || since < old.since
                     || old.uuid != uuid
-                    || old.rows.is_empty()
                 {
                     return None;
                 }
-                let changes = events::changes(&dir, old.since)?;
-                if events::snapshot(home)?.1 != uuid {
-                    return None;
-                }
-                old.rows
-                    .retain(|p, _| p.starts_with(home) && !changed(&changes, p));
-                Some(old.rows)
+                old.rows.retain(|p, _| p.starts_with(&home));
+                (!old.rows.is_empty()).then_some(old)
             };
-            fresh.rows = previous().unwrap_or_default();
-            Some(fresh)
-        }
-        pub fn get(&self, path: &Path, stamp: &Stamp) -> Option<Stats> {
-            let (st, old) = self.rows.get(path)?;
-            (old == stamp).then_some(*st)
-        }
-        pub fn save(
-            mut self,
-            home: &Path,
-            stats: &HashMap<PathBuf, Result<(Stats, Stamp), String>>,
-        ) {
+            let old = previous();
+            let from = old.as_ref().map(|v| v.since);
+            send.send(Cache {
+                measurement_version: MEASUREMENT_VERSION,
+                since,
+                uuid,
+                rows: old.map(|v| v.rows).unwrap_or_default(),
+            })
+            .ok()?;
+            let changes = events::changes(&dir, from?, stop)?;
+            (events::snapshot(&home)?.1 == uuid).then_some(changes)
+        })
+    }
+
+    impl Lookup {
+        pub fn save(self, home: &Path, stats: &HashMap<PathBuf, Result<(Stats, Stamp), String>>) {
+            let mut cache = self.finish();
             let Ok(m) = home.metadata() else { return };
             use std::os::unix::fs::MetadataExt;
-            self.rows.clear();
+            cache.rows.clear();
             for (p, r) in stats {
                 let Ok((st, stamp)) = r else { continue };
                 if st.files + st.dirs >= 512
@@ -91,15 +143,13 @@ pub mod apple {
                     && stamp.dev == m.dev()
                     && p.to_str().is_some()
                 {
-                    self.rows.insert(p.clone(), (*st, stamp.clone()));
+                    cache.rows.insert(p.clone(), (*st, stamp.clone()));
                 }
             }
-            if self.rows.is_empty() || crate::cancelled() {
+            if cache.rows.is_empty() || crate::cancelled() {
                 return;
             }
-            if let Ok(v) = serde_json::to_value(self) {
-                let _ = state::store(&config::state(home).join("sizes-rust-v1.json"), &v);
-            }
+            let _ = state::store(&config::state(home).join("sizes-rust-v1.json"), &cache);
         }
     }
 }
@@ -107,6 +157,83 @@ pub mod apple {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snapshot(path: &Path, id: Stamp) -> Cache {
+        Cache {
+            measurement_version: 2,
+            since: 42,
+            uuid: [1; 16],
+            rows: HashMap::from([(path.to_owned(), (Stats::default(), id))]),
+        }
+    }
+
+    #[test]
+    fn unrelated_paths_and_mismatched_stamps_do_not_wait_for_history() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let id = stamp(dir).unwrap();
+        let cache = snapshot(dir, id.clone());
+        let (done, finished) = mpsc::channel();
+        let ready = prefetch(move |send, stop| {
+            send.send(cache).ok()?;
+            // A timeout fails the test even if a lookup mistakenly blocks.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !stop.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                std::thread::park_timeout(std::time::Duration::from_millis(1));
+            }
+            done.send(stop.load(Ordering::Relaxed)).ok()?;
+            None
+        });
+        let lookup = ready().unwrap();
+        assert!(lookup.get(&dir.join("unrelated"), &id).is_none());
+        let other = Stamp {
+            ino: id.ino + 1,
+            ..id
+        };
+        assert!(lookup.get(dir, &other).is_none());
+        lookup.finish();
+        assert!(finished.try_recv().unwrap());
+    }
+
+    #[test]
+    fn cache_hits_require_complete_history_and_the_live_root_stamp() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("tree");
+        std::fs::create_dir(&dir).unwrap();
+        let id = stamp(&dir).unwrap();
+        for (changes, hit) in [
+            (None, false),
+            (Some(BTreeSet::from([key(&dir.join("child/file"))])), false),
+            (
+                Some(BTreeSet::from([key(&tmp.path().join("sibling"))])),
+                true,
+            ),
+        ] {
+            let cache = snapshot(&dir, id.clone());
+            let ready = prefetch(move |send, _| {
+                send.send(cache).ok()?;
+                changes
+            });
+            let lookup = ready().unwrap();
+            rayon::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|_| assert_eq!(lookup.get(&dir, &id).is_some(), hit));
+                }
+            });
+            lookup.finish();
+        }
+        let cache = snapshot(&dir, id.clone());
+        let ready = prefetch(move |send, _| {
+            send.send(cache).ok()?;
+            Some(BTreeSet::new())
+        });
+        let lookup = ready().unwrap();
+        std::fs::rename(&dir, tmp.path().join("old")).unwrap();
+        std::fs::create_dir(&dir).unwrap();
+        assert!(lookup.get(&dir, &id).is_none());
+        lookup.finish();
+    }
+
     #[test]
     fn invalidates_ancestors_and_descendants() {
         let events = BTreeSet::from([

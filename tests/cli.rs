@@ -214,6 +214,219 @@ fn git_tracked_content_is_never_removed() {
     h.json(&["artifacts", "--yes", "--force", "--risk", "caution"]);
     assert!(p.exists());
 }
+
+#[test]
+fn simulator_queries_require_a_local_device_and_keep_live_devices_report_only() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    let wrapper = h.write(
+        "bin/xcrun",
+        r#"#!/bin/sh
+printf x >> "$HOME/calls"
+printf '%s\n' "$DEVICES"
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let id = "00000000-0000-0000-0000-000000000001";
+    let root = h.path("Library/Developer/CoreSimulator/Devices");
+    let device = root.join(id);
+    fs::create_dir_all(root.join("other")).unwrap();
+    let scan = |state: &str| {
+        let info = serde_json::json!({"devices": {"runtime": [{
+            "name": "test phone", "udid": id, "state": state, "dataPath": device.join("data")
+        }]}});
+        let out = h
+            .command()
+            .env("PATH", h.path("bin"))
+            .env("DEVICES", info.to_string())
+            .args(["scan", "--json", "--min-size", "0", "-c", "simulators"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["items"].take()
+    };
+    assert_eq!(scan("Shutdown"), serde_json::json!([]));
+    assert!(!h.path("calls").exists());
+    fs::create_dir_all(device.join("data/Library/Logs")).unwrap();
+    let live = scan("Booted");
+    let stopped = scan("Shutdown");
+    for items in [&live, &stopped] {
+        assert_eq!(items.as_array().unwrap().len(), 2);
+    }
+    assert!(live
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|i| i["cleanable"] == false));
+    assert!(stopped
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|i| i["cleanable"] == true));
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xx");
+}
+#[test]
+fn git_probes_are_batched_and_keep_literal_paths_distinct() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    let repo = h.path("dev/mono");
+    h.write(
+        "dev/mono/.gitignore",
+        "packages/*/node_modules/\nother/node_modules/\n",
+    );
+    h.git(&repo, &["init", "-q"]);
+    for package in ["pkg", "pkg-2", "spaces [abc]", "new\nline", "a*b"] {
+        h.write(&format!("dev/mono/packages/{package}/package.json"), "{}");
+        h.write(
+            &format!("dev/mono/packages/{package}/node_modules/pkg/data"),
+            "data",
+        );
+    }
+    h.git(&repo, &["add", "-f", "packages/pkg/node_modules/pkg/data"]);
+    h.write("dev/mono/packages/live/package.json", "{}");
+    h.write("dev/mono/packages/live/.next/output", "untracked");
+    h.write("dev/mono/other/package.json", "{}");
+    h.write(
+        "dev/mono/other/node_modules/data",
+        "ignored in a second root",
+    );
+    // Count processes rather than asserting a machine-dependent time limit.
+    let wrapper = h.write(
+        "bin/git",
+        "#!/bin/sh\nprintf x >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args([
+            "artifacts",
+            "dev/mono/packages",
+            "dev/mono/other",
+            "--json",
+            "--min-size",
+            "0",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xx");
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let items = r["items"].as_array().unwrap();
+    assert_eq!(items.len(), 7);
+    for it in items {
+        let project = Path::new(it["project"].as_str().unwrap());
+        if project.ends_with("pkg") {
+            assert_eq!(it["meta"]["git"], "tracked");
+            assert_eq!(it["risk"], "never");
+            assert_eq!(it["cleanable"], false);
+        } else if project.ends_with("live") {
+            assert_eq!(it["meta"]["git"], "untracked");
+        } else {
+            assert_eq!(it["meta"]["git"], "ignored");
+        }
+    }
+}
+
+#[test]
+fn git_failure_cannot_authorize_an_artifact_or_a_later_cleanup() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    let target = h.project();
+    h.git(target.parent().unwrap(), &["init", "-q"]);
+    h.write("dev/project/.gitignore", "node_modules/\n");
+    let run = |args: &[&str]| {
+        let output = h
+            .command()
+            .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", h.path("bin"))
+            .args(args)
+            .args(["-k", "node_modules", "--min-size", "0", "--json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    // Neither the batch nor the single-path fallback can read the index.
+    let report = run(&["scan"]);
+    assert_eq!(report["items"][0]["meta"]["git"], "unknown");
+    assert_eq!(report["items"][0]["cleanable"], false);
+
+    // Add a second project to exercise the batched discovery path.
+    h.write("dev/project/other/package.json", "{}");
+    h.write("dev/project/other/node_modules/file", "test");
+    // Simulate a file being added to the index after discovery. The target
+    // itself is unchanged, so a stamp alone would miss the new tracked file.
+    let wrapper = h.write(
+        "bin/git",
+        r#"#!/bin/sh
+export PATH="$REAL_PATH"
+case "$*" in
+    *"check-ignore --stdin"*)
+        git "$@" && git add -f -- node_modules/pkg/file.js ;;
+    *) exec git "$@" ;;
+esac
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let dry = run(&[
+        "clean",
+        "--yes",
+        "--dry-run",
+        "--force",
+        "--risk",
+        "caution",
+    ]);
+    assert_eq!(dry["results"].as_array().unwrap().len(), 2);
+    assert_eq!(dry["results"][0]["status"], "skipped", "{dry}");
+    assert_eq!(dry["results"][0]["message"], "git status changed");
+    assert_eq!(dry["results"][1]["status"], "dry-run");
+    assert!(target.join("pkg/file.js").exists());
+}
+
+#[test]
+fn rejected_generic_directory_is_searched_for_nested_projects() {
+    let h = Home::new();
+    h.write("dev/app/package.json", "{}");
+    h.write("dev/app/.gitignore", "node_modules/\n");
+    h.write("dev/app/build/nested/package.json", "{}");
+    h.write("dev/app/build/nested/node_modules/pkg/data", "data");
+    h.write("dev/app/dist/sub/package.json", "{}");
+    h.write("dev/app/dist/sub/node_modules/pkg/data", "data");
+    h.write("dev/app/.netlify/cache/index", "data");
+    h.write("dev/app/.netlify/functions-serve/index", "data");
+    h.git(&h.path("dev/app"), &["init", "-q"]);
+    let report = h.json(&["artifacts", "--min-size", "0"]);
+    let mut kinds: Vec<_> = report["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .collect();
+    kinds.sort_unstable();
+    assert_eq!(
+        kinds,
+        [
+            "netlify-cache",
+            "netlify-functions-serve",
+            "node_modules",
+            "node_modules"
+        ]
+    );
+}
+
 #[test]
 fn artifacts_and_generic_build_rules() {
     let h = Home::new();
@@ -252,6 +465,44 @@ fn worktree_recheck_preserves_branch() {
     h.git(&main, &["rev-parse", "--verify", "refs/heads/side"]);
 }
 #[test]
+fn linked_checkouts_keep_independent_branch_upstream_and_lock_state() {
+    let h = Home::new();
+    h.write("dev/main/readme", "first");
+    let main = h.path("dev/main");
+    h.git(&main, &["init", "-q", "-b", "main"]);
+    h.git(&main, &["add", "readme"]);
+    h.git(&main, &["commit", "-qm", "initial"]);
+    h.git(&main, &["worktree", "add", "-qb", "side", "../side"]);
+    h.git(&main, &["worktree", "add", "-q", "--detach", "../detached"]);
+    h.git(&main, &["worktree", "lock", "../detached"]);
+    let side = h.path("dev/side");
+    h.git(&side, &["branch", "--set-upstream-to", "main"]);
+    h.git(&side, &["commit", "--allow-empty", "-qm", "ahead"]);
+    h.write("dev/side/edit", "untracked");
+    for mode in ["eco", "fast"] {
+        let r = h.json(&["worktrees", "--min-size", "0", "--scan-mode", mode]);
+        let items = r["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        let find = |name| {
+            items
+                .iter()
+                .find(|it| it["meta"]["branch"] == name)
+                .unwrap()
+        };
+        let locked = find("");
+        assert_eq!(locked["warn"], "locked worktree");
+        assert_eq!(locked["meta"]["locked"], "true");
+        assert_eq!(locked["meta"]["merged"], "true");
+        assert_eq!(locked["meta"]["dirty"], "false");
+        let side = find("side");
+        assert_eq!(side["meta"]["dirty"], "true");
+        assert_eq!(side["meta"]["merged"], "false");
+        assert_eq!(side["meta"]["unpushed"], "1");
+        assert_eq!(side["recommended"], false);
+        assert_eq!(side["warn"], "uncommitted changes");
+    }
+}
+#[test]
 fn inspection_and_diagnostics_are_read_only() {
     let h = Home::new();
     h.project();
@@ -270,6 +521,54 @@ fn inspection_and_diagnostics_are_read_only() {
 }
 
 #[test]
+fn docker_context_must_remain_local_and_unchanged() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let docker = h.write(
+        "bin/docker",
+        r#"#!/bin/sh
+case "$*" in
+    "context inspect --format "*)
+        if [ -f "$HOME/queried" ] || [ -n "$REMOTE" ]; then
+            echo '["local","ssh://example.invalid"]'
+        else
+            echo '["local","unix:///private/socket"]'
+        fi ;;
+    "--context local system df --format json")
+        printf x >> "$HOME/queried"
+        echo '{"Type":"Build Cache","Reclaimable":"1GB"}' ;;
+    *) exit 1 ;;
+esac
+"#,
+    );
+    fs::set_permissions(docker, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |remote: &str| {
+        let out = h
+            .command()
+            .env("PATH", h.path("bin"))
+            .env("REMOTE", remote)
+            .args([
+                "clean",
+                "--yes",
+                "--dry-run",
+                "-k",
+                "docker-build-cache",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(run("true")["results"], serde_json::json!([]));
+    assert!(!h.path("queried").exists());
+    let changed = run("");
+    assert_eq!(changed["results"][0]["status"], "skipped");
+    assert_eq!(changed["results"][0]["message"], "nonlocal Docker context");
+    assert_eq!(fs::read(h.path("queried")).unwrap(), b"x");
+}
+
+#[test]
 fn cleanup_distinguishes_failures_from_skips_and_keeps_details_local() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -280,8 +579,7 @@ fn cleanup_distinguishes_failures_from_skips_and_keeps_details_local() {
         "bin/docker",
         r#"#!/bin/sh
 case "$*" in
-    "context show") echo private-context ;;
-    "context inspect "*) echo unix:///private/socket ;;
+    "context inspect --format "*) echo '["private-context","unix:///private/socket"]' ;;
     *"system df "*) echo '{"Type":"Build Cache","Reclaimable":"1GB"}' ;;
     *) exit 1 ;;
 esac
@@ -401,6 +699,23 @@ fn scoped_plan_and_excluded_projects() {
         let v = h.json(&["artifacts", "--min-size", "0", "--scan-mode", mode]);
         assert_eq!(v["items"].as_array().unwrap().len(), 14);
     }
+    // A protected descendant must also block its parent in the cleanup
+    // plan, without hiding a sibling whose name shares the same prefix.
+    h.write(
+        "settings.toml",
+        "exclude=['~/dev/project']\nprotect=['~/dev/EXTRA-1/node_modules/pkg/data']",
+    );
+    let plan = h.json(&["artifacts", "--yes", "--force", "--dry-run"]);
+    let rows = plan["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 14);
+    assert!(rows.iter().all(|row| row["status"] == "dry-run"));
+    let planned = |project: &str| {
+        rows.iter().any(|row| {
+            Path::new(row["item"]["path"].as_str().unwrap())
+                .ends_with(format!("{project}/node_modules"))
+        })
+    };
+    assert!(!planned("project") && !planned("extra-1") && planned("extra-10"));
     h.write("settings.toml", "disabled_categories=['artifacts']");
     assert_eq!(h.run(&["artifacts", "-y"]).status.code(), Some(2));
     assert!(h.path("dev/project/node_modules").is_dir());

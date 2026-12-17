@@ -19,7 +19,14 @@ fn docker(args: &[&str]) -> Result<String> {
 }
 fn engine() -> Result<(String, String)> {
     ensure!(env::var_os("DOCKER_HOST").is_none(), "custom docker host");
-    let name = docker(&["context", "show"])?;
+    // Inspect the active context once and bind subsequent commands to its
+    // explicit name. JSON keeps socket paths and context names unambiguous.
+    let (name, endpoint): (String, String) = serde_json::from_str(&docker(&[
+        "context",
+        "inspect",
+        "--format",
+        "[{{json .Name}},{{json .Endpoints.docker.Host}}]",
+    ])?)?;
     ensure!(
         name.starts_with(|c: char| c.is_ascii_alphanumeric())
             && name
@@ -27,13 +34,6 @@ fn engine() -> Result<(String, String)> {
                 .all(|c| c.is_ascii_alphanumeric() || b"-_.+".contains(&c)),
         "invalid Docker context"
     );
-    let endpoint = docker(&[
-        "context",
-        "inspect",
-        &name,
-        "--format",
-        "{{.Endpoints.docker.Host}}",
-    ])?;
     ensure!(
         endpoint.starts_with("unix:///") && !endpoint.contains('\n'),
         "nonlocal Docker context"

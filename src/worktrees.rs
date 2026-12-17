@@ -8,7 +8,7 @@ use crate::{
 use anyhow::{bail, ensure, Context, Result};
 use rayon::prelude::*;
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -56,30 +56,144 @@ fn repos(s: &Settings, g: &Guard) -> Vec<PathBuf> {
     }
     out
 }
-pub fn main_dir(wt: &Path) -> Result<PathBuf> {
-    let p = git(
-        wt,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    let dir = Path::new(&p).canonicalize()?;
-    ensure!(dir.ends_with(".git"), "unexpected repository layout");
-    Ok(dir.parent().context("missing main repository")?.to_owned())
+struct Layout {
+    main: PathBuf,
+    admin: PathBuf,
 }
-fn inspect(p: &Path, main: &Path) -> Result<Item> {
+
+#[derive(Default)]
+pub struct Registration {
+    pub paths: Vec<PathBuf>,
+    main_head: Option<String>,
+}
+
+pub fn registered(repo: &Path) -> Result<Registration> {
+    let list = git(repo, &["worktree", "list", "--porcelain", "-z"])?;
+    let mut result = Registration::default();
+    for record in list.split("\0\0") {
+        let mut fields = record.split('\0');
+        if let Some(path) = fields.next().and_then(|s| s.strip_prefix("worktree ")) {
+            let path = PathBuf::from(path);
+            if path == repo {
+                result.main_head = fields.find_map(|s| s.strip_prefix("HEAD ").map(str::to_owned));
+            }
+            result.paths.push(path);
+        }
+    }
+    ensure!(!result.paths.is_empty(), "missing worktree list");
+    Ok(result)
+}
+
+fn layout(wt: &Path) -> Result<Layout> {
+    let paths = git(
+        wt,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+            "--absolute-git-dir",
+        ],
+    )?;
+    let (common, admin) = paths.split_once('\n').context("missing Git directory")?;
+    // rev-parse separates paths with newlines, unlike worktree list -z.
+    let (common, admin) = if admin.contains('\n') {
+        (
+            PathBuf::from(git(
+                wt,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )?),
+            PathBuf::from(git(wt, &["rev-parse", "--absolute-git-dir"])?),
+        )
+    } else {
+        (PathBuf::from(common), PathBuf::from(admin))
+    };
+    let dir = common.canonicalize()?;
     ensure!(
-        p.join(".git").symlink_metadata()?.is_file() && main_dir(p)? == main,
+        dir.ends_with(".git") && admin.is_absolute(),
+        "unexpected repository layout"
+    );
+    Ok(Layout {
+        main: dir.parent().context("missing main repository")?.to_owned(),
+        admin,
+    })
+}
+
+struct Status {
+    branch: String,
+    head: String,
+    dirty: bool,
+    unpushed: Option<u64>,
+}
+
+fn status(p: &Path) -> Result<Status> {
+    // One coherent snapshot of HEAD, the branch, its upstream and the
+    // working tree. Only parse headers before the first change record:
+    // renamed files can include arbitrary text in the second NUL field.
+    let output = git(
+        p,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "--ahead-behind",
+            "-z",
+            "--untracked-files=normal",
+        ],
+    )?;
+    let (mut branch, mut head, mut unpushed) = (None, None, None);
+    let mut dirty = false;
+    for field in output.split_terminator('\0') {
+        if let Some(value) = field.strip_prefix("# branch.oid ") {
+            head = Some(value);
+        } else if let Some(value) = field.strip_prefix("# branch.head ") {
+            branch = Some(value);
+        } else if let Some(value) = field.strip_prefix("# branch.ab +") {
+            unpushed = value
+                .split_once(' ')
+                .and_then(|(ahead, _)| ahead.parse().ok());
+        } else if !field.starts_with("# ") {
+            dirty = true;
+            break;
+        }
+    }
+    let head = head.context("missing worktree HEAD")?;
+    ensure!(
+        matches!(head.len(), 40 | 64) && head.bytes().all(|c| c.is_ascii_hexdigit()),
+        "invalid worktree HEAD"
+    );
+    let branch = match branch.context("missing worktree branch")? {
+        // A branch can literally be named "(detached)".
+        "(detached)" => git(p, &["branch", "--show-current"])?,
+        value => value.to_owned(),
+    };
+    Ok(Status {
+        branch,
+        head: head.to_owned(),
+        dirty,
+        unpushed,
+    })
+}
+
+fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str>) -> Result<Item> {
+    let fresh;
+    let dirs = match known {
+        Some(dirs) => dirs,
+        None => {
+            fresh = layout(p)?;
+            &fresh
+        }
+    };
+    ensure!(
+        p.join(".git").symlink_metadata()?.is_file() && dirs.main == main,
         "worktree identity mismatch"
     );
-    let branch = git(p, &["branch", "--show-current"])?;
-    let head = git(p, &["rev-parse", "HEAD"])?;
-    let dirty = !git(
-        p,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
-    )?
-    .is_empty();
-    let locked = Path::new(&git(p, &["rev-parse", "--absolute-git-dir"])?)
-        .join("locked")
-        .exists();
+    let Status {
+        branch,
+        head,
+        dirty,
+        unpushed,
+    } = status(p)?;
+    let locked = dirs.admin.join("locked").exists();
     let orphan = branch.is_empty()
         && git(
             p,
@@ -91,10 +205,10 @@ fn inspect(p: &Path, main: &Path) -> Result<Item> {
             ],
         )?
         .is_empty();
-    let merged = git(main, &["merge-base", "--is-ancestor", &head, "HEAD"]).is_ok();
-    let unpushed = git(p, &["rev-list", "--count", "@{upstream}..HEAD"])
-        .ok()
-        .and_then(|n| n.parse::<u64>().ok());
+    // A new checkout often points at the same commit as the main worktree.
+    // Removal still runs the ancestry check again against the live HEAD.
+    let merged = main_head == Some(&head)
+        || git(main, &["merge-base", "--is-ancestor", &head, "HEAD"]).is_ok();
     let mut tool = "git";
     for (needle, x) in [
         (".codex", "codex"),
@@ -178,20 +292,25 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
     {
         return Vec::new();
     }
-    let mut mains: Vec<_> = repos(s, g)
-        .par_iter()
-        .filter_map(|p| main_dir(p).ok())
+    let layouts: HashMap<_, _> = repos(s, g)
+        .into_par_iter()
+        .filter_map(|p| layout(&p).ok().map(|dirs| (p, dirs)))
         .collect();
+    let mut mains: Vec<_> = layouts.values().map(|dirs| &dirs.main).collect();
     mains.sort();
     mains.dedup();
+    let layouts = &layouts;
     mains
-        .par_iter()
-        .flat_map_iter(|main| {
-            crate::artifacts::registered(main)
-                .unwrap_or_default()
-                .into_iter()
+        .into_par_iter()
+        .flat_map(|main| {
+            let registration = registered(main).unwrap_or_default();
+            registration
+                .paths
+                .into_par_iter()
                 .filter(move |p| p != main && !g.protected(p) && real_dir(p))
-                .filter_map(move |p| inspect(&p, main).ok())
+                .filter_map(move |p| {
+                    inspect(&p, main, layouts.get(&p), registration.main_head.as_deref()).ok()
+                })
         })
         .collect()
 }
@@ -199,10 +318,10 @@ pub fn remove(it: &Item, force: bool, dry: bool) -> Result<()> {
     let main = it.git.as_deref().context("missing repository")?;
     let p = it.first();
     ensure!(
-        crate::artifacts::registered(main)?.iter().any(|w| w == p),
+        registered(main)?.paths.iter().any(|w| w == p),
         "worktree registration changed"
     );
-    let current = inspect(p, main)?;
+    let current = inspect(p, main, None, None)?;
     ensure!(
         it.meta == current.meta && it.warn == current.warn,
         "worktree changed since scan"

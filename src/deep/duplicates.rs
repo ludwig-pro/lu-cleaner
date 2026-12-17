@@ -2,9 +2,11 @@
 //! samples need a full pass. Never infer reclaimable space from logical size.
 use super::Finding;
 use crate::{guard::no_links, walk::dataless};
+use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    cell::RefCell,
+    collections::HashMap,
     fs::{File, Metadata},
     os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -12,6 +14,8 @@ use std::{
 
 const SAMPLE: u64 = 8192;
 const SMALL: u64 = 3 * SAMPLE;
+// A worker can hash many small groups. Reuse one buffer across jobs.
+thread_local! { static BUF: RefCell<Vec<u8>> = RefCell::new(vec![0; 256 * 1024]); }
 
 struct Candidate<'a> {
     path: &'a Path,
@@ -36,7 +40,11 @@ impl Candidate<'_> {
         self.path.symlink_metadata().is_ok_and(|m| self.matches(&m))
     }
 
-    fn digest(&self, sample: bool, buf: &mut [u8]) -> Option<[u8; 32]> {
+    fn digest(&self, sample: bool) -> Option<[u8; 32]> {
+        BUF.with_borrow_mut(|buf| self.digest_into(sample, buf))
+    }
+
+    fn digest_into(&self, sample: bool, buf: &mut [u8]) -> Option<[u8; 32]> {
         if crate::cancelled() || (!sample && !no_links(self.path)) || !self.unchanged() {
             return None;
         }
@@ -81,86 +89,122 @@ pub(super) fn find(mut candidates: Vec<(PathBuf, u64)>, unreadable: &mut u64) ->
         return Vec::new();
     }
     candidates.sort_unstable_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    let groups: Vec<_> = candidates
+        .par_chunk_by(|a, b| a.1 == b.1)
+        .filter(|g| g.len() > 1 && g[0].1 != 0)
+        .map(|group| {
+            let mut errors = 0;
+            let hits = find_group(group, &mut errors);
+            (hits, errors)
+        })
+        .collect();
     let mut out = Vec::new();
-    let mut buf = vec![0; 256 * 1024];
-    for group in candidates.chunk_by(|a, b| a.1 == b.1) {
+    for (hits, errors) in groups {
+        *unreadable += errors;
+        out.extend(hits);
+    }
+    out
+}
+
+fn find_group(group: &[(PathBuf, u64)], unreadable: &mut u64) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let len = group[0].1;
+    // Alias paths are in lexical order. Probe only the first readable
+    // alias for each inode, even when other inodes are sampled in parallel.
+    let mut inodes = HashMap::<_, Vec<_>>::new();
+    for (path, _) in group {
         if crate::cancelled() {
-            break;
+            return out;
         }
-        if group.len() < 2 || group[0].1 == 0 {
+        let Ok(meta) = path.symlink_metadata() else {
+            *unreadable += 1;
+            continue;
+        };
+        if meta.is_file() && !dataless(&meta) && !path.extension().is_some_and(|s| s == "icloud") {
+            inodes
+                .entry((meta.dev(), meta.ino()))
+                .or_insert_with(|| Vec::with_capacity(1))
+                .push(Candidate { path, meta });
+        }
+    }
+    let sampled: Vec<_> = inodes
+        .into_par_iter()
+        .map(|(_, aliases)| {
+            let mut errors = 0;
+            for file in aliases {
+                if crate::cancelled() {
+                    break;
+                }
+                if !no_links(file.path) {
+                    continue;
+                }
+                if file.meta.len() == len {
+                    if let Some(hash) = file.digest(true) {
+                        return (Some((hash, file)), errors);
+                    }
+                }
+                errors += 1;
+            }
+            (None, errors)
+        })
+        .collect();
+    let mut samples = HashMap::<_, Vec<_>>::new();
+    for (result, errors) in sampled {
+        *unreadable += errors;
+        if let Some((key, file)) = result {
+            samples
+                .entry(key)
+                .or_insert_with(|| Vec::with_capacity(1))
+                .push(file);
+        }
+    }
+    for (sample, mut files) in samples {
+        if files.len() < 2 {
             continue;
         }
-        let mut seen = HashSet::new();
-        let mut samples: HashMap<_, Vec<_>> = HashMap::new();
-        for (path, len) in group {
+        // Preserve the first unchanged original independently of hash order.
+        files.sort_unstable_by_key(|f| f.path);
+        let verified: Vec<_> = files
+            .into_par_iter()
+            .map(|file| {
+                let hash = if len <= SMALL {
+                    Some(sample)
+                } else {
+                    file.digest(false)
+                };
+                (file, hash)
+            })
+            .collect();
+        let mut originals: HashMap<_, Candidate<'_>> = HashMap::new();
+        for (file, hash) in verified {
             if crate::cancelled() {
                 return out;
             }
-            let Ok(meta) = path.symlink_metadata() else {
+            let Some(key) = hash else {
                 *unreadable += 1;
                 continue;
             };
-            if !meta.is_file() || dataless(&meta) || path.extension().is_some_and(|s| s == "icloud")
-            {
-                continue;
-            }
-            let id = (meta.dev(), meta.ino());
-            if seen.contains(&id) || !no_links(path) {
-                continue;
-            }
-            if meta.len() != *len {
+            if !file.unchanged() {
                 *unreadable += 1;
                 continue;
             }
-            let file = Candidate { path, meta };
-            if let Some(key) = file.digest(true, &mut buf) {
-                seen.insert(id);
-                samples.entry(key).or_default().push(file);
-            } else if !crate::cancelled() {
-                *unreadable += 1;
-            }
-        }
-        for (sample, files) in samples {
-            if files.len() < 2 {
-                continue;
-            }
-            let mut originals: HashMap<_, Candidate<'_>> = HashMap::new();
-            for file in files {
-                if crate::cancelled() {
-                    return out;
-                }
-                let key = if file.meta.len() <= SMALL {
-                    sample // The sample already covered the entire file.
-                } else if let Some(key) = file.digest(false, &mut buf) {
-                    key
-                } else {
-                    if !crate::cancelled() {
-                        *unreadable += 1;
-                    }
-                    continue;
-                };
-                if !file.unchanged() {
+            if let Some(reference) = originals.get(&key) {
+                if !reference.unchanged() {
                     *unreadable += 1;
+                    originals.insert(key, file);
                     continue;
                 }
-                if let Some(reference) = originals.get(&key) {
-                    if !reference.unchanged() {
-                        *unreadable += 1;
-                        originals.insert(key, file);
-                        continue;
-                    }
-                    out.push(Finding {
-                        kind: "duplicate".into(),
-                        path: file.path.to_owned(),
-                        size: file.meta.blocks().saturating_mul(512),
-                        note: format!(
-                            "Same SHA-256 as {}. APFS blocks may be shared.",
-                            crate::safe(&reference.path.to_string_lossy())
-                        ),
-                    });
-                } else {
-                    originals.insert(key, file);
-                }
+                out.push(Finding {
+                    kind: "duplicate".into(),
+                    path: file.path.to_owned(),
+                    size: file.meta.blocks().saturating_mul(512),
+                    note: format!(
+                        "Same SHA-256 as {}. APFS blocks may be shared.",
+                        crate::safe(&reference.path.to_string_lossy())
+                    ),
+                });
+            } else {
+                originals.insert(key, file);
             }
         }
     }
@@ -245,7 +289,7 @@ mod tests {
         };
         fs::write(&b, b"def").unwrap();
         fs::rename(&b, &a).unwrap();
-        assert!(old.digest(false, &mut [0; 3]).is_none());
+        assert!(old.digest(false).is_none());
         fs::write(&b, b"def").unwrap();
         let mut errors = 1;
         assert!(find(vec![(a, 9), (b, 9), (dir.join("missing"), 9)], &mut errors).is_empty());

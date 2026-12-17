@@ -53,7 +53,7 @@ pub(crate) fn open(p: &Path, append: bool) -> Result<fs::File> {
     );
     Ok(f)
 }
-pub fn store(file: &Path, v: &Value) -> Result<()> {
+pub fn store(file: &Path, v: &impl serde::Serialize) -> Result<()> {
     let dir = file.parent().context("state parent")?;
     private(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;

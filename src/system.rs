@@ -3,11 +3,12 @@ use serde_json::{json, Value};
 #[cfg(target_os = "linux")]
 use std::fs;
 use std::{
+    collections::HashSet,
     ffi::CString,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::{Condvar, Mutex, OnceLock},
+    process::{Command, ExitStatus, Stdio},
+    sync::{mpsc, Condvar, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -40,7 +41,20 @@ impl Drop for Slot {
     }
 }
 pub fn run(cmd: &mut Command, seconds: u64) -> Result<Vec<u8>> {
-    use std::io::Read;
+    let (status, bytes) = run_with_input(cmd, seconds, None)?;
+    if !status.success() {
+        bail!("command failed or exceeded output limit")
+    }
+    Ok(bytes)
+}
+
+fn run_with_input(
+    cmd: &mut Command,
+    seconds: u64,
+    input: Option<Vec<u8>>,
+) -> Result<(ExitStatus, Vec<u8>)> {
+    use std::io::{Read, Write};
+    const LIMIT: usize = 32 * 1024 * 1024;
     let mut n = ACTIVE.lock().unwrap();
     while *n >= *MAX_COMMANDS.get_or_init(|| 4) {
         n = READY.wait(n).unwrap()
@@ -52,57 +66,133 @@ pub fn run(cmd: &mut Command, seconds: u64) -> Result<Vec<u8>> {
         bail!("interrupted")
     }
     let mut child = cmd
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
     let out = child.stdout.take().unwrap();
-    let reader = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        out.take(32 * 1024 * 1024 + 1)
-            .read_to_end(&mut b)
-            .map(|_| b)
+    // Drain stdout while writing any input. A full pipe in either direction
+    // must not prevent the parent from enforcing cancellation and timeouts.
+    let writer = input.map(|bytes| {
+        let mut stdin = child.stdin.take().unwrap();
+        std::thread::spawn(move || stdin.write_all(&bytes))
+    });
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let read = || -> Result<Vec<u8>> {
+            let mut b = Vec::new();
+            out.take(LIMIT as u64 + 1).read_to_end(&mut b)?;
+            if b.len() > LIMIT {
+                bail!("command failed or exceeded output limit")
+            }
+            // Also bound the wait for stdin if another process inherited it.
+            if let Some(writer) = writer {
+                writer.join().ok().context("input writer failed")??;
+            }
+            Ok(b)
+        };
+        let _ = tx.send(read());
     });
     let deadline = Instant::now() + Duration::from_secs(seconds);
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
+    let result = (|| {
+        let active = || -> Result<()> {
+            if crate::cancelled() || Instant::now() > deadline {
+                bail!("command interrupted or timed out")
+            }
+            Ok(())
+        };
+        // EOF wakes us immediately for short Git probes, without rounding
+        // every command up to a millisecond polling interval.
+        let output = loop {
+            active()?;
+            match rx.recv_timeout(Duration::from_millis(10)) {
+                Ok(bytes) => break bytes?,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => bail!("output reader failed"),
+            }
+        };
+        // A command can close stdout long before it actually exits.
+        let mut spins = 0;
+        loop {
+            if let Some(status) = child.try_wait()? {
+                return Ok((status, output));
+            }
+            active()?;
+            if spins < 8 {
+                spins += 1;
+                std::thread::yield_now();
+            } else {
+                std::thread::sleep(Duration::from_millis(1))
+            }
         }
-        if crate::cancelled() || Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("command interrupted or timed out")
-        }
-        std::thread::sleep(Duration::from_millis(1))
-    };
-    let bytes = reader.join().ok().context("output reader failed")??;
-    if !status.success() || bytes.len() > 32 * 1024 * 1024 {
-        bail!("command failed or exceeded output limit")
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
-    Ok(bytes)
+    result
+}
+
+#[test]
+fn command_can_stream_more_than_a_pipe_in_both_directions() {
+    let input = vec![7; 256 * 1024];
+    let (status, output) =
+        run_with_input(&mut Command::new("/bin/cat"), 5, Some(input.clone())).unwrap();
+    assert!(status.success());
+    assert_eq!(output, input);
+}
+
+fn git_command(dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.untrackedCache=false",
+        ]);
+    cmd
 }
 pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
-    let out = run(
-        Command::new("git")
-            .current_dir(dir)
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE")
-            .args([
-                "-c",
-                "core.fsmonitor=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                "-c",
-                "core.untrackedCache=false",
-            ])
-            .args(args),
-        30,
-    )?;
-    Ok(String::from_utf8(out)?.trim_end_matches('\n').to_owned())
+    let out = run(git_command(dir).args(args), 30)?;
+    let mut out = String::from_utf8(out)?;
+    out.truncate(out.trim_end_matches('\n').len());
+    Ok(out)
+}
+fn ignore_command(dir: &Path) -> Command {
+    let mut cmd = git_command(dir);
+    // Some Git versions reject literal pathspec mode for check-ignore.
+    cmd.env_remove("GIT_LITERAL_PATHSPECS").arg("check-ignore");
+    cmd
+}
+pub fn git_is_ignored(dir: &Path, path: &str) -> bool {
+    run(ignore_command(dir).args(["-q", "--", path]), 15).is_ok()
+}
+pub fn git_ignored(dir: &Path, paths: &[&str]) -> Result<String> {
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+    }
+    let (status, bytes) =
+        run_with_input(ignore_command(dir).args(["--stdin", "-z"]), 15, Some(input))?;
+    // 1 means that no supplied path is ignored.
+    if !status.success() && status.code() != Some(1) {
+        bail!("git check-ignore failed")
+    }
+    Ok(String::from_utf8(bytes)?)
 }
 pub fn executable(name: &str) -> bool {
     std::env::var_os("PATH")
@@ -118,6 +208,7 @@ pub struct Processes {
 impl Processes {
     pub fn read() -> Self {
         let mut s = Self::default();
+        let current = std::process::id();
         #[cfg(target_os = "linux")]
         if let Ok(entries) = fs::read_dir("/proc") {
             s.valid = true;
@@ -125,7 +216,7 @@ impl Processes {
                 let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else {
                     continue;
                 };
-                if pid == std::process::id() {
+                if pid == current {
                     continue;
                 }
                 if let Ok(p) = fs::read_link(e.path().join("cwd")) {
@@ -157,7 +248,7 @@ impl Processes {
             let n = unsafe { proc_listallpids(ids.as_mut_ptr().cast(), (ids.len() * 4) as i32) };
             s.valid = n > 0 && (n as usize) < ids.len();
             for pid in ids.into_iter().take(n.max(0) as usize) {
-                if pid <= 0 || pid as u32 == std::process::id() {
+                if pid <= 0 || pid as u32 == current {
                     continue;
                 }
                 let mut buf = [0u8; 4096];
@@ -179,24 +270,82 @@ impl Processes {
         }
         s
     }
-    pub fn busy_reason(&self, it: &crate::model::Item) -> Option<String> {
+    fn check(
+        &self,
+        it: &crate::model::Item,
+        running: impl Fn(&str) -> bool,
+        used: impl Fn(&Path) -> bool,
+    ) -> Option<String> {
         if !self.valid {
             return Some("process list unavailable".into());
         }
-        if let Some(app) = it.process_guard.iter().find(|guard| {
-            self.names
-                .iter()
-                .any(|name| name.eq_ignore_ascii_case(guard))
-        }) {
+        if let Some(app) = it.process_guard.iter().find(|guard| running(guard)) {
             return Some(format!("{app} is running"));
         }
-        self.cwd
-            .iter()
-            .chain(&self.exe)
-            .any(|path| {
-                it.targets().any(|p| path.starts_with(p))
-                    || it.project.as_ref().is_some_and(|p| path.starts_with(p))
-            })
+        it.targets()
+            .chain(&it.project)
+            .any(|p| used(p))
             .then(|| "a process is using this directory or project".into())
     }
+
+    // Reuse the snapshot only inside a scan. For each cleanup operation
+    // read the live process list and do one direct lookup.
+    pub fn index(&self) -> impl Fn(&crate::model::Item) -> Option<String> + '_ {
+        let running: HashSet<_> = self.names.iter().map(|n| n.to_ascii_lowercase()).collect();
+        let used: HashSet<_> = self
+            .cwd
+            .iter()
+            .chain(&self.exe)
+            .flat_map(|p| p.ancestors())
+            .collect();
+        move |it| {
+            self.check(
+                it,
+                |n| running.contains(&n.to_ascii_lowercase()),
+                |p| used.contains(p),
+            )
+        }
+    }
+
+    pub fn busy_reason(&self, it: &crate::model::Item) -> Option<String> {
+        self.check(
+            it,
+            |n| self.names.iter().any(|name| name.eq_ignore_ascii_case(n)),
+            |p| {
+                self.cwd
+                    .iter()
+                    .chain(&self.exe)
+                    .any(|path| path.starts_with(p))
+            },
+        )
+    }
+}
+
+#[test]
+fn scan_process_index_matches_fresh_lookups() {
+    use crate::model::Item;
+    let running = Processes {
+        valid: true,
+        names: vec!["Xcode".into(), "Go".into()],
+        cwd: vec!["/dev/project/src".into()],
+        exe: vec!["/tools/bin/go".into()],
+    };
+    let index = running.index();
+    for target in ["/dev/project", "/dev/pro", "/tools/bin", "/other"] {
+        let mut it = Item {
+            paths: vec!["/elsewhere".into(), target.into()],
+            ..Item::default()
+        };
+        assert_eq!(index(&it), running.busy_reason(&it));
+        it.project = Some("/dev/project".into());
+        assert_eq!(index(&it), running.busy_reason(&it));
+        it.process_guard = vec!["cargo".into(), "go".into(), "XCODE".into()];
+        assert_eq!(index(&it), running.busy_reason(&it));
+        assert_eq!(index(&it).as_deref(), Some("go is running"));
+    }
+    let unavailable = Processes::default();
+    assert_eq!(
+        unavailable.index()(&Item::default()).as_deref(),
+        Some("process list unavailable")
+    );
 }

@@ -1,6 +1,6 @@
 //! Locations that require runtime discovery, version retention or tool state.
 use crate::{
-    catalog::expand,
+    catalog::expand_if,
     cli::Risk,
     config::Settings,
     guard::Guard,
@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -175,17 +176,18 @@ fn pins(s: &Settings) -> HashSet<String> {
     }
     pins
 }
-fn candidates(
-    rule: &Source,
-    s: &Settings,
-    g: &Guard,
-    pins: &HashSet<String>,
-    now: i64,
-) -> Vec<Item> {
+fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> Vec<Item> {
     if !s.category(rule.cat) || !s.kind(rule.kind, rule.provider) {
         return vec![];
     }
-    let mut paths = expand(&s.home, rule.path);
+    let sessions = rule.kind.ends_with("old-sessions");
+    let mut paths = expand_if(&s.home, rule.path, |m| {
+        // A regular file is a complete, ungrouped target here. Retention
+        // rules still need the full set of versions before filtering.
+        (rule.keep || !m.is_file() || m.blocks() * 512 >= s.min)
+            && (!sessions
+                || now.saturating_sub(crate::walk::nanos(m)) / 1_000_000_000 >= s.stale as i64)
+    });
     if rule.keep {
         paths.retain(|p| !label(p).starts_with('.') && !version(p).is_empty());
         paths.sort_by_cached_key(|p| std::cmp::Reverse((version(p), modified(p))));
@@ -196,18 +198,12 @@ fn candidates(
     }
     paths
         .into_iter()
-        .filter(|p| !g.protected(p))
         .filter_map(|p| {
             if rule.kind == "xcode-derived-data"
                 && matches!(
                     label(&p).as_str(),
                     "ModuleCache.noindex" | "SDKStatCaches.noindex" | "Logs"
                 )
-            {
-                return None;
-            }
-            if rule.kind.ends_with("old-sessions")
-                && now.saturating_sub(modified(&p)) / 1_000_000_000 < s.stale as i64
             {
                 return None;
             }
@@ -251,6 +247,19 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
     {
         return vec![];
     }
+    let mut paths = expand_if(
+        &s.home,
+        "Library/Developer/CoreSimulator/Devices/*",
+        fs::Metadata::is_dir,
+    );
+    paths.retain(|p| {
+        let id = label(p);
+        id.len() == 36 && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') && !g.protected(p)
+    });
+    // Starting CoreSimulator can take seconds even on a Mac without devices.
+    if paths.is_empty() {
+        return vec![];
+    }
     let mut devices = HashMap::new();
     if executable("xcrun") {
         if let Some(data) = run(
@@ -274,14 +283,8 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
         }
     }
     let mut items = Vec::new();
-    for p in expand(&s.home, "Library/Developer/CoreSimulator/Devices/*") {
-        if !p.is_dir() || g.protected(&p) {
-            continue;
-        }
+    for p in paths {
         let id = label(&p);
-        if id.len() != 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-            continue;
-        }
         let device = devices.get(&id);
         let kind = if device.is_some() {
             "ios-simulator"
@@ -320,13 +323,19 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     if !s.kinds.is_empty() && s.kinds.iter().all(|k| crate::artifacts::known(k, &s.cfg)) {
         return vec![];
     }
-    let pins = pins(s);
-    let mut items: Vec<_> = SOURCES
-        .par_iter()
-        .flat_map_iter(|r| candidates(r, s, g, &pins, now))
-        .collect();
-    crate::android::devices(s, g, &mut items);
-    let devices = simulators(s, g);
+    let (mut items, devices) = rayon::join(
+        || {
+            let pins = pins(s);
+            // collect checks every target against the guard before measurement.
+            let mut items: Vec<_> = SOURCES
+                .par_iter()
+                .flat_map_iter(|r| candidates(r, s, &pins, now))
+                .collect();
+            crate::android::devices(s, g, &mut items);
+            items
+        },
+        || simulators(s, g),
+    );
     for item in &mut items {
         if matches!(
             item.kind.as_str(),
