@@ -1,9 +1,9 @@
 class LuCleaner < Formula
   desc "Inspect and clean developer disk usage on macOS"
   homepage "https://ludwig-pro.github.io/lu-cleaner/"
-  url "https://github.com/ludwig-pro/lu-cleaner/releases/download/v0.7.3/lu-cleaner_macOS_universal.tar.gz"
-  version "0.7.3"
-  sha256 "1079d211cd259ee0f7ed5ea48528cc82d332d95179cd5c8c88814bc72058825a"
+  url "https://github.com/ludwig-pro/lu-cleaner/releases/download/v0.7.4/lu-cleaner_macOS_universal.tar.gz"
+  version "0.7.4"
+  sha256 "804142727e2c8d3e31eeb719ed348c4df331f55236ac740da2ac04ab9aa1b31a"
   license "MIT"
 
   depends_on macos: :monterey
