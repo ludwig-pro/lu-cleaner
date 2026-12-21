@@ -28,7 +28,9 @@ You can narrow the preview with `lu-cleaner --dry-run -c artifacts,worktrees --o
 
 ## 1. Read the category overview
 
-Wait for `Scanning…` to finish. The dashboard opens with **0 selected**. Each category shows its estimated reclaimable size, item count and selection count. The header shows the overall selection size and the active mode.
+The scan screen shows active sources and a sample of recently visited paths. Once discovery finishes, the progress bar tracks paths processed for disk usage. Source counts appear before final filtering. Press **Ctrl+C** to cancel the scan.
+
+The dashboard opens with **0 selected**. Each category shows its estimated reclaimable size, item count and selection count. The header shows the overall selection size and the active mode.
 
 The bars compare estimated savings. Green shows the selected portion. A path shared between two categories counts once in the total.
 
@@ -208,13 +210,14 @@ lu-cleaner checks the selected items again after confirmation. A detached commit
 
 </details>
 
-After confirmation, the picker closes. The terminal prints a status for each result.
+After confirmation, the dashboard stays open. Follow each check, the current path, the progress bar and the results. A dry run leaves files in place.
 
 | Status | Meaning |
 | --- | --- |
 | `dry-run` | The item passed the simulation checks. Nothing was removed. |
 | `done` | The operation completed. |
 | `skipped` | A check blocked the operation. Read the reason on that line. |
+| `covered` | A parent item already includes this target. It is counted once. |
 | `failed` | An operation failed. Read the error before trying again. |
 
 `Ctrl+C` requests cancellation. Completed operations stay in effect.
@@ -245,7 +248,7 @@ After confirmation, the picker closes. The terminal prints a status for each res
 
 </details>
 
-The last line separates estimated savings (`estimated freed`) from files moved to the Trash (`to Trash`). A simulation shows what would happen. After a real cleanup, use `lu-cleaner history` to review completed or failed operations.
+The summary stays open. Use **↑** and **↓** to browse the results and read the reasons, then **q** or **Enter** to close. The summary separates estimated savings (`estimated freed`) from files moved to the Trash (`to Trash`). A simulation shows what would happen. After a real cleanup, use `lu-cleaner history` to review completed or failed operations.
 
 To retry a skipped item, resolve the reported issue and start another simulation with `lu-cleaner --dry-run`.
 

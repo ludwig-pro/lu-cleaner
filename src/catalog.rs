@@ -160,6 +160,7 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             {
                 continue;
             }
+            s.progress.path(&p);
             let Ok(m) = p.symlink_metadata() else {
                 continue;
             };
@@ -220,6 +221,7 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     items
 }
 pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
+    s.progress.start("catalog");
     ENTRIES
         .par_iter()
         .flat_map_iter(|e| candidates(e, s, g, now))

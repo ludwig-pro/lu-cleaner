@@ -15,6 +15,7 @@ mod docs;
 mod events;
 mod guard;
 mod model;
+mod progress;
 mod providers;
 mod scan;
 mod snapshot;
@@ -171,18 +172,14 @@ fn run(c: &Cli) -> Result<()> {
         _ => {}
     }
     if c.picker() {
-        eprintln!("Scanning…")
+        let result = ui::run(c, &s, reporter.as_ref());
+        s.progress.flush_diagnostics();
+        return result;
     }
     let report = scan::collect(c, &s)?;
-    let picked = if c.cleaning() {
-        None
-    } else if c.picker() {
-        let Some(selected) = ui::pick(c, &s, &report)? else {
-            return Ok(());
-        };
-        Some(selected)
+    if c.cleaning() {
+        clean::clean(c, &s, &report.items, None, reporter.as_ref(), None)
     } else {
-        return report.display(c, &s);
-    };
-    clean::clean(c, &s, &report.items, picked.as_ref(), reporter.as_ref())
+        report.display(c, &s)
+    }
 }

@@ -407,13 +407,33 @@ fn execute(c: &Cli, s: &Settings, it: &Item, readonly: &[ReadOnlyDir]) -> Result
     }
     Ok(())
 }
-pub fn clean(
+pub enum Update<'a> {
+    Plan(usize),
+    Active(&'a Item, &'static str),
+    Result {
+        item: &'a Item,
+        status: &'static str,
+        message: String,
+        estimated: u64,
+        trashed: u64,
+    },
+}
+
+pub fn clean<'a>(
     c: &Cli,
     s: &Settings,
-    items: &[Item],
+    items: &'a [Item],
     picked: Option<&HashSet<String>>,
     reporter: Option<&crate::state::Reporter>,
+    updates: Option<std::sync::mpsc::Sender<Update<'a>>>,
 ) -> Result<()> {
+    let notify = |event| -> Result<()> {
+        if let Some(tx) = &updates {
+            tx.send(event)
+                .map_err(|_| anyhow::anyhow!("terminal closed"))?;
+        }
+        Ok(())
+    };
     #[derive(Serialize)]
     struct Row<'a> {
         item: &'a Item,
@@ -443,6 +463,7 @@ pub fn clean(
         })
         .collect();
     plan.sort_by_key(|x| x.first().components().count());
+    notify(Update::Plan(plan.len()))?;
     let mut covered = HashSet::<PathBuf>::new();
     let mut guard = Guard::new(s)?;
     for it in plan {
@@ -451,8 +472,16 @@ pub fn clean(
             .targets()
             .any(|p| p.ancestors().any(|a| covered.contains(a)))
         {
+            notify(Update::Result {
+                item: it,
+                status: "covered",
+                message: "Included in a parent item".into(),
+                estimated: estimate,
+                trashed,
+            })?;
             continue;
         }
+        notify(Update::Active(it, "Checking"))?;
         let began = Instant::now();
         let method = if s.trash && it.method == "delete" {
             "trash"
@@ -467,37 +496,59 @@ pub fn clean(
                 skipped += 1;
                 ("skipped", e.to_string())
             }
-            Ok(readonly) => match execute(c, s, it, &readonly) {
-                Err(e) => {
-                    failed += 1;
-                    ("failed", e.to_string())
+            Ok(readonly) => {
+                if !c.dry_run {
+                    notify(Update::Active(
+                        it,
+                        if s.trash {
+                            "Moving to Trash"
+                        } else {
+                            "Cleaning"
+                        },
+                    ))?;
                 }
-                Ok(()) => {
-                    covered.extend(it.targets().cloned());
-                    if s.trash {
-                        moved = it.size;
-                        trashed += moved
-                    } else {
-                        freed = it.freed;
-                        estimate += freed
+                ensure!(!crate::cancelled(), "interrupted");
+                match execute(c, s, it, &readonly) {
+                    Err(e) => {
+                        failed += 1;
+                        ("failed", e.to_string())
                     }
-                    (if c.dry_run { "dry-run" } else { "done" }, String::new())
+                    Ok(()) => {
+                        covered.extend(it.targets().cloned());
+                        if s.trash {
+                            moved = it.size;
+                            trashed += moved
+                        } else {
+                            freed = it.freed;
+                            estimate += freed
+                        }
+                        (if c.dry_run { "dry-run" } else { "done" }, String::new())
+                    }
                 }
-            },
+            }
         };
-        if !c.json {
+        if !c.dry_run && matches!(status, "done" | "failed") {
+            let entry = json!({"time":chrono::Utc::now(),"kind":it.kind,"category":it.category,"name":it.name,"path":it.path,"paths":it.paths,"count":it.targets().count(),"size":it.size,"freed":freed,"status":status,"method":method,"message":message});
+            if let Err(e) = crate::state::append(&s.home, &entry) {
+                s.progress
+                    .diagnostic(format!("warning: history unavailable: {e}"))
+            }
+        }
+        if updates.is_some() {
+            notify(Update::Result {
+                item: it,
+                status,
+                message: message.clone(),
+                estimated: estimate,
+                trashed,
+            })?;
+        } else if !c.json {
             println!(
                 "{status:<9} {:>10}  {}  {}",
                 human(it.size),
                 crate::safe(&it.name),
                 crate::safe(&message)
             )
-        }
-        if !c.dry_run && matches!(status, "done" | "failed") {
-            let entry = json!({"time":chrono::Utc::now(),"kind":it.kind,"category":it.category,"name":it.name,"path":it.path,"paths":it.paths,"count":it.targets().count(),"size":it.size,"freed":freed,"status":status,"method":method,"message":message});
-            if let Err(e) = crate::state::append(&s.home, &entry) {
-                eprintln!("warning: history unavailable: {e}")
-            }
         }
         results.push(Row {
             item: it,
@@ -535,7 +586,7 @@ pub fn clean(
             dry_run: c.dry_run,
             took: start.elapsed().as_nanos() as u64,
         })?
-    } else {
+    } else if updates.is_none() {
         println!(
             "{} {} · {skipped} skipped · {failed} failed · {} estimated freed · {} to Trash",
             results.len() - skipped - failed,

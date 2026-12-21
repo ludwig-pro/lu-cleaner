@@ -113,7 +113,10 @@ pub fn scan(s: &Settings) -> Vec<Item> {
     {
         return vec![];
     }
-    inspect().unwrap_or_default()
+    s.progress.start("docker");
+    let items = inspect().unwrap_or_default();
+    s.progress.finish("docker", items.len());
+    items
 }
 pub fn verify(it: &Item) -> Result<()> {
     let candidate = inspect()?

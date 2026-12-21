@@ -841,3 +841,295 @@ pub(super) fn explorer(
     }
     (lines, page)
 }
+
+pub(super) fn scanning(
+    w: usize,
+    h: usize,
+    s: &crate::config::Settings,
+    scan: &crate::progress::Snapshot,
+    elapsed: std::time::Duration,
+) -> Vec<Line> {
+    let mut lines = blank(w, h);
+    let head = &mut lines[0];
+    head.add(Brand, " lu-cleaner ");
+    head.add(Strong, "  Scanning");
+    head.add(
+        Accent,
+        &".".repeat(1 + (elapsed.as_millis() / 350 % 3) as usize),
+    );
+    head.pad_to(28);
+    head.add(Muted, if s.eco { "eco" } else { "fast" });
+    head.add(Plain, &format!("  ·  {:.1}s", elapsed.as_secs_f32()));
+    if h < 2 {
+        return lines;
+    }
+    let (body, footer) = lines[1..].split_at_mut(h - 2);
+    footer[0].add(Accent, "Ctrl+C");
+    footer[0].add(Plain, " cancel");
+    footer[0].add(Muted, "    Read-only scan  ·  Review before cleaning");
+    let mut rows = body.iter_mut();
+    if h >= 13 {
+        rule(rows.next().unwrap());
+    }
+    let Some(status) = rows.next() else {
+        return lines;
+    };
+    if crate::cancelled() {
+        status.add(Warning, "Stopping scan…");
+    } else if scan.checking {
+        status.add(Strong, "Checking running processes and safety rules");
+    } else if let Some(total) = scan.total {
+        if scan.completed == total {
+            status.add(
+                Strong,
+                if scan.tasks.get("docker") == Some(&None) {
+                    "Waiting for Docker"
+                } else {
+                    "Preparing results"
+                },
+            );
+        } else {
+            status.add(
+                Strong,
+                &format!("Measuring disk usage  {}/{}", scan.completed, total),
+            );
+            status.spaces(3);
+            meter(
+                status,
+                status.remaining().min(36),
+                scan.completed as u64,
+                total as u64,
+                0,
+                Bar,
+            );
+        }
+    } else {
+        status.add(Strong, "Looking for cleanup candidates");
+    }
+    if let Some(line) = rows.next() {
+        line.add(Accent, &scan.directories.to_string());
+        line.add(
+            Plain,
+            if scan.directories == 1 {
+                " directory visit"
+            } else {
+                " directory visits"
+            },
+        );
+        if scan.total == Some(scan.completed) {
+            line.add(
+                Muted,
+                &format!(
+                    "  ·  {} {} processed",
+                    scan.completed,
+                    if scan.completed == 1 { "path" } else { "paths" }
+                ),
+            );
+        }
+    }
+    let history = if h >= 16 { 3 } else { 1 };
+    for (index, line) in rows.by_ref().take(history).enumerate() {
+        if let Some(path) = scan.recent.get(index) {
+            if index == 0 {
+                line.add(Muted, "Recent  ");
+            } else {
+                line.spaces(8);
+            }
+            let ink = if index == 0 { Plain } else { Muted };
+            if let Ok(rel) = path.strip_prefix(&s.home) {
+                line.tail(ink, &format!("~/{}", rel.display()));
+            } else {
+                line.tail(ink, &path.to_string_lossy());
+            }
+        }
+    }
+    if h >= 13 {
+        rows.next();
+        let title = rows.next().unwrap();
+        title.add(Muted, "SOURCE");
+        title.pad_to(22);
+        title.add(Muted, "BEFORE FILTERS");
+    }
+    for (line, (name, found)) in rows.zip(&scan.tasks) {
+        line.add(
+            if found.is_some() { Good } else { Accent },
+            if found.is_some() { "✓  " } else { "›  " },
+        );
+        let label = match *name {
+            "artifacts" => "Build artifacts",
+            "catalog" => "App catalog",
+            "worktrees" => "Git worktrees",
+            "tools" => "Tools & devices",
+            "docker" => "Docker",
+            other => other,
+        };
+        line.field(Plain, label, 19);
+        match found {
+            None => line.add(Accent, "Scanning…"),
+            Some(n) => line.add(Muted, &count(*n)),
+        }
+    }
+    lines
+}
+
+impl Picker<'_> {
+    pub(super) fn cleanup_view(
+        &self,
+        w: usize,
+        h: usize,
+        state: &super::Cleanup<'_>,
+    ) -> (Vec<Line>, usize) {
+        let mut lines = blank(w, h);
+        let done = state.rows.len();
+        let dry = self.mode == "Dry run";
+        let issue = state.failed > 0 || state.skipped > 0 || state.error.is_some();
+        let header = &mut lines[0];
+        header.add(Brand, " lu-cleaner ");
+        header.add(Strong, &format!("  {}  ·  ", self.mode));
+        if state.finished {
+            if state.error.is_some() && done < state.total {
+                header.add(Warning, "Stopped");
+            } else if issue {
+                header.add(Warning, "Finished with issues");
+            } else {
+                header.add(Good, "Finished");
+            }
+        } else {
+            header.add(Accent, if dry { "Simulating…" } else { "Cleaning…" });
+        }
+        header.add(Muted, &format!("  ·  {:.1}s", state.elapsed.as_secs_f32()));
+        if h < 2 {
+            return (lines, 1);
+        }
+        let (body, footer) = lines[1..].split_at_mut(h - 2);
+        if state.finished {
+            action(&mut footer[0], "q", "close", 3);
+            action(&mut footer[0], "↑↓", "browse results", 3);
+            action(&mut footer[0], "Enter", "close", 3);
+        } else {
+            action(&mut footer[0], "Ctrl+C", "stop", 3);
+            footer[0].add(
+                Muted,
+                if dry {
+                    "No files will be removed"
+                } else {
+                    "Completed operations stay in effect"
+                },
+            );
+        }
+        let mut rows = body.iter_mut();
+        if h >= 12 {
+            rule(rows.next().unwrap());
+        }
+        if let Some(line) = rows.next() {
+            line.add(Strong, &format!("{done}/{} items  ", state.total));
+            meter(
+                line,
+                line.remaining().min(48),
+                done as u64,
+                state.total as u64,
+                0,
+                if state.finished && !issue { Good } else { Bar },
+            );
+        }
+        if let Some(line) = rows.next() {
+            let successful = done - state.failed - state.skipped - state.covered;
+            line.add(
+                Good,
+                &format!("{successful} {}", if dry { "simulated" } else { "done" }),
+            );
+            for (num, label) in [
+                (state.skipped, "skipped"),
+                (state.failed, "failed"),
+                (state.covered, "covered"),
+            ] {
+                if num > 0 {
+                    line.add(
+                        if label == "covered" { Muted } else { Warning },
+                        &format!("  ·  {num} {label}"),
+                    );
+                }
+            }
+        }
+        if let Some(line) = rows.next() {
+            if dry {
+                line.add(Accent, "Dry run  ·  ");
+            }
+            line.add(Strong, &human(state.estimated));
+            line.add(Plain, " estimated freed  ·  ");
+            line.add(Strong, &human(state.trashed));
+            line.add(Plain, " to Trash");
+        }
+        if h >= 12 {
+            rows.next();
+        }
+        let focus = state.active.or_else(|| {
+            state
+                .rows
+                .get(state.pos)
+                .map(|(item, status, _)| (*item, *status))
+        });
+        if let Some(line) = rows.next() {
+            if let Some((item, phase)) = focus {
+                line.add(Accent, phase);
+                line.add(Muted, &format!("  {}  ", human(item.size)));
+                line.add(Strong, &item.name);
+            } else if !state.finished {
+                line.add(Muted, "Preparing selection…");
+            }
+        }
+        if let Some(line) = rows.next() {
+            if let Some((item, _)) = focus {
+                line.tail(Plain, &self.path(item));
+            }
+        }
+        if let Some(line) = rows.next() {
+            if let Some(message) = state
+                .error
+                .as_ref()
+                .filter(|_| done < state.total || state.failed == 0)
+            {
+                line.add(Warning, message);
+            } else if state.active.is_none() {
+                if let Some((_, _, message)) = state.rows.get(state.pos) {
+                    line.add(Warning, message);
+                }
+            }
+        }
+        if let Some(title) = rows.next() {
+            title.field(Muted, "RESULT", 11);
+            title.right(Muted, "SIZE", 10);
+            title.add(Muted, "  ITEM");
+        }
+        let page = rows.len().max(1);
+        let first = window(done, state.pos, page);
+        for (i, line) in rows.enumerate() {
+            let Some((item, status, message)) = state.rows.get(first + i) else {
+                break;
+            };
+            let ink = match *status {
+                "done" | "dry-run" => Good,
+                "covered" => Muted,
+                _ => Warning,
+            };
+            line.field(ink, status, 11);
+            line.right(Plain, &human(item.size), 10);
+            line.spaces(2);
+            if w >= 75 {
+                line.field(Plain, &item.name, (w - 23) / 2);
+                line.spaces(2);
+                if message.is_empty() {
+                    line.tail(Muted, &self.path(item));
+                } else {
+                    line.add(ink, message);
+                }
+            } else {
+                line.add(Plain, &item.name);
+            }
+            if state.finished && first + i == state.pos {
+                line.focus();
+            }
+        }
+        (lines, page)
+    }
+}

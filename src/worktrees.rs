@@ -29,6 +29,7 @@ fn repos(s: &Settings, g: &Guard) -> Vec<PathBuf> {
         if g.skipped(&p) || !real_dir(&p) || !seen.insert(p.clone()) {
             continue;
         }
+        s.progress.directory(&p);
         let git_dir = p.join(".git");
         if let Ok(meta) = git_dir.symlink_metadata() {
             // Ordinary repositories with no linked checkout need no Git calls.
@@ -292,6 +293,7 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
     {
         return Vec::new();
     }
+    s.progress.start("worktrees");
     let layouts: HashMap<_, _> = repos(s, g)
         .into_par_iter()
         .filter_map(|p| layout(&p).ok().map(|dirs| (p, dirs)))

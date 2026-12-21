@@ -18,22 +18,30 @@ use terminal::Screen;
 
 fn key() -> Result<KeyCode> {
     loop {
+        if let Some(k) = poll_key()? {
+            return Ok(k);
+        }
+    }
+}
+
+fn poll_key() -> Result<Option<KeyCode>> {
+    loop {
         if crate::cancelled() {
-            return Ok(KeyCode::Esc);
+            return Ok(Some(KeyCode::Esc));
         }
         if !event::poll(Duration::from_millis(100))? {
-            continue;
+            return Ok(None);
         }
         match event::read()? {
             Event::Key(k) if k.kind != KeyEventKind::Release => {
                 if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
                     crate::SIGNAL
                         .store(libc::SIGINT as usize, std::sync::atomic::Ordering::Relaxed);
-                    return Ok(KeyCode::Esc);
+                    return Ok(Some(KeyCode::Esc));
                 }
-                return Ok(k.code);
+                return Ok(Some(k.code));
             }
-            Event::Resize(..) => return Ok(KeyCode::Null),
+            Event::Resize(..) => return Ok(Some(KeyCode::Null)),
             _ => {}
         }
     }
@@ -369,23 +377,156 @@ impl<'a> Picker<'a> {
     }
 }
 
-pub fn pick(c: &Cli, s: &Settings, report: &Report) -> Result<Option<HashSet<String>>> {
-    let mut picker = Picker::new(c, s, report);
+pub fn run(c: &Cli, s: &Settings, reporter: Option<&crate::state::Reporter>) -> Result<()> {
     let mut screen = Screen::begin(c.no_color)?;
+    let start = std::time::Instant::now();
+    let report = std::thread::scope(|scope| -> Result<Report> {
+        let worker = scope.spawn(|| crate::scan::collect(c, s));
+        loop {
+            let (w, h) = screen.size()?;
+            screen.paint(view::scanning(
+                w,
+                h,
+                s,
+                &s.progress.snapshot(),
+                start.elapsed(),
+            ))?;
+            if worker.is_finished() || crate::cancelled() {
+                break;
+            }
+            // Discard input during discovery so it cannot change the selection.
+            poll_key()?;
+        }
+        worker.join().unwrap()
+    })?;
+    if crate::cancelled() {
+        return Ok(());
+    }
+    let mut picker = Picker::new(c, s, &report);
     loop {
         let (w, h) = screen.size()?;
         let (lines, page) = picker.render(w, h, screen.color);
         screen.paint(lines)?;
         let k = key()?;
         if crate::cancelled() {
-            return Ok(None);
+            return Ok(());
         }
         match picker.handle(k, page) {
             Action::Continue => {}
-            Action::Confirm => return Ok(Some(picker.selection.ids)),
-            Action::Quit => return Ok(None),
+            Action::Confirm => {
+                return cleanup(&mut screen, &picker, c, s, reporter);
+            }
+            Action::Quit => return Ok(()),
         }
     }
+}
+
+#[derive(Default)]
+struct Cleanup<'a> {
+    total: usize,
+    active: Option<(&'a Item, &'static str)>,
+    rows: Vec<(&'a Item, &'static str, String)>,
+    estimated: u64,
+    trashed: u64,
+    skipped: usize,
+    failed: usize,
+    covered: usize,
+    pos: usize,
+    finished: bool,
+    error: Option<String>,
+    elapsed: Duration,
+}
+
+impl<'a> Cleanup<'a> {
+    fn update(&mut self, update: crate::clean::Update<'a>) {
+        use crate::clean::Update;
+        match update {
+            Update::Plan(n) => self.total = n,
+            Update::Active(item, phase) => self.active = Some((item, phase)),
+            Update::Result {
+                item,
+                status,
+                message,
+                estimated,
+                trashed,
+            } => {
+                self.active = None;
+                self.estimated = estimated;
+                self.trashed = trashed;
+                match status {
+                    "skipped" => self.skipped += 1,
+                    "failed" => self.failed += 1,
+                    "covered" => self.covered += 1,
+                    _ => {}
+                }
+                self.pos = self.rows.len();
+                self.rows.push((item, status, message));
+            }
+        }
+    }
+}
+
+fn cleanup(
+    screen: &mut Screen,
+    picker: &Picker<'_>,
+    c: &Cli,
+    s: &Settings,
+    reporter: Option<&crate::state::Reporter>,
+) -> Result<()> {
+    let start = std::time::Instant::now();
+    let mut state = Cleanup {
+        total: picker.selection.ids.len(),
+        ..Default::default()
+    };
+    let result = std::thread::scope(|scope| -> Result<_> {
+        // Drop the receiver on terminal failure so the worker stops before
+        // starting another operation.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = scope.spawn(move || {
+            crate::clean::clean(
+                c,
+                s,
+                picker.items,
+                Some(&picker.selection.ids),
+                reporter,
+                Some(tx),
+            )
+        });
+        while !worker.is_finished() && !crate::cancelled() {
+            for event in rx.try_iter() {
+                state.update(event);
+            }
+            state.elapsed = start.elapsed();
+            let (w, h) = screen.size()?;
+            screen.paint(picker.cleanup_view(w, h, &state).0)?;
+            poll_key()?;
+        }
+        let outcome = worker.join().unwrap();
+        for event in rx {
+            state.update(event);
+        }
+        Ok(outcome)
+    })?;
+    state.elapsed = start.elapsed();
+    state.finished = true;
+    state.error = result.as_ref().err().map(|e| format!("{e:#}"));
+    if let Some(index) = state
+        .rows
+        .iter()
+        .position(|(_, status, _)| matches!(*status, "failed" | "skipped"))
+    {
+        state.pos = index;
+    }
+    while !crate::cancelled() {
+        let (w, h) = screen.size()?;
+        let (lines, page) = picker.cleanup_view(w, h, &state);
+        screen.paint(lines)?;
+        match key()? {
+            KeyCode::Enter | KeyCode::Esc | KeyCode::Char('q') => break,
+            k => movement(k, &mut state.pos, state.rows.len(), page),
+        }
+    }
+    result
 }
 
 #[cfg(test)]
