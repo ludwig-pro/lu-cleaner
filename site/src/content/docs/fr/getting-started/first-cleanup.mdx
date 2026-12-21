@@ -28,7 +28,9 @@ Vous pouvez limiter la simulation avec `lu-cleaner --dry-run -c artifacts,worktr
 
 ## 1. Lire la vue d'ensemble des catégories
 
-Attendez la fin de l'analyse (`Scanning…`). Le tableau de bord s'ouvre avec **0 selected**. Chaque catégorie affiche l'espace récupérable estimé, le nombre d'éléments et le nombre d'éléments sélectionnés. L'en-tête indique la taille totale de la sélection et le mode actif.
+Pendant l’analyse, suivez les sources examinées et les derniers chemins parcourus. Une fois les cibles identifiées, la barre indique combien de chemins ont été traités pour mesurer l’espace disque. Les compteurs par source précèdent le filtrage final. Vous pouvez interrompre l’analyse avec **Ctrl+C**.
+
+Le tableau de bord s'ouvre avec **0 selected**. Chaque catégorie affiche l'espace récupérable estimé, le nombre d'éléments et le nombre d'éléments sélectionnés. L'en-tête indique la taille totale de la sélection et le mode actif.
 
 Les barres comparent l’espace récupérable estimé. La partie verte représente votre sélection. Un chemin partagé entre deux catégories compte une seule fois dans le total.
 
@@ -208,13 +210,14 @@ Après confirmation, lu-cleaner vérifie à nouveau les éléments sélectionné
 
 </details>
 
-Après confirmation, le sélecteur se ferme. Le terminal affiche un état pour chaque résultat.
+Après confirmation, l’interface reste ouverte. Suivez la vérification de chaque élément, son chemin, la barre de progression et les résultats. En simulation, aucun fichier n’est supprimé.
 
 | État | Signification |
 | --- | --- |
 | `dry-run` | L'élément a passé les contrôles de la simulation. Rien n'a été supprimé. |
 | `done` | L'opération a réussi. |
 | `skipped` | Une vérification a bloqué l'opération. Le motif figure sur la ligne. |
+| `covered` | Un dossier parent inclut déjà cet élément. Il est compté une seule fois. |
 | `failed` | Une opération a échoué. Lisez l'erreur avant de réessayer. |
 
 `Ctrl+C` demande l'arrêt du nettoyage. Les opérations déjà terminées restent effectives.
@@ -245,7 +248,7 @@ Après confirmation, le sélecteur se ferme. Le terminal affiche un état pour c
 
 </details>
 
-La dernière ligne distingue l'espace libéré estimé (`estimated freed`) des fichiers déplacés dans la Corbeille (`to Trash`). Une simulation indique ce qui se passerait. Après un nettoyage réel, consultez les opérations réussies ou en échec avec `lu-cleaner history`.
+Le bilan reste affiché. Utilisez **↑** et **↓** pour parcourir les résultats et lire les motifs, puis **q** ou **Entrée** pour fermer. Le bilan distingue l'espace libéré estimé (`estimated freed`) des fichiers déplacés dans la Corbeille (`to Trash`). Une simulation indique ce qui se passerait. Après un nettoyage réel, consultez les opérations réussies ou en échec avec `lu-cleaner history`.
 
 Pour réessayer sur un élément ignoré, corrigez le problème signalé et relancez une simulation avec `lu-cleaner --dry-run`.
 

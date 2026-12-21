@@ -48,6 +48,7 @@ fn discover(
                 "tools" if tools => providers::scan(s, g, now),
                 _ => vec![],
             };
+            s.progress.finish(name, data.len());
             (name, data, t.elapsed().as_millis() as u64)
         })
         .collect();
@@ -98,12 +99,13 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         };
         #[cfg(not(target_os = "macos"))]
         let cached = |_: &std::path::Path, _: &model::Stamp| None;
-        let stats = walk::measure_all(paths, cached);
+        let stats = walk::measure_all(paths, &s.progress, cached);
         timing.insert("measurement", size_start.elapsed().as_millis() as u64);
         #[cfg(target_os = "macos")]
         if let Some(cache) = cache {
             if c.verbose {
-                eprintln!("size cache: {} hit(s)", hits.into_inner())
+                s.progress
+                    .diagnostic(format!("size cache: {} hit(s)", hits.into_inner()))
             }
             cache.save(&s.home, &stats);
         }
@@ -122,6 +124,7 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
                 .filter(|it| s.kind(&it.kind, &it.provider)),
         );
     }
+    s.progress.checking();
     // Take the snapshot after our own subprocesses have exited.
     let procs = Processes::read();
     let mut errors = BTreeMap::new();
@@ -205,11 +208,11 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
             .values()
             .filter_map(|x| x.as_ref().ok())
             .fold((0, 0), |(f, d), (v, _)| (f + v.files, d + v.dirs));
-        eprintln!(
+        s.progress.diagnostic(format!(
             "scan resources: files={files} dirs={dirs} trees={} workers={} elapsed={ms}ms",
             stats.len(),
             s.workers
-        );
+        ));
     }
     Ok(Report {
         deep,

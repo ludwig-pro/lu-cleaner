@@ -198,6 +198,7 @@ const WT: &[&str] = &[
 ];
 
 pub struct Settings {
+    pub progress: crate::progress::Progress,
     pub home: PathBuf,
     pub cfg: Config,
     pub roots: Vec<PathBuf>,
@@ -371,6 +372,7 @@ impl Settings {
         let stale = amount(&cfg.stale_after, true)?;
         let trash = cli.trash.unwrap_or(cfg.use_trash);
         Ok(Self {
+            progress: crate::progress::Progress::new(cli.picker()),
             home,
             cfg,
             roots,

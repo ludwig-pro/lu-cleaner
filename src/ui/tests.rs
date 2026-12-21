@@ -245,3 +245,118 @@ fn incomplete_scan_directs_the_user_to_the_provider_warning() {
         assert!(p.grouped());
     });
 }
+
+#[test]
+fn live_scan_shows_sampled_paths_and_real_measurement_totals() {
+    let home = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let mut s = Settings::new(&cli, home.path().to_owned()).unwrap();
+    s.progress = crate::progress::Progress::new(true);
+    let render = |w, h| {
+        let lines = view::scanning(w, h, &s, &s.progress.snapshot(), Duration::from_secs(2));
+        assert_eq!(lines.len(), h);
+        lines
+            .iter()
+            .map(|line| {
+                let text = line.text();
+                assert!(text.width() <= w && !text.chars().any(char::is_control));
+                text
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    s.progress.start("artifacts");
+    s.progress.directory(&s.home.join("dev/さくら"));
+    s.progress.directory(&s.home.join("ignored-between-frames"));
+    let first = render(80, 24);
+    assert!(first.contains("Build artifacts") && first.contains("2 directory visits"));
+    assert!(first.contains("~/dev/さくら") && !first.contains("ignored-between-frames"));
+    assert!(!first.contains("Measuring"));
+    s.progress.finish("artifacts", 2);
+    s.progress.start("docker");
+    s.progress.measuring(3);
+    s.progress
+        .path(&s.home.join("dev/さくら/\x1b[2J\nnode_modules"));
+    s.progress.complete();
+    let sizing = render(80, 24);
+    assert!(
+        sizing.contains("1/3") && sizing.contains("2 items") && sizing.contains("node_modules")
+    );
+    for h in 1..=18 {
+        for w in [1, 16, 42, 80] {
+            render(w, h);
+        }
+    }
+    s.progress.complete();
+    s.progress.complete();
+    let waiting = render(80, 24);
+    assert!(waiting.contains("Waiting for Docker") && waiting.contains("3 paths processed"));
+    s.progress.finish("docker", 0);
+    s.progress.checking();
+    assert!(render(80, 24).contains("Checking running processes"));
+}
+
+#[test]
+fn cleanup_tracks_checks_outcomes_and_scrollable_summary() {
+    use crate::clean::Update;
+    with_picker(&["--dry-run"], |picker| {
+        let mut state = Cleanup::default();
+        let render = |state: &Cleanup<'_>, w, h| {
+            let (lines, page) = picker.cleanup_view(w, h, state);
+            assert!(page > 0);
+            assert_eq!(lines.len(), h);
+            lines
+                .iter()
+                .map(|line| {
+                    let text = line.text();
+                    assert!(text.width() <= w && !text.chars().any(char::is_control));
+                    text
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        state.update(Update::Plan(4));
+        state.update(Update::Active(&picker.items[1], "Checking"));
+        let live = render(&state, 80, 24);
+        assert!(live.contains("Checking") && live.contains("~/dev/café/node_modules"));
+        assert!(live.contains("Ctrl+C") && live.contains("Dry run"));
+        for (item, status) in picker
+            .items
+            .iter()
+            .zip(["dry-run", "covered", "skipped", "failed"])
+        {
+            state.update(Update::Result {
+                item,
+                status,
+                estimated: 1_000_000,
+                trashed: 0,
+                message: if status == "skipped" {
+                    "changed\x1b\npath".into()
+                } else {
+                    String::new()
+                },
+            });
+        }
+        state.finished = true;
+        movement(Up, &mut state.pos, state.rows.len(), 1);
+        let summary = render(&state, 86, 24);
+        for text in [
+            "Finished with issues",
+            "4/4",
+            "1 simulated",
+            "1 failed",
+            "1 skipped",
+            "1 covered",
+            "1.0 MB estimated freed",
+            "changed  path",
+            "browse results",
+        ] {
+            assert!(summary.contains(text), "{summary}");
+        }
+        for h in 1..=16 {
+            for w in [1, 20, 74, 75, 120] {
+                render(&state, w, h);
+            }
+        }
+    });
+}

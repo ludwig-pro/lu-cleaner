@@ -269,18 +269,25 @@ fn verified(path: &Path, before: Option<Stamp>, stats: Stats) -> Measurement {
 // even when there are many targets. Divide pending directories, not depth:
 // a single-child chain costs no tasks or recursion. Bound the number of
 // splits per tree and keep a local accumulator for each batch.
-fn visit(mut stack: Vec<PathBuf>, dev: u64, budget: usize, nested: Option<&Nested>) -> Acc {
+fn visit(
+    progress: &crate::progress::Progress,
+    mut stack: Vec<PathBuf>,
+    dev: u64,
+    budget: usize,
+    nested: Option<&Nested>,
+) -> Acc {
     let mut acc = Acc::default();
     while !stack.is_empty() && !crate::cancelled() {
         if budget > 1 && stack.len() > 1 {
             let other = stack.split_off(stack.len() / 2);
             let (left, right) = rayon::join(
-                || visit(stack, dev, budget / 2, nested),
-                || visit(other, dev, budget / 2, nested),
+                || visit(progress, stack, dev, budget / 2, nested),
+                || visit(progress, other, dev, budget / 2, nested),
             );
             return acc.join(left).join(right);
         }
         let dir = stack.pop().unwrap();
+        progress.directory(&dir);
         if let Some(slot) = nested.and_then(|targets| targets.get(&dir)) {
             // The parent already charged the directory entry. For the child,
             // use its own root stat, just like an independent measurement.
@@ -292,7 +299,7 @@ fn visit(mut stack: Vec<PathBuf>, dev: u64, budget: usize, nested: Option<&Neste
                 acc.stat.errors += 1;
                 continue;
             }
-            let subtree = visit(vec![dir.clone()], dev, split_budget(), None);
+            let subtree = visit(progress, vec![dir.clone()], dev, split_budget(), None);
             let mut root = Acc::default();
             root.push(Entry::from(&m));
             root.stat.merge(subtree.finish());
@@ -308,10 +315,15 @@ fn visit(mut stack: Vec<PathBuf>, dev: u64, budget: usize, nested: Option<&Neste
 }
 pub fn measure(path: &Path) -> io::Result<Stats> {
     let m = path.symlink_metadata()?;
-    measure_from(path, &m, None)
+    measure_from(path, &m, None, &Default::default())
 }
 
-fn measure_from(path: &Path, m: &fs::Metadata, nested: Option<&Nested>) -> io::Result<Stats> {
+fn measure_from(
+    path: &Path,
+    m: &fs::Metadata,
+    nested: Option<&Nested>,
+    progress: &crate::progress::Progress,
+) -> io::Result<Stats> {
     if crate::cancelled() {
         return Err(io::ErrorKind::Interrupted.into());
     }
@@ -320,6 +332,7 @@ fn measure_from(path: &Path, m: &fs::Metadata, nested: Option<&Nested>) -> io::R
     a.push(Entry::from(m));
     if m.is_dir() && !dataless(m) {
         a = a.join(visit(
+            progress,
             vec![path.to_owned()],
             m.dev(),
             split_budget(),
@@ -350,10 +363,12 @@ fn measure_from(path: &Path, m: &fs::Metadata, nested: Option<&Nested>) -> io::R
 // Only the scan shares walks. Verification measures each target afresh.
 pub fn measure_all(
     mut paths: Vec<PathBuf>,
+    progress: &crate::progress::Progress,
     cached: impl Fn(&Path, &Stamp) -> Option<Stats> + Sync,
 ) -> HashMap<PathBuf, Measurement> {
     paths.sort_unstable();
     paths.dedup();
+    progress.measuring(paths.len());
     let mut roots: Vec<(PathBuf, bool)> = Vec::new();
     let mut nested = Nested::new();
     for path in paths {
@@ -369,6 +384,7 @@ pub fn measure_all(
         if crate::cancelled() {
             return Err("interrupted".into());
         }
+        progress.path(path);
         let m = path.symlink_metadata().map_err(|e| e.to_string())?;
         let before = stamp_from(&m);
         if let Some(id) = &before {
@@ -376,13 +392,14 @@ pub fn measure_all(
                 return Ok((stats, id.clone()));
             }
         }
-        let stats = measure_from(path, &m, children).map_err(|e| e.to_string())?;
+        let stats = measure_from(path, &m, children, progress).map_err(|e| e.to_string())?;
         verified(path, before, stats)
     };
     let mut results: HashMap<_, _> = roots
         .into_par_iter()
         .map(|(p, has_children)| {
             let result = measure(&p, has_children.then_some(&nested));
+            progress.complete();
             (p, result)
         })
         .collect();
@@ -390,6 +407,7 @@ pub fn measure_all(
     // still require an independent measurement (or a validated cache hit).
     results.par_extend(nested.into_par_iter().map(|(p, slot)| {
         let result = slot.into_inner().unwrap_or_else(|| measure(&p, None));
+        progress.complete();
         (p, result)
     }));
     results
@@ -412,10 +430,14 @@ mod tests {
         let paths = vec![child.clone(), inner, parent.clone(), f, child.clone()];
         let independent = measure(&parent).unwrap();
         for hit in [false, true] {
-            let results = measure_all(paths.clone(), |p, _| {
+            let progress = crate::progress::Progress::new(true);
+            let results = measure_all(paths.clone(), &progress, |p, _| {
                 (hit && p == parent).then_some(independent)
             });
             assert_eq!(results.len(), 4);
+            let frame = progress.snapshot();
+            assert_eq!(frame.total, Some(4));
+            assert_eq!(frame.completed, 4);
             for path in &paths {
                 let expected = (measure(path).unwrap(), stamp(path).unwrap());
                 assert_eq!(results[path].as_ref().unwrap(), &expected);

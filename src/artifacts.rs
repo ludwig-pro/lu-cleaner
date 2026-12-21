@@ -365,6 +365,7 @@ fn discover(
         {
             continue;
         }
+        s.progress.directory(&dir);
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
@@ -573,6 +574,7 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     if !s.kinds.is_empty() && !s.kinds.iter().any(|k| k == "artifacts" || known(k, &s.cfg)) {
         return vec![];
     }
+    s.progress.start("artifacts");
     let mut roots: Vec<_> = s.roots.iter().map(|p| (p.clone(), false)).collect();
     if !s.explicit {
         roots.extend(s.wt.iter().map(|p| (p.clone(), false)));

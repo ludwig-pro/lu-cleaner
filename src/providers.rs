@@ -199,6 +199,7 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
     paths
         .into_iter()
         .filter_map(|p| {
+            s.progress.path(&p);
             if rule.kind == "xcode-derived-data"
                 && matches!(
                     label(&p).as_str(),
@@ -323,6 +324,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     if !s.kinds.is_empty() && s.kinds.iter().all(|k| crate::artifacts::known(k, &s.cfg)) {
         return vec![];
     }
+    s.progress.start("tools");
     let (mut items, devices) = rayon::join(
         || {
             let pins = pins(s);
