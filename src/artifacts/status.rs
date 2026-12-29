@@ -74,14 +74,19 @@ fn batch(repo: &Path, paths: &[&Path]) -> Result<Vec<Status>> {
 
 pub(super) type Index = HashMap<PathBuf, HashMap<PathBuf, Status>>;
 
-pub(super) fn check<'a>(candidates: impl Iterator<Item = (&'a Path, &'a Path)>) -> Index {
-    let mut repos = HashMap::<_, Vec<_>>::new();
-    for (repo, path) in candidates {
-        repos.entry(repo).or_default().push(path);
+pub(super) fn check<'a>(candidates: impl Iterator<Item = (&'a Path, &'a Path, bool)>) -> Index {
+    let mut repos = HashMap::<_, (Vec<_>, bool)>::new();
+    for (repo, path, needed) in candidates {
+        let (paths, probe) = repos.entry(repo).or_default();
+        paths.push(path);
+        *probe |= needed;
     }
+    // Preserve the original batches (including fallback behavior) whenever
+    // even one candidate needs Git evidence in this repository.
     repos
         .into_par_iter()
-        .map(|(repo, mut paths)| {
+        .filter(|(_, (_, probe))| *probe)
+        .map(|(repo, (mut paths, _))| {
             paths.sort_unstable();
             paths.dedup();
             let mut out = HashMap::with_capacity(paths.len());
