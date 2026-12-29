@@ -832,3 +832,37 @@ fn update_modes_persist_and_never_grant_cleanup() {
     assert_eq!(h.json(&["update", "--status"])["mode"], "auto");
     assert!(project.join("pkg/file.js").is_file());
 }
+
+#[test]
+fn root_exclusions_match_components_and_preserve_config_order() {
+    let h = Home::new();
+    h.write("dev/app/private/nested/file", "");
+    h.write("dev/app-sibling/file", "");
+    h.write(
+        "settings.toml",
+        "roots=['~/dev/app', '~/dev/app/private', '~/dev/app-sibling']\n\
+         worktree_roots=['~/dev/app/private', '~/dev/app-sibling']\n\
+         exclude=['~/dev/app/private', '~/dev/app', '~/dev/app']",
+    );
+    let cfg = h.json(&["config", "show"]);
+    let expected = serde_json::json!([h.path("dev/app-sibling")]);
+    assert_eq!(cfg["roots"], expected);
+    assert_eq!(cfg["worktree_roots"], expected);
+    assert_eq!(
+        cfg["exclude"],
+        serde_json::json!([
+            h.path("dev/app/private"),
+            h.path("dev/app"),
+            h.path("dev/app")
+        ])
+    );
+    for root in ["dev/app", "dev/app/private/nested"] {
+        let o = h.run(&["scan", "--root", root]);
+        assert_eq!(o.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("invalid or excluded root"));
+    }
+    assert!(h
+        .run(&["scan", "--root", "dev/app-sibling", "-c", "artifacts"])
+        .status
+        .success());
+}
