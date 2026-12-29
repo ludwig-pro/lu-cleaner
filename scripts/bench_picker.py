@@ -36,8 +36,16 @@ def measure(binary, home, args, mode="fast"):
             elif child.poll() is not None:
                 break
             if not sent and b"Scanning" in data and (home / mode).is_file():
+                if mode == "hangup":
+                    os.close(master)
+                    master = None
+                    status = child.wait(timeout=2)
+                    assert status == 129, status
+                    return
                 # A paste during discovery must never reach the picker.
-                os.write(master, b"\x03" if mode == "cancel" else b"q" * 800)
+                paste = b"q" * 4000 + b"\x03" if mode == "cancel" else b"q" * 8000
+                written = os.write(master, paste)
+                assert written == len(paste)
                 sent = True
             if ready is None and b"CATEGORY" in data:
                 ready = time.monotonic()
@@ -61,7 +69,8 @@ def measure(binary, home, args, mode="fast"):
         if child is not None and child.poll() is None:
             child.kill()
             child.wait()
-        os.close(master)
+        if master is not None:
+            os.close(master)
         os.close(slave)
 
 
@@ -91,13 +100,13 @@ if [ "$1" = context ]; then
     exit 0
 fi
 : > "$HOME/$DOCKER_TEST"
-[ "$DOCKER_TEST" = cancel ] && exec sleep 4
+case "$DOCKER_TEST" in cancel|hangup) exec sleep 4 ;; esac
 sleep 0.25
 [ "$DOCKER_TEST" = failure ] && exit 1
 echo '[{"Type":"Build Cache","Reclaimable":"17.6MB (30%)"}]'
 """)
         docker.chmod(0o700)
-        for mode in ("slow", "failure", "cancel"):
+        for mode in ("slow", "failure", "cancel", "hangup"):
             result = measure(binaries[-1], home, [], mode)
             if result:
                 assert result[0] >= 250

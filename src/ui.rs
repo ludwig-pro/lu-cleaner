@@ -32,38 +32,64 @@ fn poll_key() -> Result<Option<KeyCode>> {
         if !event::poll(Duration::from_millis(100))? {
             return Ok(None);
         }
-        if let Some(key) = read_key()? {
-            return Ok(Some(key));
+        match event::read()? {
+            Event::Key(k) if k.kind != KeyEventKind::Release => {
+                if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
+                    crate::SIGNAL
+                        .store(libc::SIGINT as usize, std::sync::atomic::Ordering::Relaxed);
+                    return Ok(Some(KeyCode::Esc));
+                }
+                return Ok(Some(k.code));
+            }
+            Event::Resize(..) => return Ok(Some(KeyCode::Null)),
+            _ => {}
         }
     }
 }
 
-fn read_key() -> Result<Option<KeyCode>> {
-    Ok(match event::read()? {
-        Event::Key(k) if k.kind != KeyEventKind::Release => {
-            if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
-                crate::SIGNAL.store(libc::SIGINT as usize, std::sync::atomic::Ordering::Relaxed);
-                Some(KeyCode::Esc)
-            } else {
-                Some(k.code)
-            }
-        }
-        Event::Resize(..) => Some(KeyCode::Null),
-        _ => None,
-    })
-}
-
+// Discovery runs in raw mode before crossterm starts reading events. Read
+// whole chunks here so a paste larger than its event buffer cannot spill
+// into the picker. Ctrl-C (ETX) is the only input we act on during a scan.
 fn discard_scan_input() -> Result<()> {
-    // Let discovery make progress even during a long paste.
-    loop {
-        for _ in 0..256 {
-            if crate::cancelled() || !event::poll(Duration::ZERO)? {
-                return Ok(());
+    use std::io::{self, Read};
+
+    let mut input = io::stdin().lock();
+    let mut fd = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut bytes = [0; 8192];
+    while !crate::cancelled() {
+        // SAFETY: fd is a valid, writable array of one pollfd.
+        if unsafe { libc::poll(&mut fd, 1, 0) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
             }
-            read_key()?;
+            return Err(error.into());
         }
-        std::thread::yield_now();
+        if fd.revents == 0 {
+            break;
+        }
+        // A hangup or EOF must cancel discovery before the picker starts.
+        let signal = if fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            libc::SIGHUP
+        } else {
+            match input.read(&mut bytes) {
+                Ok(0) => libc::SIGHUP,
+                Ok(n) if bytes[..n].contains(&3) => libc::SIGINT,
+                Ok(_) => {
+                    std::thread::yield_now();
+                    continue;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        crate::SIGNAL.store(signal as usize, std::sync::atomic::Ordering::Relaxed);
     }
+    Ok(())
 }
 
 fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
