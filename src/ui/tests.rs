@@ -410,7 +410,6 @@ fn toggles_match_full_refresh_in_report_order() {
                             .map(|x| x.name.clone())
                             .collect::<Vec<_>>(),
                         picker.selection.estimate,
-                        picker.selection.caution,
                         picker
                             .groups
                             .iter()
@@ -421,6 +420,26 @@ fn toggles_match_full_refresh_in_report_order() {
                 assert_eq!(snapshot(&p), snapshot(&reference), "{case} row {i}");
             }
         }
+    })
+}
+
+#[test]
+fn review_recovers_missing_rows_and_requires_full_confirmation() {
+    with_picker(&[], |p| {
+        keys(p, &[Char('a'), Enter, Char(' ')]);
+        assert_eq!(p.selection.items.len(), 3);
+        // Simulate a stale preview missing the selected caution item.
+        p.selection.items.remove(0);
+        p.selection.estimate = 0;
+        keys(p, &[Char('d')]);
+        assert_eq!(p.selection.items.len(), 3);
+        assert_eq!(p.selection.estimate, 5_500_000_000);
+        assert!(matches!(p.input, Input::Review { caution: true, .. }));
+        keys(p, &[Char('y'), Enter]);
+        keys(p, &[Char(' '), Char('d')]);
+        assert!(matches!(p.input, Input::Review { caution: false, .. }));
+        keys(p, &[Char('y')]);
+        assert!(matches!(p.handle(Enter, 10), Action::Confirm));
     })
 }
 

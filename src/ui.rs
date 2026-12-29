@@ -96,7 +96,6 @@ struct Selection<'a> {
     ids: HashSet<String>,
     items: Vec<&'a Item>,
     estimate: u64,
-    caution: bool,
 }
 
 #[derive(Default)]
@@ -107,6 +106,7 @@ enum Input {
     Help,
     Review {
         answer: String,
+        caution: bool,
         pos: usize,
     },
 }
@@ -133,10 +133,6 @@ struct Picker<'a> {
     query: String,
     search: Option<Vec<String>>,
     matches: Vec<&'a Item>,
-}
-
-fn needs_confirmation(item: &Item) -> bool {
-    item.risk >= Risk::Caution || !item.warn.is_empty() || item.require_force
 }
 
 enum Action {
@@ -275,7 +271,6 @@ impl<'a> Picker<'a> {
             .filter(|x| selection.ids.contains(&x.id))
             .collect();
         selection.estimate = total(selection.items.iter().copied());
-        selection.caution = selection.items.iter().any(|x| needs_confirmation(x));
         for group in &mut self.groups {
             let selected = group
                 .items
@@ -305,9 +300,6 @@ impl<'a> Picker<'a> {
             selection.items.remove(pos);
         } else {
             selection.items.insert(pos, item);
-        }
-        if needs_confirmation(item) {
-            selection.caution = !remove || selection.items.iter().any(|x| needs_confirmation(x));
         }
 
         let group = self.groups.iter_mut().find(|g| g.id == item.category);
@@ -343,9 +335,13 @@ impl<'a> Picker<'a> {
     fn handle(&mut self, k: KeyCode, page: usize) -> Action {
         use KeyCode::*;
         match &mut self.input {
-            Input::Review { answer, pos } => {
+            Input::Review {
+                answer,
+                pos,
+                caution,
+            } => {
                 match k {
-                    Enter if answer == "yes" || (!self.selection.caution && answer == "y") => {
+                    Enter if answer == "yes" || (!*caution && answer == "y") => {
                         return Action::Confirm
                     }
                     Esc | Enter => self.input = Input::Browse,
@@ -407,11 +403,30 @@ impl<'a> Picker<'a> {
                 self.refresh_selection()
             }
             Char('a') => self.select_recommended(),
-            Char('d') if !self.selection.items.is_empty() => {
-                self.input = Input::Review {
-                    answer: String::new(),
-                    pos: 0,
+            Char('d') if !self.selection.ids.is_empty() => {
+                // Check the preview against exactly the IDs that cleanup receives.
+                // Confirmation strength is derived only when entering review.
+                let selected = self
+                    .items
+                    .iter()
+                    .filter(|x| self.selection.ids.contains(&x.id));
+                if !selected.map(std::ptr::from_ref).eq(self
+                    .selection
+                    .items
+                    .iter()
+                    .copied()
+                    .map(std::ptr::from_ref))
+                {
+                    self.refresh_selection();
                 }
+                self.input =
+                    Input::Review {
+                        answer: String::new(),
+                        pos: 0,
+                        caution: self.selection.items.iter().any(|x| {
+                            x.risk >= Risk::Caution || !x.warn.is_empty() || x.require_force
+                        }),
+                    }
             }
             Enter | Right if grouped && self.pos < self.groups.len() => {
                 self.category = Some(self.pos);
