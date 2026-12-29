@@ -447,6 +447,60 @@ fn artifacts_and_generic_build_rules() {
         .any(|i| i["kind"] == "dist" && i["risk"] == "caution" && i["recommended"] == false));
 }
 #[test]
+fn worktree_kind_filter_skips_unrelated_registered_checkouts() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    h.write("dev/main/readme", "first");
+    let main = h.path("dev/main");
+    h.git(&main, &["init", "-q"]);
+    h.git(&main, &["add", "readme"]);
+    h.git(&main, &["commit", "-qm", "initial"]);
+    // Only the registration leads to these checkouts outside discovery roots.
+    for (branch, path) in [
+        ("other", "../../external/other"),
+        ("cursor", "../../external/.cursor/side"),
+        ("codex", "../../external/.cursor/.codex/side"),
+    ] {
+        h.git(&main, &["worktree", "add", "-qb", branch, path]);
+    }
+    let scan = ["scan", "-c", "worktrees", "--min-size", "0"];
+    let all = h.json(&scan);
+    let rows = all["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        all["items"],
+        h.json(&[&scan[..], &["-k", "worktrees"]].concat())["items"]
+    );
+    let wrapper = h.write(
+        "bin/git",
+        r#"#!/bin/sh
+if [ "$PWD" = "$HOME/external/other" ]; then
+    printf x >> "$HOME/unrelated"
+fi
+PATH="$REAL_PATH" exec git "$@"
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args(scan)
+        .args(["--json", "-k", "cursor-worktree,codex-worktree"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!h.path("unrelated").exists());
+    let filtered: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let selected = filtered["items"].as_array().unwrap();
+    assert_eq!(selected.len(), 2);
+    for row in selected {
+        assert!(rows.contains(row));
+        assert_eq!(row["meta"]["tool"], row["meta"]["branch"]);
+    }
+}
+#[test]
 fn worktree_recheck_preserves_branch() {
     let h = Home::new();
     h.write("dev/main/readme", "first");

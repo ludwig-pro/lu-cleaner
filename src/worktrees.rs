@@ -175,6 +175,21 @@ fn status(p: &Path) -> Result<Status> {
     })
 }
 
+fn tool(p: &Path) -> &'static str {
+    for (needle, x) in [
+        (".codex", "codex"),
+        (".claude", "claude"),
+        (".cursor", "cursor"),
+        ("conductor", "conductor"),
+        (".superset", "superset"),
+    ] {
+        if p.components().any(|c| c.as_os_str() == needle) {
+            return x;
+        }
+    }
+    "git"
+}
+
 fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str>) -> Result<Item> {
     let fresh;
     let dirs = match known {
@@ -210,19 +225,7 @@ fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str
     // Removal still runs the ancestry check again against the live HEAD.
     let merged = main_head == Some(&head)
         || git(main, &["merge-base", "--is-ancestor", &head, "HEAD"]).is_ok();
-    let mut tool = "git";
-    for (needle, x) in [
-        (".codex", "codex"),
-        (".claude", "claude"),
-        (".cursor", "cursor"),
-        ("conductor", "conductor"),
-        (".superset", "superset"),
-    ] {
-        if p.components().any(|c| c.as_os_str() == needle) {
-            tool = x;
-            break;
-        }
-    }
+    let tool = tool(p);
     let display = if branch.is_empty() {
         &head[..head.len().min(12)]
     } else {
@@ -310,6 +313,11 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
                 .paths
                 .into_par_iter()
                 .filter(move |p| p != main && !g.protected(p) && real_dir(p))
+                // Registration can lead to checkouts of any kind. Once we
+                // have their paths, classification needs no Git status probe.
+                .filter(|p| {
+                    s.kinds.is_empty() || s.kind(&format!("{}-worktree", tool(p)), "worktrees")
+                })
                 .filter_map(move |p| {
                     inspect(&p, main, layouts.get(&p), registration.main_head.as_deref()).ok()
                 })
