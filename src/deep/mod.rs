@@ -321,7 +321,12 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
     roots.sort();
     let mut included = Vec::new();
     for root in roots {
-        if included.iter().any(|p: &PathBuf| root.starts_with(p)) {
+        // Paths sort by component, so descendants form a contiguous run
+        // after their parent. Only the last accepted root can cover this one.
+        if included
+            .last()
+            .is_some_and(|p: &PathBuf| root.starts_with(p))
+        {
             continue;
         }
         let allowed = !key(&root).ancestors().any(|p| search.blocked.contains(p))

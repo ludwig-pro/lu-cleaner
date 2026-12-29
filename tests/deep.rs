@@ -119,6 +119,27 @@ fn overlapping_roots_are_visited_once() {
     ]);
     assert_eq!(single["deep"]["files"], 2);
     assert_eq!(multiple["deep"], single["deep"]);
+
+    // Skipped descendants must not hide their parent from later siblings.
+    // A name sharing only a text prefix is still an independent root.
+    h.file("dev/other/third.bin", &[4; 8192]);
+    h.file("dev-extra/child/fourth.bin", &[5; 8192]);
+    let expected = h.scan(&["--deep", "--root", "dev", "--root", "dev-extra"]);
+    let mixed = h.scan(&[
+        "--deep",
+        "--root",
+        "dev-extra/child",
+        "--root",
+        "dev/other",
+        "--root",
+        "dev-extra",
+        "--root",
+        "dev/nested",
+        "--root",
+        "dev",
+    ]);
+    assert_eq!(mixed["deep"]["files"], 4);
+    assert_eq!(mixed["deep"], expected["deep"]);
 }
 
 #[test]
