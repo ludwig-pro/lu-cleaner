@@ -214,7 +214,12 @@ fn every_view_fits_after_resizing_and_hides_terminal_controls() {
 
 #[test]
 fn disk_explorer_handles_empty_and_untrusted_names() {
-    let entry = serde_json::json!({"name":"workspace\n\u{1b}[2J","size":1000,"dir":true});
+    let entry = crate::scan::AnalysisEntry {
+        path: "/tmp/workspace\n\u{1b}[2J".into(),
+        size: 1000,
+        dir: true,
+        ..Default::default()
+    };
     for entries in [&[][..], &[entry][..]] {
         for (w, h) in [(1, 1), (45, 8), (120, 24)] {
             let (lines, page) = view::explorer(w, h, Path::new("/tmp"), entries, 0);
