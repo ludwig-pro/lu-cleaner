@@ -435,14 +435,21 @@ pub fn run(c: &Cli, s: &Settings, reporter: Option<&crate::state::Reporter>) -> 
             report
         });
         loop {
-            let (w, h) = screen.size()?;
-            screen.paint(view::scanning(
-                w,
-                h,
-                s,
-                &s.progress.snapshot(),
-                start.elapsed(),
-            ))?;
+            let frame = screen.size().and_then(|(w, h)| {
+                screen.paint(view::scanning(
+                    w,
+                    h,
+                    s,
+                    &s.progress.snapshot(),
+                    start.elapsed(),
+                ))
+            });
+            if let Err(error) = frame {
+                // A disconnect may first surface while painting. Detect the
+                // hangup before the scoped thread waits on a slow scan.
+                discard_scan_input()?;
+                return Err(error);
+            }
             let wake = finished.recv_timeout(Duration::from_millis(100));
             // Discard queued input even on the final frame. Ctrl-C still cancels.
             discard_scan_input()?;
