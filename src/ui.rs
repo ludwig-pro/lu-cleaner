@@ -32,20 +32,40 @@ fn poll_key() -> Result<Option<KeyCode>> {
         if !event::poll(Duration::from_millis(100))? {
             return Ok(None);
         }
-        match event::read()? {
-            Event::Key(k) if k.kind != KeyEventKind::Release => {
-                if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
-                    crate::SIGNAL
-                        .store(libc::SIGINT as usize, std::sync::atomic::Ordering::Relaxed);
-                    return Ok(Some(KeyCode::Esc));
-                }
-                return Ok(Some(k.code));
-            }
-            Event::Resize(..) => return Ok(Some(KeyCode::Null)),
-            _ => {}
+        if let Some(key) = read_key()? {
+            return Ok(Some(key));
         }
     }
 }
+
+fn read_key() -> Result<Option<KeyCode>> {
+    Ok(match event::read()? {
+        Event::Key(k) if k.kind != KeyEventKind::Release => {
+            if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
+                crate::SIGNAL.store(libc::SIGINT as usize, std::sync::atomic::Ordering::Relaxed);
+                Some(KeyCode::Esc)
+            } else {
+                Some(k.code)
+            }
+        }
+        Event::Resize(..) => Some(KeyCode::Null),
+        _ => None,
+    })
+}
+
+fn discard_scan_input() -> Result<()> {
+    // Let discovery make progress even during a long paste.
+    loop {
+        for _ in 0..256 {
+            if crate::cancelled() || !event::poll(Duration::ZERO)? {
+                return Ok(());
+            }
+            read_key()?;
+        }
+        std::thread::yield_now();
+    }
+}
+
 fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
     let end = len.saturating_sub(1);
     *pos = match k {
@@ -381,7 +401,13 @@ pub fn run(c: &Cli, s: &Settings, reporter: Option<&crate::state::Reporter>) -> 
     let mut screen = Screen::begin(c.no_color)?;
     let start = std::time::Instant::now();
     let report = std::thread::scope(|scope| -> Result<Report> {
-        let worker = scope.spawn(|| crate::scan::collect(c, s));
+        // Wake the renderer on completion, even between progress frames.
+        let (notify, finished) = std::sync::mpsc::channel();
+        let worker = scope.spawn(move || {
+            let report = crate::scan::collect(c, s);
+            let _ = notify.send(());
+            report
+        });
         loop {
             let (w, h) = screen.size()?;
             screen.paint(view::scanning(
@@ -391,11 +417,14 @@ pub fn run(c: &Cli, s: &Settings, reporter: Option<&crate::state::Reporter>) -> 
                 &s.progress.snapshot(),
                 start.elapsed(),
             ))?;
-            if worker.is_finished() || crate::cancelled() {
+            let wake = finished.recv_timeout(Duration::from_millis(100));
+            // Discard queued input even on the final frame. Ctrl-C still cancels.
+            discard_scan_input()?;
+            if crate::cancelled()
+                || !matches!(wake, Err(std::sync::mpsc::RecvTimeoutError::Timeout))
+            {
                 break;
             }
-            // Discard input during discovery so it cannot change the selection.
-            poll_key()?;
         }
         worker.join().unwrap()
     })?;
