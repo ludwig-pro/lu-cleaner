@@ -167,14 +167,18 @@ pub fn human(n: u64) -> String {
     unreachable!()
 }
 pub fn total<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
-    without_overlap(items, false)
+    without_overlap(items, false).0
 }
 
 pub fn observed<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
-    without_overlap(items, true)
+    without_overlap(items, true).0
 }
 
-fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> u64 {
+pub fn total_and_disjoint<'a>(items: impl Iterator<Item = &'a Item>) -> (u64, bool) {
+    without_overlap(items, false)
+}
+
+fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> (u64, bool) {
     let mut paths = Vec::new();
     let mut sum = 0;
     for it in items {
@@ -194,14 +198,17 @@ fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -
     // Path sorts by component. Descendants immediately follow their parent,
     // and a stable sort keeps the first measurement of each identical path.
     paths.sort_by_key(|&(path, _)| path);
+    let mut disjoint = true;
     let mut previous: Option<&Path> = None;
     for (path, size) in paths {
         if !previous.is_some_and(|p| path.starts_with(p)) {
             sum += size;
             previous = Some(path);
+        } else {
+            disjoint = false;
         }
     }
-    sum
+    (sum, disjoint)
 }
 
 #[test]

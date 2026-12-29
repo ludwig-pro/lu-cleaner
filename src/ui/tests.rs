@@ -360,3 +360,126 @@ fn cleanup_tracks_checks_outcomes_and_scrollable_summary() {
         }
     });
 }
+
+#[test]
+fn toggles_match_full_refresh_in_report_order() {
+    with_picker(&[], |base| {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner"]);
+        let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+        for case in ["overlap", "disjoint", "duplicate ID"] {
+            let mut items = base.items.to_vec();
+            if case != "overlap" {
+                items[0].path = Some("/other".into());
+            }
+            if case == "duplicate ID" {
+                items[1].id = items[0].id.clone();
+            }
+            items[2].require_force = true;
+            items[1].paths.push("/another".into());
+            items[1].stats = [17, 29]
+                .map(|freed| crate::walk::Stats {
+                    freed,
+                    ..Default::default()
+                })
+                .into();
+            let report = Report {
+                items,
+                ms: 0,
+                errors: Default::default(),
+                timing: Default::default(),
+                deep: None,
+            };
+            let mut p = Picker::new(&cli, &settings, &report);
+            let mut reference = Picker::new(&cli, &settings, &report);
+            assert_eq!(p.unique_ids, case != "duplicate ID");
+            assert_eq!(p.disjoint, case != "overlap");
+            for i in [2, 0, 1, 0, 2, 1, 0, 1, 2] {
+                p.toggle(&report.items[i]);
+                let id = &report.items[i].id;
+                if !reference.selection.ids.remove(id) {
+                    reference.selection.ids.insert(id.clone());
+                }
+                reference.refresh_selection();
+                let snapshot = |picker: &Picker<'_>| {
+                    (
+                        picker
+                            .selection
+                            .items
+                            .iter()
+                            .map(|x| x.name.clone())
+                            .collect::<Vec<_>>(),
+                        picker.selection.estimate,
+                        picker.selection.caution,
+                        picker
+                            .groups
+                            .iter()
+                            .map(|g| (g.selected, g.selected_size))
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                assert_eq!(snapshot(&p), snapshot(&reference), "{case} row {i}");
+            }
+        }
+    })
+}
+
+#[test]
+#[ignore = "manual picker latency benchmark"]
+fn profile_picker() {
+    use std::{hint::black_box, time::Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    for n in [100, 10000, 100000] {
+        let items = (0..n)
+            .map(|i| {
+                let path = format!("/Users/test/dev/project-{:06}/node_modules", i * 3571 % n);
+                let mut item = Item::new(
+                    "artifacts",
+                    "artifacts",
+                    "node_modules",
+                    "Node dependencies",
+                    path.into(),
+                    Risk::Safe,
+                );
+                item.size = 20000000;
+                item.freed = item.size;
+                item.recommended = true;
+                item
+            })
+            .collect();
+        let report = Report {
+            items,
+            ms: 1900,
+            errors: Default::default(),
+            timing: Default::default(),
+            deep: None,
+        };
+        let start = Instant::now();
+        let mut p = Picker::new(&cli, &settings, &report);
+        eprintln!("n={n} init {:?}", start.elapsed());
+        keys(&mut p, &[Enter]);
+        for (label, action, reps) in [
+            ("move", Down, 21),
+            ("sparse", Char(' '), 20),
+            ("all", Char('a'), 1),
+            ("dense", Char(' '), 10),
+        ] {
+            let mut runs = Vec::new();
+            for _ in 0..reps {
+                let t = Instant::now();
+                keys(&mut p, &[action]);
+                black_box(p.render(120, 36, true));
+                runs.push(t.elapsed());
+            }
+            runs.sort();
+            eprintln!(
+                "{label} {:?} selected {} total {}",
+                runs[reps / 2],
+                p.selection.items.len(),
+                p.selection.estimate
+            );
+        }
+    }
+}

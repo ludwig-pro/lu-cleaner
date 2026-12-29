@@ -116,6 +116,8 @@ struct Picker<'a> {
     groups: Vec<Group<'a>>,
     selection: Selection<'a>,
     reclaimable: u64,
+    disjoint: bool,
+    unique_ids: bool,
     recommended: u64,
     disk: serde_json::Value,
     issues: Vec<String>,
@@ -131,6 +133,10 @@ struct Picker<'a> {
     query: String,
     search: Option<Vec<String>>,
     matches: Vec<&'a Item>,
+}
+
+fn needs_confirmation(item: &Item) -> bool {
+    item.risk >= Risk::Caution || !item.warn.is_empty() || item.require_force
 }
 
 enum Action {
@@ -156,11 +162,19 @@ impl<'a> Picker<'a> {
                 });
             }
         }
+        let (reclaimable, disjoint) =
+            crate::model::total_and_disjoint(items.iter().filter(|x| x.cleanable));
+        let unique_ids = {
+            let mut ids = HashSet::with_capacity(items.len());
+            items.iter().all(|x| ids.insert(&x.id))
+        };
         let mut picker = Self {
             items,
             groups,
             selection: Selection::default(),
-            reclaimable: total(items.iter().filter(|x| x.cleanable)),
+            reclaimable,
+            disjoint,
+            unique_ids,
             recommended: total(items.iter().filter(|x| x.recommended)),
             disk: crate::system::disk(&s.home),
             issues: report
@@ -261,10 +275,7 @@ impl<'a> Picker<'a> {
             .filter(|x| selection.ids.contains(&x.id))
             .collect();
         selection.estimate = total(selection.items.iter().copied());
-        selection.caution = selection
-            .items
-            .iter()
-            .any(|x| x.risk >= Risk::Caution || !x.warn.is_empty() || x.require_force);
+        selection.caution = selection.items.iter().any(|x| needs_confirmation(x));
         for group in &mut self.groups {
             let selected = group
                 .items
@@ -273,6 +284,59 @@ impl<'a> Picker<'a> {
                 .filter(|x| selection.ids.contains(&x.id));
             group.selected = selected.clone().count();
             group.selected_size = total(selected);
+        }
+    }
+
+    fn toggle(&mut self, item: &'a Item) {
+        let selection = &mut self.selection;
+        let remove = selection.ids.remove(&item.id);
+        if !remove {
+            selection.ids.insert(item.id.clone());
+        }
+        // A single ID can represent several rows. Keep cleanup and review in sync.
+        if !self.unique_ids {
+            return self.refresh_selection();
+        }
+        // References always point into the same report slice, in report order.
+        let pos = selection
+            .items
+            .partition_point(|&x| std::ptr::from_ref(x) < std::ptr::from_ref(item));
+        if remove {
+            selection.items.remove(pos);
+        } else {
+            selection.items.insert(pos, item);
+        }
+        if needs_confirmation(item) {
+            selection.caution = !remove || selection.items.iter().any(|x| needs_confirmation(x));
+        }
+
+        let group = self.groups.iter_mut().find(|g| g.id == item.category);
+        if self.disjoint {
+            let bytes = total(std::iter::once(item));
+            if remove {
+                selection.estimate -= bytes;
+                if let Some(g) = group {
+                    g.selected -= 1;
+                    g.selected_size -= bytes;
+                }
+            } else {
+                selection.estimate += bytes;
+                if let Some(g) = group {
+                    g.selected += 1;
+                    g.selected_size += bytes;
+                }
+            }
+        } else {
+            selection.estimate = total(selection.items.iter().copied());
+            if let Some(g) = group {
+                let rows = selection
+                    .items
+                    .iter()
+                    .copied()
+                    .filter(|x| x.category == g.id);
+                g.selected = rows.clone().count();
+                g.selected_size = total(rows);
+            }
         }
     }
 
@@ -357,10 +421,7 @@ impl<'a> Picker<'a> {
             Char(' ') if !grouped => {
                 if let Some(&x) = self.visible().get(self.pos) {
                     if x.cleanable {
-                        if !self.selection.ids.remove(&x.id) {
-                            self.selection.ids.insert(x.id.clone());
-                        }
-                        self.refresh_selection()
+                        self.toggle(x)
                     }
                 }
             }
