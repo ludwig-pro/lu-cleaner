@@ -832,3 +832,52 @@ fn update_modes_persist_and_never_grant_cleanup() {
     assert_eq!(h.json(&["update", "--status"])["mode"], "auto");
     assert!(project.join("pkg/file.js").is_file());
 }
+
+#[test]
+fn filtered_scans_skip_unusable_probes_and_keep_device_checks() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    h.write("dev/linked/.git", "gitdir: ../main/.git/worktrees/linked");
+    h.write(
+        "Library/Developer/CoreSimulator/Profiles/Runtimes/test.simruntime/file",
+        "data",
+    );
+    h.write("Library/Developer/CoreSimulator/Devices/12345678-1234-1234-1234-123456789012/data/Library/Logs/log", "data");
+    for name in ["git", "docker", "xcrun"] {
+        let path = h.write(
+            &format!("bin/{name}"),
+            "#!/bin/sh\necho \"${0##*/}\" >> \"$HOME/probes\"\nexit 1\n",
+        );
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let scan = |args: &[&str]| {
+        let out = h
+            .command()
+            .env("PATH", h.path("bin"))
+            .args(["scan", "--min-size", "0", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    for args in [
+        &["-c", "containers", "--smart"][..],
+        &["-c", "containers", "--older-than", "1d"],
+        &["-c", "worktrees", "--risk", "safe"],
+    ] {
+        assert_eq!(scan(args)["totals"]["items"], 0);
+    }
+    let runtime = scan(&["-k", "ios-simulator-runtime"]);
+    assert_eq!(runtime["items"][0]["kind"], "ios-simulator-runtime");
+    assert!(!h.path("probes").exists());
+
+    let logs = scan(&["-k", "ios-simulator-logs"]);
+    assert_eq!(logs["items"][0]["cleanable"], false);
+    scan(&["-c", "containers", "--older-than", "0"]);
+    scan(&["-c", "worktrees", "--risk", "moderate"]);
+    assert_eq!(
+        fs::read_to_string(h.path("probes")).unwrap(),
+        "xcrun\ndocker\ngit\n"
+    );
+}
