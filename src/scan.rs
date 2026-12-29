@@ -258,15 +258,17 @@ fn independent_bytes(items: &[Item]) -> Vec<Option<u64>> {
     // rest of the chain. Only hash ancestors at depths with actual targets,
     // so one shallow outlier doesn't force hashing every deep prefix.
     for (path, &(i, depth)) in &paths {
-        if let Some(&(parent, _)) = path
-            .ancestors()
-            .skip(1)
-            .zip(depths[shallowest..depth].iter().rev())
-            .filter(|(_, present)| **present)
-            .find_map(|(p, _)| paths.get(p))
-        {
-            bytes[i] = None;
-            bytes[parent] = None;
+        let mut ancestor = path.components();
+        for &present in depths[shallowest..depth].iter().rev() {
+            ancestor.next_back();
+            if !present {
+                continue;
+            }
+            if let Some(&(parent, _)) = paths.get(ancestor.as_path()) {
+                bytes[i] = None;
+                bytes[parent] = None;
+                break;
+            }
         }
     }
     bytes
