@@ -177,7 +177,9 @@ fn pins(s: &Settings) -> HashSet<String> {
     pins
 }
 fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> Vec<Item> {
-    if !s.category(rule.cat) || !s.kind(rule.kind, rule.provider) {
+    // A static source's risk never changes during discovery or measurement.
+    // Avoid expanding its globs when every resulting item would be filtered out.
+    if rule.risk > s.risk || !s.category(rule.cat) || !s.kind(rule.kind, rule.provider) {
         return vec![];
     }
     let sessions = rule.kind.ends_with("old-sessions");
@@ -362,6 +364,42 @@ mod tests {
     use super::*;
     use crate::{cli::Cli, system::Processes};
     use clap::Parser;
+
+    #[test]
+    fn static_sources_respect_risk_before_measurement() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from([
+            "lu-cleaner",
+            "scan",
+            "--min-size",
+            "0",
+            "-k",
+            "go-build-cache,go-module-cache,downloads-archives,xcode-app",
+        ]);
+        let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        for dir in [
+            "Library/Caches/go-build",
+            "go/pkg/mod",
+            "Downloads",
+            "Applications/Xcode.app",
+        ] {
+            fs::create_dir_all(s.home.join(dir)).unwrap();
+        }
+        fs::write(s.home.join("Downloads/archive.zip"), "data").unwrap();
+        let guard = Guard::new(&s).unwrap();
+        for (limit, expected) in [
+            (Risk::Safe, 1),
+            (Risk::Moderate, 2),
+            (Risk::Caution, 3),
+            (Risk::Never, 4),
+        ] {
+            s.risk = limit;
+            // Check discovery directly, before Item::matches can mask extra work.
+            let items = scan(&s, &guard, crate::now());
+            assert_eq!(items.len(), expected, "{limit:?}");
+            assert!(items.iter().all(|item| item.risk <= limit));
+        }
+    }
 
     #[test]
     fn go_caches_ignore_unrelated_package_managers() {
