@@ -29,7 +29,7 @@ fn discover(
     s: &Settings,
     g: &Guard,
     now: i64,
-    artifact_age: u64,
+    recommended_only: bool,
     timing: &mut BTreeMap<&'static str, u64>,
 ) -> Vec<Item> {
     let tools = s.cats.is_empty()
@@ -67,7 +67,7 @@ fn discover(
             && s.kind(&it.kind, &it.provider)
             // Artifact activity comes from project sources. Other categories
             // may still need the newest timestamp from the measured tree.
-            && (it.category != "artifacts" || it.matches_age(artifact_age, now))
+            && (it.category != "artifacts" || it.matches_age(it.artifact_minimum_age(s.age, s.stale, recommended_only), now))
             && it.targets().all(|p| !g.protected(p))
             // Measurement and process checks can only disqualify an item.
             // Keep manual choices available in the smart picker.
@@ -99,12 +99,7 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
     // while an independent CLI waits for the daemon.
     let local = || {
         // The smart picker still shows recent artifacts for manual selection.
-        let artifact_age = if s.smart && !c.picker() {
-            s.age.max(Item::MIN_RECOMMENDED_ARTIFACT_AGE)
-        } else {
-            s.age
-        };
-        let items = discover(s, &g, now, artifact_age, &mut timing);
+        let items = discover(s, &g, now, s.smart && !c.picker(), &mut timing);
         let paths = items.iter().flat_map(|it| it.targets().cloned()).collect();
         #[cfg(target_os = "macos")]
         let cache = replay.and_then(|ready| ready());
