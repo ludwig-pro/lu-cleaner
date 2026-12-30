@@ -43,6 +43,18 @@ def measure(binary, home, args, mode="fast"):
                 first = first or time.monotonic()
             elif child.poll() is not None:
                 break
+            if mode == "review":
+                if not sent and b"ON DISK" in data:
+                    os.write(master, b" dyes")  # Select, review, type yes without Enter.
+                    sent = True
+                # Wait until the last frame drains and the picker is polling.
+                if not readable and "yes▏".encode() in data:
+                    os.close(master)
+                    master = None
+                    status = child.wait(timeout=5)
+                    assert status == 129, status
+                    return
+                continue
             if not sent and b"Scanning" in data and (home / mode).is_file():
                 if mode == "hangup":
                     os.close(master)
@@ -121,6 +133,8 @@ def main():
             for binary, samples in runs.items():
                 total, wait = map(statistics.median, zip(*samples))
                 print(binary, args, f"startup {total:.2f} ms, first output to dashboard {wait:.2f} ms")
+
+        measure(binaries[-1], home, ["clean", "--dry-run", "-c", "artifacts"], "review")
 
         docker = home / "docker"
         docker.write_text("""#!/bin/sh

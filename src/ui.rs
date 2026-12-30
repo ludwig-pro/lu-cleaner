@@ -29,7 +29,17 @@ fn poll_key() -> Result<Option<KeyCode>> {
         if crate::cancelled() {
             return Ok(Some(KeyCode::Esc));
         }
-        if !event::poll(Duration::from_millis(100))? {
+        // The use-dev-tty backend returns on timeout even at EOF. Check
+        // for disconnect before acting on any buffered key, including Enter.
+        // The backend truncates its remaining timeout to milliseconds.
+        // Leave 10 µs for setup so an idle wait sleeps for 100 ms
+        // without spinning through the last millisecond.
+        let ready = event::poll(Duration::from_micros(100_010));
+        input_ready()?;
+        if crate::cancelled() {
+            return Ok(Some(KeyCode::Esc));
+        }
+        if !ready? {
             return Ok(None);
         }
         match event::read()? {
@@ -47,19 +57,14 @@ fn poll_key() -> Result<Option<KeyCode>> {
     }
 }
 
-// Discovery runs in raw mode before crossterm starts reading events. Read
-// whole chunks here so a paste larger than its event buffer cannot spill
-// into the picker. Ctrl-C (ETX) is the only input we act on during a scan.
-fn discard_scan_input() -> Result<()> {
-    use std::io::{self, Read};
+fn input_ready() -> Result<bool> {
+    use std::io;
 
-    let mut input = io::stdin().lock();
     let mut fd = libc::pollfd {
         fd: libc::STDIN_FILENO,
         events: libc::POLLIN,
         revents: 0,
     };
-    let mut bytes = [0; 8192];
     while !crate::cancelled() {
         // SAFETY: fd is a valid, writable array of one pollfd.
         if unsafe { libc::poll(&mut fd, 1, 0) } < 0 {
@@ -69,23 +74,33 @@ fn discard_scan_input() -> Result<()> {
             }
             return Err(error.into());
         }
-        if fd.revents == 0 {
-            break;
+        if fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            crate::SIGNAL.store(libc::SIGHUP as usize, std::sync::atomic::Ordering::Relaxed);
+            return Ok(false);
         }
-        // A hangup or EOF must cancel discovery before the picker starts.
-        let signal = if fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
-            libc::SIGHUP
-        } else {
-            match input.read(&mut bytes) {
-                Ok(0) => libc::SIGHUP,
-                Ok(n) if bytes[..n].contains(&3) => libc::SIGINT,
-                Ok(_) => {
-                    std::thread::yield_now();
-                    continue;
-                }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e.into()),
+        return Ok(fd.revents & libc::POLLIN != 0);
+    }
+    Ok(false)
+}
+
+// Discovery runs in raw mode before crossterm starts reading events. Read
+// whole chunks here so a paste larger than its event buffer cannot spill
+// into the picker. Ctrl-C (ETX) is the only input we act on during a scan.
+fn discard_scan_input() -> Result<()> {
+    use std::io::{self, Read};
+
+    let mut input = io::stdin().lock();
+    let mut bytes = [0; 8192];
+    while input_ready()? {
+        let signal = match input.read(&mut bytes) {
+            Ok(0) => libc::SIGHUP,
+            Ok(n) if bytes[..n].contains(&3) => libc::SIGINT,
+            Ok(_) => {
+                std::thread::yield_now();
+                continue;
             }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
         };
         crate::SIGNAL.store(signal as usize, std::sync::atomic::Ordering::Relaxed);
     }
