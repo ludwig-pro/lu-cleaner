@@ -60,7 +60,7 @@ fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
 }
 pub fn explore(
     dir: &Path,
-    entries: &[serde_json::Value],
+    entries: &[crate::scan::AnalysisEntry],
     no_color: bool,
 ) -> Result<Option<PathBuf>> {
     let mut screen = Screen::begin(no_color)?;
@@ -71,10 +71,8 @@ pub fn explore(
         screen.paint(lines)?;
         match key()? {
             KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-            KeyCode::Enter | KeyCode::Right
-                if entries.get(pos).is_some_and(|x| x["dir"] == true) =>
-            {
-                return Ok(entries[pos]["path"].as_str().map(PathBuf::from))
+            KeyCode::Enter | KeyCode::Right if entries.get(pos).is_some_and(|x| x.dir) => {
+                return Ok(Some(entries[pos].path.clone()))
             }
             KeyCode::Left | KeyCode::Backspace => return Ok(dir.parent().map(Path::to_owned)),
             k => movement(k, &mut pos, entries.len(), page),

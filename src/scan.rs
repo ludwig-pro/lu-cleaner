@@ -383,6 +383,37 @@ impl Report {
         Ok(())
     }
 }
+#[derive(Default)]
+pub struct AnalysisEntry {
+    pub path: std::path::PathBuf,
+    pub size: u64,
+    pub files: u64,
+    pub dir: bool,
+    pub unreadable: u64,
+}
+
+impl AnalysisEntry {
+    pub fn name(&self) -> std::borrow::Cow<'_, str> {
+        self.path.file_name().unwrap_or_default().to_string_lossy()
+    }
+}
+
+// Borrow the name from the path instead of retaining a second copy per row.
+// Keep the field order of the previous JSON map.
+impl Serialize for AnalysisEntry {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut row = serializer.serialize_struct("AnalysisEntry", 6)?;
+        row.serialize_field("dir", &self.dir)?;
+        row.serialize_field("files", &self.files)?;
+        row.serialize_field("name", &self.name())?;
+        row.serialize_field("path", &self.path)?;
+        row.serialize_field("size", &self.size)?;
+        row.serialize_field("unreadable", &self.unreadable)?;
+        row.end()
+    }
+}
+
 pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Result<()> {
     let g = Guard::new(s)?;
     let mut dir = root.canonicalize()?;
@@ -391,19 +422,44 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
             !g.skipped(&dir) && crate::guard::real_dir(&dir),
             "excluded or unreadable directory"
         );
-        let files: Vec<_> = std::fs::read_dir(&dir)?
+        let mut entries: Vec<_> = std::fs::read_dir(&dir)?
             .flatten()
             .map(|e| e.path())
             .filter(|p| !g.skipped(p))
+            .map(|path| AnalysisEntry {
+                path,
+                ..Default::default()
+            })
             .collect();
-        let mut entries:Vec<_>=files.par_iter().map(|p|{
-            let st=walk::measure(p).unwrap_or(walk::Stats{errors:1,..Default::default()});
-            json!({"name":model::label(p),"path":p,"size":st.size,"files":st.files,"dir":st.dirs>0,"unreadable":st.errors})
-        }).collect();
-        entries.sort_by_key(|x| Reverse(x["size"].as_u64()));
-        let sum: u64 = entries.iter().filter_map(|x| x["size"].as_u64()).sum();
+        entries
+            .par_iter_mut()
+            .for_each(|entry| match walk::measure(&entry.path) {
+                Ok(st) => {
+                    entry.size = st.size;
+                    entry.files = st.files;
+                    entry.dir = st.dirs > 0;
+                    entry.unreadable = st.errors;
+                }
+                Err(_) => entry.unreadable = 1,
+            });
+        entries.sort_by_key(|x| Reverse(x.size));
+        let sum: u64 = entries.iter().map(|x| x.size).sum();
         if c.json {
-            return crate::output(&json!({"root":dir,"entries":entries,"total":sum}));
+            #[derive(Serialize)]
+            struct Analysis<'a> {
+                entries: &'a [AnalysisEntry],
+                root: &'a std::path::Path,
+                total: u64,
+            }
+            ensure!(
+                dir.to_str().is_some() && entries.iter().all(|e| e.path.to_str().is_some()),
+                "non-UTF-8 path in analysis"
+            );
+            return crate::output(&Analysis {
+                entries: &entries,
+                root: &dir,
+                total: sum,
+            });
         }
         if crate::interactive() {
             if let Some(next) = crate::ui::explore(&dir, &entries, c.no_color)? {
@@ -415,10 +471,10 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
         println!("{}  {}", dir.display(), human(sum));
         for x in entries.iter().take(if top == 0 { usize::MAX } else { top }) {
             println!(
-                "{:>10} {:>8}  {}",
-                human(x["size"].as_u64().unwrap()),
-                x["files"],
-                crate::safe(x["name"].as_str().unwrap_or_default())
+                "{:>10} {}  {}",
+                human(x.size),
+                x.files,
+                crate::safe(&x.name())
             )
         }
         return Ok(());

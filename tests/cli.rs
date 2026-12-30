@@ -70,6 +70,47 @@ impl Home {
     }
 }
 #[test]
+fn analyze_keeps_the_json_shape_and_text_limit() {
+    let h = Home::new();
+    h.write("docs/資料\nfile", "hello");
+    h.write("docs/nested/data", "content");
+    symlink("missing", h.path("docs/dangling")).unwrap();
+    let output = h.run(&["analyze", "docs", "--top", "1", "--json"]);
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let entries = report["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(report["root"], h.path("docs").to_str().unwrap());
+    assert_eq!(
+        report["total"],
+        entries
+            .iter()
+            .map(|x| x["size"].as_u64().unwrap())
+            .sum::<u64>()
+    );
+    assert!(entries
+        .windows(2)
+        .all(|pair| pair[0]["size"].as_u64() >= pair[1]["size"].as_u64()));
+    for e in entries {
+        let path = Path::new(e["path"].as_str().unwrap());
+        assert_eq!(e["name"], path.file_name().unwrap().to_str().unwrap());
+        assert_eq!(e["dir"], path.ends_with("nested"));
+        assert_eq!(e["files"], 1);
+        assert_eq!(e["unreadable"], 0);
+    }
+    assert_eq!(
+        output.stdout,
+        format!("{}\n", serde_json::to_string_pretty(&report).unwrap()).into_bytes()
+    );
+    let text = h.run(&["analyze", "docs", "--top", "1"]);
+    assert_eq!(String::from_utf8(text.stdout).unwrap().lines().count(), 2);
+    let all = h.run(&["analyze", "docs", "--all"]);
+    assert!(String::from_utf8(all.stdout)
+        .unwrap()
+        .contains(" 1  資料 file\n"));
+}
+
+#[test]
 fn profiles_and_config_precedence() {
     let h = Home::new();
     let cfg = h.json(&["config", "show"]);
