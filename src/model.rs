@@ -143,6 +143,20 @@ impl Item {
             && self.matches_age(s.age, now)
     }
 
+    pub fn artifact_minimum_age(&self, minimum: u64, stale: u64, recommended_only: bool) -> u64 {
+        if !recommended_only {
+            return minimum;
+        }
+        // All recommended artifacts must be at least one day old. Without
+        // strong evidence, moderate items must also be stale (see finish).
+        let age = minimum.max(Self::MIN_RECOMMENDED_ARTIFACT_AGE);
+        if self.risk == Risk::Moderate && !self.strong {
+            age.max(stale)
+        } else {
+            age
+        }
+    }
+
     pub fn matches_age(&self, minimum: u64, now: i64) -> bool {
         minimum == 0
             || (self.activity > 0 && (now - self.activity).max(0) as u64 / 1_000_000_000 >= minimum)
@@ -269,4 +283,23 @@ fn artifact_age_cutoff_is_inclusive() {
         );
         assert!(it.matches_age(0, now));
     }
+}
+
+#[test]
+fn moderate_artifacts_need_stale_activity_only_for_recommendations_without_strong_evidence() {
+    let day = Item::MIN_RECOMMENDED_ARTIFACT_AGE;
+    let mut it = Item {
+        risk: Risk::Moderate,
+        ..Item::default()
+    };
+    assert_eq!(it.artifact_minimum_age(0, 14 * day, true), 14 * day);
+    assert_eq!(it.artifact_minimum_age(0, 14 * day, false), 0);
+    assert_eq!(it.artifact_minimum_age(2 * day, 14 * day, false), 2 * day);
+    assert_eq!(it.artifact_minimum_age(0, 0, true), day);
+    assert_eq!(it.artifact_minimum_age(30 * day, 14 * day, true), 30 * day);
+    it.strong = true;
+    assert_eq!(it.artifact_minimum_age(0, 14 * day, true), day);
+    it.strong = false;
+    it.risk = Risk::Safe;
+    assert_eq!(it.artifact_minimum_age(0, 14 * day, true), day);
 }
