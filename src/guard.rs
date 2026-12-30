@@ -63,26 +63,14 @@ pub fn no_links(path: &Path) -> bool {
                 .is_ok_and(|m| !m.is_symlink() && !dataless(&m))
         })
 }
-struct ScanGlob {
-    prefix: PathBuf,
-    pattern: String,
-    matches: OnceLock<Vec<PathBuf>>,
-}
-
-impl ScanGlob {
-    fn paths(&self) -> &[PathBuf] {
-        self.matches.get_or_init(|| {
-            let mut paths = Vec::new();
-            expand_glob(&self.pattern, &mut paths);
-            compact(&mut paths);
-            paths
-        })
-    }
-
-    fn protects(&self, path: &Path) -> bool {
-        (path.starts_with(&self.prefix) || self.prefix.starts_with(path))
-            && overlaps(self.paths(), path)
-    }
+// Before the first possible match, screen candidates against a single
+// compact index of literal protections and fixed wildcard prefixes.
+// Afterwards, reuse the exact same boundary lookup as an eager guard.
+#[derive(Default)]
+struct ScanGlobs {
+    screen: Vec<PathBuf>,
+    patterns: Vec<String>,
+    expanded: OnceLock<Vec<PathBuf>>,
 }
 
 fn expand_glob(pattern: &str, paths: &mut Vec<PathBuf>) {
@@ -92,7 +80,7 @@ fn expand_glob(pattern: &str, paths: &mut Vec<PathBuf>) {
 }
 
 pub struct Guard {
-    scan_globs: Vec<ScanGlob>,
+    scan_globs: Option<ScanGlobs>,
     roots: Vec<PathBuf>,
     protected: Vec<PathBuf>,
     globs: Vec<Vec<glob::Pattern>>,
@@ -120,12 +108,42 @@ impl Guard {
     // Inspection can enter ancestors of protected data (e.g. ~/Library).
     // Prune at these boundaries and never relax deletion guards.
     pub(crate) fn inventory_boundaries(&self) -> impl Iterator<Item = &Path> {
-        self.protected
+        self.boundaries()
             .iter()
-            .chain(self.scan_globs.iter().flat_map(ScanGlob::paths))
             .chain(&self.cloud)
             .map(PathBuf::as_path)
     }
+    fn boundaries(&self) -> &[PathBuf] {
+        let Some(scan) = &self.scan_globs else {
+            return &self.protected;
+        };
+        scan.expanded.get_or_init(|| {
+            let mut paths = self.protected.clone();
+            for pattern in &scan.patterns {
+                expand_glob(pattern, &mut paths);
+            }
+            compact(&mut paths);
+            paths
+        })
+    }
+
+    fn overlaps_protection(&self, path: &Path) -> bool {
+        if let Some(scan) = &self.scan_globs {
+            if let Some(paths) = scan.expanded.get() {
+                return overlaps(paths, path);
+            }
+            if !overlaps(&scan.screen, path) {
+                return false;
+            }
+            // A literal protection already settles the query, even under
+            // a wildcard prefix. No filesystem expansion is needed.
+            if overlaps(&self.protected, path) {
+                return true;
+            }
+        }
+        overlaps(self.boundaries(), path)
+    }
+
     pub fn new(s: &Settings) -> Result<Self> {
         Self::build(s, false)
     }
@@ -135,7 +153,7 @@ impl Guard {
     }
 
     fn build(s: &Settings, defer_globs: bool) -> Result<Self> {
-        let mut scan_globs = Vec::new();
+        let mut scan_globs = defer_globs.then(ScanGlobs::default);
         let home = &s.home;
         let dev = home.metadata()?.dev();
         let mut protected: Vec<_> = s.protect.iter().chain(&s.exclude).map(|p| key(p)).collect();
@@ -157,18 +175,17 @@ impl Guard {
                     glob::Pattern::escape(&home.to_string_lossy()),
                     rule
                 );
-                if defer_globs {
+                if let Some(scan) = &mut scan_globs {
                     // Only a literal directory prefix can rule out overlap.
                     // Leave all wildcard matching to the same filesystem glob.
                     let literal: PathBuf = Path::new(rule)
                         .iter()
                         .take_while(|part| !part.to_string_lossy().contains(['*', '?', '[']))
                         .collect();
-                    scan_globs.push(ScanGlob {
-                        prefix: key(&Path::new(home.to_string_lossy().as_ref()).join(literal)),
-                        pattern,
-                        matches: OnceLock::new(),
-                    });
+                    scan.screen.push(key(
+                        &Path::new(home.to_string_lossy().as_ref()).join(literal)
+                    ));
+                    scan.patterns.push(pattern);
                 } else {
                     expand_glob(&pattern, &mut protected);
                 }
@@ -177,6 +194,10 @@ impl Guard {
             }
         }
         compact(&mut protected);
+        if let Some(scan) = &mut scan_globs {
+            scan.screen.extend_from_slice(&protected);
+            compact(&mut scan.screen);
+        }
         let mut roots: Vec<_> = s
             .roots
             .iter()
@@ -254,8 +275,7 @@ impl Guard {
                 .roots
                 .get(self.roots.partition_point(|x| x < &k))
                 .is_some_and(|x| x.starts_with(&k))
-            || overlaps(&self.protected, &k)
-            || self.scan_globs.iter().any(|rule| rule.protects(&k))
+            || self.overlaps_protection(&k)
             || self.cloud.iter().any(|d| p.starts_with(d))
     }
     pub fn external(&self, p: &Path) -> bool {
@@ -423,7 +443,7 @@ mod tests {
             let p = home.join(path);
             assert_eq!(scan.protected(&p), eager.protected(&p), "{path}");
         }
-        assert!(scan.scan_globs.iter().all(|g| g.matches.get().is_none()));
+        assert!(scan.scan_globs.as_ref().unwrap().expanded.get().is_none());
         for path in [
             ".CLAUDE/PROJECTS/CAFE\u{301}",
             ".claude/projects/Café/memory/note",
@@ -441,6 +461,27 @@ mod tests {
         let inventory = Guard::for_scan(&s).unwrap();
         let blocked: HashSet<_> = inventory.inventory_boundaries().collect();
         assert_eq!(blocked, eager.inventory_boundaries().collect());
+    }
+
+    #[test]
+    fn first_overlap_expands_all_patterns_without_losing_nested_literals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan"]);
+        let mut s = Settings::new(&cli, home.clone()).unwrap();
+        s.protect.push(home.join(".codex/work/private"));
+        let project = home.join(".claude/projects/Example");
+        std::fs::create_dir_all(project.join("memory")).unwrap();
+        let scan = Guard::for_scan(&s).unwrap();
+        assert!(scan.protected(&home.join(".codex/work/private/note")));
+        assert!(scan.scan_globs.as_ref().unwrap().expanded.get().is_none());
+        assert!(!scan.protected(&home.join(".CODEX/sessions/archive")));
+        assert!(scan.scan_globs.as_ref().unwrap().expanded.get().is_some());
+        assert!(scan.protected(&project));
+        assert!(scan.protected(&home.join(".codex/work")));
+        assert!(scan.protected(&home.join(".codex/work/private/note")));
+        assert!(!scan.protected(&home.join(".codex/work/public")));
+        assert_eq!(scan.boundaries(), Guard::new(&s).unwrap().boundaries());
     }
 
     #[test]
