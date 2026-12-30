@@ -298,7 +298,7 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
             kind,
             device.and_then(|v| v["name"].as_str()).unwrap_or(&id),
             p,
-            Risk::Caution,
+            DEVICE_RISK,
         );
         if let Some(d) = device {
             let state = d["state"].as_str().unwrap_or("unknown");
@@ -320,6 +320,9 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
     }
     items
 }
+
+const DEVICE_RISK: Risk = Risk::Caution;
+
 struct VerifiedDevices(HashSet<PathBuf>);
 
 impl VerifiedDevices {
@@ -344,9 +347,11 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         return vec![];
     }
     s.progress.start("tools");
-    // Inventory scans can query CoreSimulator in parallel. For file-only
-    // scans, defer the same live check until a matching file needs it.
-    let inventory = s.kind("ios-simulator", "apple") || s.kind("ios-simulator-orphan", "apple");
+    // Device rows are caution-only and never recommended. If the report
+    // excludes them, defer the live check until a device file needs it.
+    let inventory = s.risk >= DEVICE_RISK
+        && !s.recommended_only
+        && (s.kind("ios-simulator", "apple") || s.kind("ios-simulator-orphan", "apple"));
     let (mut items, mut rows) = rayon::join(
         || {
             let pins = pins(s);
