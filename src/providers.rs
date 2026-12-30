@@ -238,13 +238,19 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
         })
         .collect()
 }
+const DEVICE_FILES: &[&str] = &[
+    "ios-simulator-attachments",
+    "ios-simulator-logs",
+    "ios-simulator-caches",
+];
+
 fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
+    // Runtime bundles are independent of device state. Per-device files
+    // still require a live status check even if devices aren't requested.
     if !s.category("simulators")
-        || (!s.kinds.is_empty()
-            && !s
-                .kinds
-                .iter()
-                .any(|k| k == "apple" || k.starts_with("ios-simulator")))
+        || !(s.kind("ios-simulator", "apple")
+            || s.kind("ios-simulator-orphan", "apple")
+            || DEVICE_FILES.iter().any(|kind| s.kind(kind, "apple")))
     {
         return vec![];
     }
@@ -339,10 +345,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         || simulators(s, g),
     );
     for item in &mut items {
-        if matches!(
-            item.kind.as_str(),
-            "ios-simulator-attachments" | "ios-simulator-logs" | "ios-simulator-caches"
-        ) {
+        if DEVICE_FILES.contains(&item.kind.as_str()) {
             if let Some(device) = devices
                 .iter()
                 .find(|d| d.cleanable && item.first().starts_with(d.first()))

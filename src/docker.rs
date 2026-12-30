@@ -102,8 +102,12 @@ fn inspect() -> Result<Vec<Item>> {
     let data = docker(&["--context", &context, "system", "df", "--format", "json"])?;
     Ok(parse(&data, &context, &endpoint))
 }
-pub fn scan(s: &Settings) -> Vec<Item> {
-    if !s.category("containers")
+pub fn scan(s: &Settings, recommended_only: bool) -> Vec<Item> {
+    // Engine usage has no last-used time and is never recommended. The
+    // interactive smart picker still shows it for manual selection.
+    if s.age > 0
+        || recommended_only
+        || !s.category("containers")
         || !executable("docker")
         || (!s.kinds.is_empty()
             && !s

@@ -111,9 +111,13 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         }
         (items, stats)
     };
+    let recommended_only = s.smart && !c.picker();
     let ((mut items, stats), (docker, elapsed)) = rayon::join(local, || {
         let start = Instant::now();
-        (crate::docker::scan(s), start.elapsed().as_millis() as u64)
+        (
+            crate::docker::scan(s, recommended_only),
+            start.elapsed().as_millis() as u64,
+        )
     });
     ensure!(!crate::cancelled(), "interrupted");
     if !docker.is_empty() {
@@ -179,7 +183,7 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         if it.provider == "catalog" && it.size < catalog::minimum(&it.kind) {
             return false;
         }
-        it.matches(s, now) && (!s.smart || c.picker() || it.recommended)
+        it.matches(s, now) && (!recommended_only || it.recommended)
     });
     let order = match &c.cmd {
         Some(Cmd::Scan { sort, .. }) => sort.as_str(),

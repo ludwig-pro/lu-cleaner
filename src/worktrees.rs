@@ -284,7 +284,9 @@ fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str
     Ok(it)
 }
 pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
-    if !s.category("worktrees")
+    // Even a clean, merged worktree starts at moderate risk.
+    if s.risk < Risk::Moderate
+        || !s.category("worktrees")
         || (!s.kinds.is_empty()
             && !s
                 .kinds
