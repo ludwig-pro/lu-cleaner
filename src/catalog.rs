@@ -269,7 +269,7 @@ fn catalog_filters_fixed_risk_and_preserves_manual_choices() {
             method: method.into(),
             ..Default::default()
         };
-        !candidates(&rule, s, &guard, crate::now()).is_empty()
+        !candidates(&rule, s, &guard, crate::now() + 15 * 86_400_000_000_000).is_empty()
     };
     assert!(discovered(&settings, Risk::Moderate, "delete"));
     assert!(!discovered(&settings, Risk::Caution, "delete"));
