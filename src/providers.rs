@@ -150,6 +150,30 @@ fn version(p: &Path) -> Vec<u64> {
         .collect()
 }
 #[test]
+fn smart_tool_age_keeps_safe_and_manual_choices() {
+    use clap::Parser;
+    let home = tempfile::tempdir().unwrap();
+    let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan", "-c", "js", "--smart"]);
+    let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    let store = s.home.join("Library/pnpm/store");
+    fs::create_dir_all(&store).unwrap();
+    fs::create_dir_all(s.home.join(".yarn/berry/metadata")).unwrap();
+    let guard = Guard::new(&s).unwrap();
+    let root_time = modified(&store);
+    let threshold = root_time + 10_000_000_000;
+    s.stale = 10;
+    let items = scan(&s, &guard, threshold - 1);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, "yarn-berry-metadata");
+    assert_eq!(scan(&s, &guard, threshold).len(), 2);
+    s.stale = 0;
+    assert_eq!(scan(&s, &guard, root_time + 999_999_999).len(), 1);
+    assert_eq!(scan(&s, &guard, root_time + 1_000_000_000).len(), 2);
+    s.recommended_only = false;
+    assert_eq!(scan(&s, &guard, root_time).len(), 2);
+}
+
+#[test]
 fn tool_age_filter_skips_recent_roots_but_keeps_all_versions_for_retention() {
     use clap::Parser;
     let home = tempfile::tempdir().unwrap();
@@ -219,13 +243,21 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
     // A single target's newest timestamp includes the root itself. An old
     // root still needs a walk for newer children. Keep every version for
     // retention and leave device discovery and its state checks unchanged.
-    let check_age = s.age > 0 && !rule.keep && !matches!(rule.cat, "simulators" | "android");
+    // Static tools have no strong evidence override. Moderate items
+    // require a positive age of at least stale_after in Item::finish.
+    let minimum = if s.recommended_only && rule.risk == Risk::Moderate {
+        s.age.max(s.stale).max(1)
+    } else {
+        s.age
+    };
+    let check_age = minimum > 0 && !rule.keep && !matches!(rule.cat, "simulators" | "android");
     let mut paths = expand_if(&s.home, rule.path, |m| {
         // A regular file is a complete, ungrouped target here. Retention
         // rules still need the full set of versions before filtering.
         (rule.keep || !m.is_file() || m.blocks() * 512 >= s.min)
             && (!check_age
-                || now.saturating_sub(crate::walk::nanos(m)).max(0) as u64 / 1_000_000_000 >= s.age)
+                || now.saturating_sub(crate::walk::nanos(m)).max(0) as u64 / 1_000_000_000
+                    >= minimum)
             && (!sessions
                 || now.saturating_sub(crate::walk::nanos(m)) / 1_000_000_000 >= s.stale as i64)
     });
