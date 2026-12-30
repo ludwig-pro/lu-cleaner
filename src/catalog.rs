@@ -202,8 +202,15 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     // Measurement includes each target's own mtime. Keep mixed groups
     // intact, even if a newer member might fail during measurement.
     // Apply this only after retention and nested-target selection.
-    if s.age > 0 {
-        let recent = |mt| now.saturating_sub(mt).max(0) as u64 / 1_000_000_000 < s.age;
+    // Without strong evidence, a moderate recommendation requires a
+    // positive age at least as large as stale_after (see Item::finish).
+    let minimum = if s.recommended_only && e.risk == Risk::Moderate && !e.recommended {
+        s.age.max(s.stale).max(1)
+    } else {
+        s.age
+    };
+    if minimum > 0 {
+        let recent = |mt| now.saturating_sub(mt).max(0) as u64 / 1_000_000_000 < minimum;
         if e.mode == "group" {
             if paths.iter().all(|&(_, mt)| recent(mt)) {
                 return Vec::new();
@@ -262,7 +269,7 @@ fn catalog_filters_fixed_risk_and_preserves_manual_choices() {
             method: method.into(),
             ..Default::default()
         };
-        !candidates(&rule, s, &guard, crate::now()).is_empty()
+        !candidates(&rule, s, &guard, crate::now() + 15 * 86_400_000_000_000).is_empty()
     };
     assert!(discovered(&settings, Risk::Moderate, "delete"));
     assert!(!discovered(&settings, Risk::Caution, "delete"));
@@ -326,6 +333,49 @@ fn age_filter_preserves_groups_and_version_retention() {
     assert_eq!(find(&rule)[0].first(), boundary);
     rule.keep_latest = 1;
     assert_eq!(find(&rule)[0].first(), boundary);
+}
+
+#[test]
+fn smart_age_respects_catalog_evidence_and_manual_selection() {
+    use clap::Parser;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let home = tempfile::tempdir().unwrap();
+    let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan", "--smart"]);
+    let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    let guard = Guard::new(&s).unwrap();
+    let now = 1_600_000_000_u64;
+    let path = s.home.join("data");
+    fs::create_dir(&path).unwrap();
+    fs::File::open(&path)
+        .unwrap()
+        .set_modified(UNIX_EPOCH + Duration::from_secs(now))
+        .unwrap();
+    let mut rule = Entry {
+        id: "example".into(),
+        category: "langs".into(),
+        mode: "group".into(),
+        paths: vec!["~/data".into()],
+        risk: Risk::Moderate,
+        ..Default::default()
+    };
+    let count = |rule: &Entry, s: &Settings, age: u64| {
+        candidates(rule, s, &guard, (now + age) as i64 * 1_000_000_000).len()
+    };
+    s.stale = 60;
+    assert_eq!(count(&rule, &s, 59), 0);
+    assert_eq!(count(&rule, &s, 60), 1);
+    s.age = 90;
+    assert_eq!(count(&rule, &s, 60), 0);
+    s.age = 0;
+    s.stale = 0;
+    assert_eq!(count(&rule, &s, 0), 0);
+    assert_eq!(count(&rule, &s, 1), 1);
+    rule.recommended = true;
+    assert_eq!(count(&rule, &s, 0), 1);
+    rule.recommended = false;
+    s.recommended_only = false;
+    assert_eq!(count(&rule, &s, 0), 1);
 }
 
 pub fn minimum(kind: &str) -> u64 {
