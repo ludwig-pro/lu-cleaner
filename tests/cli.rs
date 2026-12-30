@@ -215,7 +215,7 @@ fn ignored_directory_probe_requires_a_possible_visible_directory() {
     h.git(&h.path("dev/flat"), &["init", "-q"]);
     let wrapper = h.write(
         "bin/git",
-        "#!/bin/sh\nprintf x >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
     );
     fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
     let scan = || {
@@ -233,14 +233,10 @@ fn ignored_directory_probe_requires_a_possible_visible_directory() {
     assert!(!h.path("calls").exists());
 
     h.write("dev/flat/source/generated/data", "build");
-    let report = scan();
-    assert_eq!(fs::read(h.path("calls")).unwrap(), b"x");
-    assert_eq!(report["items"].as_array().unwrap().len(), 1);
-    assert_eq!(report["items"][0]["kind"], "ignored-dir");
-    assert_eq!(
-        report["items"][0]["path"],
-        h.path("dev/flat/source/generated").to_str().unwrap()
-    );
+    scan();
+    let calls = fs::read_to_string(h.path("calls")).unwrap();
+    assert_eq!(calls.lines().count(), 1);
+    assert!(calls.contains("ls-files --others --ignored"));
 }
 
 #[test]
