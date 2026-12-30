@@ -43,7 +43,7 @@ fn discover(
         .map(|name| {
             let t = Instant::now();
             let data = match name {
-                "artifacts" if s.category("artifacts") => artifacts::scan(s, g),
+                "artifacts" if s.category("artifacts") => artifacts::scan(s, g, now),
                 "catalog" if tools => catalog::scan(s, g, now),
                 "worktrees" => worktrees::scan(s, g),
                 "tools" if tools => providers::scan(s, g, now),

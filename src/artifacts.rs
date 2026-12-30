@@ -674,7 +674,7 @@ impl Search {
     }
 }
 
-pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
+pub fn scan(s: &Settings, guard: &Guard, now: i64) -> Vec<Item> {
     if !s.kinds.is_empty() && !s.kinds.iter().any(|k| k == "artifacts" || known(k, &s.cfg)) {
         return vec![];
     }
@@ -742,10 +742,18 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     // only a subset of projects needs an activity timestamp.
     items.retain(|it| s.kind(&it.kind, &it.provider));
     let projects: HashSet<_> = items.iter().filter_map(|it| it.project.clone()).collect();
+    // Every artifact in a project shares this lower bound on its activity.
+    // The smart picker still shows recent items for manual selection.
+    let minimum = if s.recommended_only {
+        s.age.max(Item::MIN_RECOMMENDED_ARTIFACT_AGE)
+    } else {
+        s.age
+    };
+    let cutoff = source_cutoff(now, minimum);
     let activity: HashMap<_, _> = projects
         .into_par_iter()
         .map(|p| {
-            let newest = source_time(&p, &seen, guard);
+            let newest = source_time(&p, &seen, guard, cutoff);
             (p, newest)
         })
         .collect();
@@ -756,7 +764,16 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     }
     items
 }
-fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
+
+fn source_cutoff(now: i64, minimum_seconds: u64) -> i64 {
+    if minimum_seconds == 0 {
+        return i64::MAX;
+    }
+    // A very large requested duration may not fit in i64 nanoseconds.
+    (i128::from(now) - i128::from(minimum_seconds) * 1_000_000_000).max(0) as i64
+}
+
+fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard, cutoff: i64) -> i64 {
     let mut stack = vec![p.to_owned()];
     let mut newest = 0;
     let mut remaining = 10000;
@@ -771,7 +788,12 @@ fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
             remaining -= 1;
             let Ok(t) = e.file_type() else { continue };
             if t.is_file() {
-                newest = newest.max(e.metadata().map_or(0, |m| crate::walk::nanos(&m)))
+                newest = newest.max(e.metadata().map_or(0, |m| crate::walk::nanos(&m)));
+                // A later file can only make the project even more recent.
+                // Keep walking at equality: the age filter is inclusive.
+                if newest > cutoff {
+                    return newest;
+                }
             } else if t.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
                 let path = e.path();
                 if !skip.contains(&path) && !guard.skipped(&path) && guard.local_dir(&path) {
@@ -781,4 +803,38 @@ fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
         }
     }
     newest
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+    use crate::cli::Cli;
+    use clap::Parser;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn only_a_strictly_recent_source_can_end_the_walk() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let project = root.join("dev");
+        fs::create_dir_all(project.join("src")).unwrap();
+        for (name, seconds) in [("package.json", 100), ("src/newer.js", 200)] {
+            fs::File::create(project.join(name))
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+        }
+        let cli = Cli::parse_from(["lu-cleaner", "scan"]);
+        let s = Settings::new(&cli, root).unwrap();
+        let guard = Guard::new(&s).unwrap();
+        let skip = HashSet::new();
+        let second = 1_000_000_000;
+        let latest = |now, age| source_time(&project, &skip, &guard, source_cutoff(now, age));
+        // At the exact cutoff, keep looking for a newer file in a child.
+        assert_eq!(latest(101 * second, 1), 200 * second);
+        assert_eq!(latest(101 * second - 1, 1), 100 * second);
+        assert_eq!(latest(101 * second, 0), 200 * second);
+        assert_eq!(latest(101 * second, u64::MAX), 100 * second);
+        assert_eq!(latest(201 * second, 1), 200 * second);
+    }
 }
