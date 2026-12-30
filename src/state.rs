@@ -89,6 +89,28 @@ pub fn append(home: &Path, entry: &Value) -> Result<()> {
     f.write_all(&line)?;
     Ok(())
 }
+// Keep the original validated lines for newest-first output. A full export
+// otherwise holds every parsed object and another copy in the JSON envelope.
+struct HistoryRow(Box<str>);
+
+impl serde::Serialize for HistoryRow {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        // Reparse one row at a time to preserve pretty printing, key order
+        // and unknown fields without reopening a possibly rotated file.
+        let row: Value = serde_json::from_str(&self.0).map_err(serde::ser::Error::custom)?;
+        row.serialize(serializer)
+    }
+}
+
+#[derive(serde::Serialize)]
+struct History {
+    entries: std::collections::VecDeque<HistoryRow>,
+    freed: u64,
+    path: PathBuf,
+    total: usize,
+    trashed: u64,
+}
+
 pub fn history(home: &Path, c: &Cli, limit: usize) -> Result<()> {
     let dir = state(home);
     let p = dir.join("history.jsonl");
@@ -100,7 +122,8 @@ pub fn history(home: &Path, c: &Cli, limit: usize) -> Result<()> {
         }
         private(&dir)?;
         for l in BufReader::new(open(&path, false)?.take(MAX_HISTORY)).lines() {
-            let Ok(v) = serde_json::from_str::<Value>(&l?) else {
+            let line = l?;
+            let Ok(v) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
             if v["method"] == "trash" && v["status"] == "done" {
@@ -109,18 +132,23 @@ pub fn history(home: &Path, c: &Cli, limit: usize) -> Result<()> {
                 freed += v["freed"].as_u64().unwrap_or(0)
             }
             total += 1;
-            rows.push_front(v);
+            rows.push_front(HistoryRow(line.into_boxed_str()));
             if limit != 0 && rows.len() > limit {
                 rows.pop_back();
             }
         }
     }
     if c.json {
-        return crate::output(
-            &json!({"entries":rows,"freed":freed,"trashed":trashed,"total":total,"path":p}),
-        );
+        return crate::output(&History {
+            entries: rows,
+            freed,
+            path: p,
+            total,
+            trashed,
+        });
     }
-    for v in rows {
+    for row in rows {
+        let v: Value = serde_json::from_str(&row.0)?;
         let reason = v["message"]
             .as_str()
             .filter(|s| !s.is_empty())

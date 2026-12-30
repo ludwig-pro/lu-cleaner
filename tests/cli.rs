@@ -833,6 +833,43 @@ fn mac_cache_rejects_deep_changes() {
 }
 
 #[test]
+fn history_preserves_newest_first_output_and_counts_all_valid_rows() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let older = serde_json::json!({"name":"旧","freed":17,"extra":[true,null]});
+    let recent =
+        serde_json::json!({"name":"new","method":"trash","status":"done","size":9,"freed":99});
+    let prev = h.write(
+        ".local/state/lu-cleaner/history.previous.jsonl",
+        &format!("{older}\r\ninvalid\n"),
+    );
+    let path = h.write(
+        ".local/state/lu-cleaner/history.jsonl",
+        &format!("\n{recent}\n{{"),
+    );
+    for file in [&path, &prev] {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    for (limit, entries) in [("0", vec![&recent, &older]), ("1", vec![&recent])] {
+        let expected =
+            serde_json::json!({"entries": entries,"freed":17, "trashed":9,"total":2,"path":path});
+        let out = h.run(&["history", "--limit", limit, "--json"]);
+        assert!(out.status.success());
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!("{expected:#}\n")
+        );
+    }
+    let out = h.run(&["history", "--limit", "0"]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert!(lines[0].ends_with("new"));
+    assert!(lines[1].ends_with("旧"));
+    assert_eq!(lines[2], "2 entries · 17 B freed · 9 B trashed");
+}
+
+#[test]
 fn history_keeps_one_previous_file_and_ignores_invalid_lines() {
     let h = Home::new();
     h.project();
