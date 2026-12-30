@@ -190,6 +190,19 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         // removing both counts bytes twice and invalidates the second stamp.
         paths.retain(|(p, _)| !p.ancestors().skip(1).any(|a| selected.contains(a)));
     }
+    // Measurement includes each target's own mtime. Keep mixed groups
+    // intact, even if a newer member might fail during measurement.
+    // Apply this only after retention and nested-target selection.
+    if s.age > 0 {
+        let recent = |mt| now.saturating_sub(mt).max(0) as u64 / 1_000_000_000 < s.age;
+        if e.mode == "group" {
+            if paths.iter().all(|&(_, mt)| recent(mt)) {
+                return Vec::new();
+            }
+        } else {
+            paths.retain(|&(_, mt)| !recent(mt));
+        }
+    }
     let mut items: Vec<Item> = Vec::new();
     for (p, _) in paths {
         if e.mode == "group" && !items.is_empty() {
@@ -227,6 +240,47 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         .flat_map_iter(|e| candidates(e, s, g, now))
         .collect()
 }
+
+#[test]
+fn age_filter_preserves_groups_and_version_retention() {
+    use clap::Parser;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let home = tempfile::tempdir().unwrap();
+    let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan", "--older-than", "1d"]);
+    let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    s.cfg.keep_latest = 1;
+    let guard = Guard::new(&s).unwrap();
+    let now = 1_600_000_000_u64;
+    let mut rule = Entry {
+        id: "example".into(),
+        category: "ai".into(),
+        mode: "group".into(),
+        paths: vec!["~/data/*".into()],
+        ..Default::default()
+    };
+    let add = |name, age: u64| {
+        let path = s.home.join("data").join(name);
+        fs::create_dir_all(&path).unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(now - age))
+            .unwrap();
+        path
+    };
+    let find = |rule: &Entry| candidates(rule, &s, &guard, now as i64 * 1_000_000_000);
+    let recent = add("recent", 86399);
+    assert!(find(&rule).is_empty());
+    let boundary = add("boundary", 86400);
+    let mixed = find(&rule);
+    assert_eq!(mixed.len(), 1);
+    assert_eq!(mixed[0].targets().collect::<Vec<_>>(), [&recent, &boundary]);
+    rule.mode = "each".into();
+    assert_eq!(find(&rule)[0].first(), boundary);
+    rule.keep_latest = 1;
+    assert_eq!(find(&rule)[0].first(), boundary);
+}
+
 pub fn minimum(kind: &str) -> u64 {
     ENTRIES
         .iter()
