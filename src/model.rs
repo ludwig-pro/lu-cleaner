@@ -86,6 +86,8 @@ pub struct Item {
     pub require_force: bool,
 }
 impl Item {
+    pub const MIN_RECOMMENDED_ARTIFACT_AGE: u64 = 86_400;
+
     pub fn new(provider: &str, cat: &str, kind: &str, name: &str, p: PathBuf, risk: Risk) -> Self {
         Self {
             id: format!("{provider}:{kind}:{}", p.display()),
@@ -128,7 +130,7 @@ impl Item {
             && !self.veto
             && !self.require_force
             && self.warn.is_empty()
-            && (self.category != "artifacts" || age >= 86400)
+            && (self.category != "artifacts" || age >= Self::MIN_RECOMMENDED_ARTIFACT_AGE)
             && (self.strong
                 || (self.risk == Risk::Safe && self.size >= 1 << 20)
                 || (self.risk == Risk::Moderate && age >= s.stale && age > 0));
