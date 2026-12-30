@@ -10,7 +10,7 @@ use crate::{
     model::human,
     walk,
 };
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::{
@@ -46,7 +46,8 @@ const LARGE_FILE_NOTE: &str = "Check the contents and backups before removing th
 // enter the global top N. The heap root is the smallest, last path on ties.
 struct FilePreview {
     limit: usize,
-    bytes: u64,
+    // Keep an oversized total detectable even when the rows are discarded.
+    bytes: u128,
     count: usize,
     rows: BinaryHeap<(Reverse<u64>, PathBuf)>,
 }
@@ -261,7 +262,7 @@ impl Search<'_> {
                     let preview = tree
                         .preview
                         .get_or_insert_with(|| Box::new(FilePreview::new(limit)));
-                    preview.bytes += entry.alloc;
+                    preview.bytes += u128::from(entry.alloc);
                     preview.count += 1;
                     preview.keep(entry.alloc, &path);
                 } else {
@@ -367,15 +368,10 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
         settings: s,
         blocked,
         parents,
-        // JSON and snapshots consume the full inventory regardless of text flags.
+        // JSON needs every finding. Snapshots only need the totals by kind.
         file_limit: match cli.cmd {
             Some(crate::cli::Cmd::Scan {
-                save: None,
-                compare: None,
-                summary,
-                top,
-                all,
-                ..
+                summary, top, all, ..
             }) if !cli.json => {
                 if summary {
                     Some(0)
@@ -443,12 +439,15 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
         tree.merge(sub);
     }
     ensure!(!crate::cancelled(), "interrupted");
-    let large_file_totals = tree.preview.take().map(|preview| {
+    let large_file_totals = if let Some(preview) = tree.preview.take() {
+        let bytes = u64::try_from(preview.bytes).context("deep size overflow")?;
         for (Reverse(size), path) in preview.rows {
             tree.add("large-file", &path, size, LARGE_FILE_NOTE);
         }
-        (preview.bytes, preview.count)
-    });
+        Some((bytes, preview.count))
+    } else {
+        None
+    };
     mac::retain_leftovers(s, &included, &mut tree.findings);
     tree.findings.extend(
         mac::extra(s, &included)
@@ -476,6 +475,19 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
 }
 
 impl Inventory {
+    pub fn bytes_by_kind(&self) -> Result<BTreeMap<String, u64>> {
+        let mut kinds = BTreeMap::<String, u64>::new();
+        for f in &self.findings {
+            let bytes = kinds.entry(f.kind.clone()).or_default();
+            *bytes = bytes.checked_add(f.size).context("deep size overflow")?;
+        }
+        // The aggregate already includes the preview rows, even for --top 1.
+        if let Some((bytes, _)) = self.large_file_totals {
+            kinds.insert("large-file".into(), bytes);
+        }
+        Ok(kinds)
+    }
+
     pub fn display(&self, summary: bool, top: usize) {
         println!(
             "\nDeep scan · {} {} · review only · sizes may overlap",

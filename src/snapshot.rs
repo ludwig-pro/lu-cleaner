@@ -115,13 +115,6 @@ fn scope(s: &Settings, thresholds: Option<(u64, u64)>) -> Result<String> {
 impl Snapshot {
     fn capture(report: &Report, settings: &Settings, totals: &Value) -> Result<Self> {
         let inventory = report.deep.as_ref();
-        let mut kinds = Totals::new();
-        if let Some(inv) = inventory {
-            for f in &inv.findings {
-                let bytes = kinds.entry(f.kind.clone()).or_default();
-                *bytes = bytes.checked_add(f.size).context("deep size overflow")?;
-            }
-        }
         let current = Self {
             schema: SCHEMA,
             generated_at: Utc::now(),
@@ -131,7 +124,7 @@ impl Snapshot {
             )?,
             size: totals["size"].as_u64().context("missing scan total")?,
             by_category: Totals::deserialize(&totals["by_category"])?,
-            deep: inventory.map(|_| kinds),
+            deep: inventory.map(|i| i.bytes_by_kind()).transpose()?,
             partial: !report.errors.is_empty() || inventory.is_some_and(|i| i.unreadable > 0),
         };
         current.validate()?;
