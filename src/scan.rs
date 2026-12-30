@@ -61,6 +61,9 @@ fn discover(
     items.retain(|it| {
         s.category(&it.category)
             && s.kind(&it.kind, &it.provider)
+            // Artifact activity comes from project sources. Other categories
+            // may still need the newest timestamp from the measured tree.
+            && (it.category != "artifacts" || it.matches_age(s.age, now))
             && it.targets().all(|p| !g.protected(p))
     });
     items

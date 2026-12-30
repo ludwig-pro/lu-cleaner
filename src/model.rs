@@ -138,9 +138,12 @@ impl Item {
             && s.kind(&self.kind, &self.provider)
             && self.risk <= s.risk
             && (self.size >= s.min || self.method == "command")
-            && (s.age == 0
-                || (self.activity > 0
-                    && (now - self.activity).max(0) as u64 / 1_000_000_000 >= s.age))
+            && self.matches_age(s.age, now)
+    }
+
+    pub fn matches_age(&self, minimum: u64, now: i64) -> bool {
+        minimum == 0
+            || (self.activity > 0 && (now - self.activity).max(0) as u64 / 1_000_000_000 >= minimum)
     }
 }
 pub fn label(p: &Path) -> String {
