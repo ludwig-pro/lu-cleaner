@@ -323,18 +323,19 @@ impl Candidates {
     }
 }
 
-// Reserve the fallback's place until all roots have been walked. Ordering
+// For filtered scans, reserve a fallback slot while walking all roots. Ordering
 // matters if Git returns a path that also matches a more specific rule.
 enum Group {
     Rules(Candidates),
     Ignored(PathBuf),
+    Ready(Vec<Item>),
 }
 
 impl Group {
     fn choices(&self) -> &[(Item, Option<&'static Rule>)] {
         match self {
             Self::Rules(candidates) => &candidates.choices,
-            Self::Ignored(_) => &[],
+            Self::Ignored(_) | Self::Ready(_) => &[],
         }
     }
 }
@@ -547,7 +548,16 @@ fn discover(
             if parallel {
                 out.children.insert(dir.clone(), children);
             }
-            out.groups.push(Group::Ignored(dir));
+            if s.recommended_only || s.risk < Risk::Caution {
+                out.groups.push(Group::Ignored(dir));
+            } else {
+                // All fallbacks may be visible. Keep overlapping Git with
+                // discovery in other roots, as in the original walk.
+                let items = ignored_dirs(&dir, guard);
+                if !items.is_empty() {
+                    out.groups.push(Group::Ready(items));
+                }
+            }
         }
     }
     out
@@ -588,6 +598,7 @@ impl Search {
             .into_par_iter()
             .map(|g| match g {
                 Group::Rules(c) => c.resolve(states),
+                Group::Ready(items) => (items, None),
                 Group::Ignored(dir) => {
                     if projects.is_some_and(|paths| {
                         !dir.ancestors().any(|p| paths.contains(p))
