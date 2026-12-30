@@ -1,7 +1,7 @@
 //! Read-only acceleration for expensive home directories. Cleanup bypasses
 //! this cache and remeasures the current targets before acting.
 use crate::{
-    guard::key,
+    guard::{key, overlaps},
     model::{stamp, Stamp},
     walk::Stats,
 };
@@ -15,15 +15,37 @@ use std::{
     },
 };
 
-fn changed(changes: &BTreeSet<PathBuf>, p: &Path) -> bool {
-    // Fold once per cached path. Component order puts the first possible
-    // descendant immediately at or after the directory itself.
+enum Changes {
+    Events(BTreeSet<PathBuf>),
+    Roots(Vec<PathBuf>),
+}
+
+impl Changes {
+    fn new(events: BTreeSet<PathBuf>, rows: usize) -> Self {
+        // Avoid walking a large replay for just a handful of candidate rows.
+        if events.len() > rows.saturating_mul(32) {
+            return Self::Events(events);
+        }
+        // Replay already sorted the folded paths by component. A changed parent
+        // invalidates its entire subtree, so keep only disjoint roots for overlaps.
+        let mut roots: Vec<_> = events.into_iter().collect();
+        roots.dedup_by(|path, prev| path.starts_with(prev));
+        Self::Roots(roots)
+    }
+}
+
+fn changed(changes: &Changes, p: &Path) -> bool {
     let path = key(p);
-    path.ancestors().any(|a| changes.contains(a))
-        || changes
-            .range::<PathBuf, _>(&path..)
-            .next()
-            .is_some_and(|x| x.starts_with(&path))
+    match changes {
+        Changes::Roots(roots) => overlaps(roots, &path),
+        Changes::Events(events) => {
+            path.ancestors().any(|a| events.contains(a))
+                || events
+                    .range::<PathBuf, _>(&path..)
+                    .next()
+                    .is_some_and(|x| x.starts_with(&path))
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -34,7 +56,6 @@ struct Cache {
     rows: HashMap<PathBuf, (Stats, Stamp)>,
 }
 
-type Changes = BTreeSet<PathBuf>;
 type Wait = Box<dyn FnOnce() -> Option<Changes> + Send + Sync>;
 
 pub struct Lookup {
@@ -47,17 +68,22 @@ pub struct Lookup {
 // candidate waits for the (potentially much longer) history replay. The same
 // worker reads the file and validates the history, starting during discovery.
 fn prefetch(
-    load: impl FnOnce(mpsc::Sender<Cache>, &AtomicBool) -> Option<Changes> + Send + 'static,
+    load: impl FnOnce(mpsc::Sender<Cache>, &AtomicBool) -> Option<BTreeSet<PathBuf>> + Send + 'static,
 ) -> impl FnOnce() -> Option<Lookup> {
     let (send, ready) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let worker = std::thread::spawn(move || load(send, &flag));
     move || {
+        let cache = ready.recv().ok()?;
+        let rows = cache.rows.len();
         Some(Lookup {
-            cache: ready.recv().ok()?,
-            stop,
-            changes: LazyLock::new(Box::new(move || worker.join().ok().flatten())),
+            cache,
+            stop: stop.clone(),
+            changes: LazyLock::new(Box::new(move || {
+                let events = worker.join().ok()??;
+                (!stop.load(Ordering::Relaxed)).then(|| Changes::new(events, rows))
+            })),
         })
     }
 }
@@ -235,11 +261,52 @@ mod tests {
     }
 
     #[test]
+    fn change_roots_match_all_related_events() {
+        // A nested event could otherwise hide a changed ancestor from the
+        // predecessor check. Exercise every subset, including empty history.
+        let paths = [
+            "/Users/É",
+            "/users/e\u{301}/a",
+            "/Users/É/a/file",
+            "/Users/É/B",
+            "/Users/É-2",
+            "/Users/B/src",
+            "/Users/Ben",
+            "/",
+        ];
+        for mask in 0..1 << paths.len() {
+            let events: BTreeSet<_> = paths
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| mask & (1 << i) != 0)
+                .map(|(_, p)| key(Path::new(p)))
+                .collect();
+            let roots = Changes::new(events.clone(), 1);
+            let sparse = Changes::Events(events.clone());
+            for p in paths
+                .into_iter()
+                .chain(["/users", "/USERS/E\u{301}/z", "/Users/B", "/tmp"])
+            {
+                let path = Path::new(p);
+                let folded = key(path);
+                let expected = events
+                    .iter()
+                    .any(|e| folded.starts_with(e) || e.starts_with(&folded));
+                assert_eq!(changed(&roots, path), expected, "{p} with {events:?}");
+                assert_eq!(changed(&sparse, path), expected, "{p} with {events:?}");
+            }
+        }
+    }
+
+    #[test]
     fn invalidates_ancestors_and_descendants() {
-        let events = BTreeSet::from([
-            key(Path::new("/Users/É/src/lib/new")),
-            key(Path::new("/Users/B")),
-        ]);
+        let events = Changes::new(
+            BTreeSet::from([
+                key(Path::new("/Users/É/src/lib/new")),
+                key(Path::new("/Users/B")),
+            ]),
+            1,
+        );
         assert!(changed(&events, Path::new("/users/E\u{301}/src")));
         assert!(changed(&events, Path::new("/Users/B/dir")));
         assert!(!changed(&events, Path::new("/Users/É/src/library")));

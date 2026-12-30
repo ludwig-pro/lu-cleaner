@@ -80,10 +80,11 @@ fn compact(paths: &mut Vec<PathBuf>) {
     paths.sort_unstable();
     paths.dedup_by(|path, prev| path.starts_with(prev));
 }
-fn overlaps(boundaries: &[PathBuf], path: &Path) -> bool {
+/// Requires sorted, disjoint subtree roots.
+pub(crate) fn overlaps(boundaries: &[PathBuf], path: &Path) -> bool {
     let i = boundaries.partition_point(|p| p.as_path() < path);
     // The only possible ancestor is the previous boundary. The first
-    // boundary at or after path covers equality and protected descendants.
+    // boundary at or after path covers equality and descendants.
     (i > 0 && path.starts_with(&boundaries[i - 1]))
         || boundaries.get(i).is_some_and(|p| p.starts_with(path))
 }
