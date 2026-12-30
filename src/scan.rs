@@ -12,7 +12,12 @@ use anyhow::{ensure, Result};
 use rayon::prelude::*;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::{cmp::Reverse, collections::BTreeMap, time::Instant};
+use std::{
+    cmp::Reverse,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 #[derive(Serialize)]
 pub struct Report {
@@ -535,7 +540,7 @@ impl Report {
 // A full listing can retain every child until sorting finishes. Share the
 // canonical parent and keep the original OS name, including non-UTF-8 bytes.
 pub struct AnalysisEntry<'a> {
-    pub parent: &'a std::path::Path,
+    pub parent: &'a Path,
     pub name: Box<std::ffi::OsStr>,
     pub size: u64,
     pub files: u64,
@@ -544,23 +549,39 @@ pub struct AnalysisEntry<'a> {
 }
 
 impl<'a> AnalysisEntry<'a> {
-    fn child(parent: &'a std::path::Path, entry: std::fs::DirEntry, guard: &Guard) -> Option<Self> {
-        (!guard.skipped(&entry.path())).then(|| Self {
+    fn child(
+        parent: &'a Path,
+        entry: std::fs::DirEntry,
+        guard: &Guard,
+        path: &mut PathBuf,
+    ) -> Option<Self> {
+        let row = Self {
             parent,
             name: entry.file_name().into_boxed_os_str(),
             size: 0,
             files: 0,
             dir: false,
             unreadable: 0,
-        })
+        };
+        row.fill_path(path);
+        (!guard.skipped(path)).then_some(row)
     }
 
-    pub fn path(&self) -> std::path::PathBuf {
-        self.parent.join(self.name.as_ref())
+    // Reuse a buffer during discovery and on each measurement worker.
+    fn fill_path(&self, path: &mut PathBuf) {
+        path.clear();
+        path.push(self.parent);
+        path.push(self.name.as_ref());
     }
 
-    fn measure(&mut self) {
-        match walk::measure(&self.path()) {
+    pub fn path(&self) -> PathBuf {
+        let mut path = PathBuf::with_capacity(self.parent.as_os_str().len() + self.name.len() + 1);
+        self.fill_path(&mut path);
+        path
+    }
+
+    fn measure(&mut self, path: &Path) {
+        match walk::measure(path) {
             Ok(st) => {
                 self.size = st.size;
                 self.files = st.files;
@@ -611,11 +632,12 @@ fn largest_children<'a>(
     let (mut rows, total) = groups
         .par_bridge()
         .map(|group| {
+            let mut path = PathBuf::new();
             let mut rows = Vec::with_capacity(group.len());
             let mut sum = 0;
             for (i, child) in group {
-                if let Some(mut entry) = AnalysisEntry::child(parent, child, guard) {
-                    entry.measure();
+                if let Some(mut entry) = AnalysisEntry::child(parent, child, guard, &mut path) {
+                    entry.measure(&path);
                     sum += entry.size;
                     rows.push((i, entry));
                 }
@@ -662,10 +684,16 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
         let (entries, sum) = if wide {
             largest_children(&dir, children, &g, top)
         } else {
+            let mut path = PathBuf::new();
             let mut entries: Vec<_> = children
-                .filter_map(|e| AnalysisEntry::child(&dir, e, &g))
+                .filter_map(|e| AnalysisEntry::child(&dir, e, &g, &mut path))
                 .collect();
-            entries.par_iter_mut().for_each(AnalysisEntry::measure);
+            entries
+                .par_iter_mut()
+                .for_each_init(PathBuf::new, |path, entry| {
+                    entry.fill_path(path);
+                    entry.measure(path);
+                });
             entries.sort_by_key(|x| Reverse(x.size));
             let sum = entries.iter().map(|x| x.size).sum();
             (entries, sum)
