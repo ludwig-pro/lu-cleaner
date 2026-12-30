@@ -304,7 +304,7 @@ printf '%s\n' "$DEVICES"
     let root = h.path("Library/Developer/CoreSimulator/Devices");
     let device = root.join(id);
     fs::create_dir_all(root.join("other")).unwrap();
-    let scan = |state: &str| {
+    let scan = |state: &str, kinds: &[&str]| {
         let info = serde_json::json!({"devices": {"runtime": [{
             "name": "test phone", "udid": id, "state": state, "dataPath": device.join("data")
         }]}});
@@ -313,16 +313,22 @@ printf '%s\n' "$DEVICES"
             .env("PATH", h.path("bin"))
             .env("DEVICES", info.to_string())
             .args(["scan", "--json", "--min-size", "0", "-c", "simulators"])
+            .args(kinds)
             .output()
             .unwrap();
         assert!(out.status.success());
         serde_json::from_slice::<Value>(&out.stdout).unwrap()["items"].take()
     };
-    assert_eq!(scan("Shutdown"), serde_json::json!([]));
+    assert_eq!(scan("Shutdown", &[]), serde_json::json!([]));
     assert!(!h.path("calls").exists());
+    fs::create_dir_all(device.join("data/Library")).unwrap();
+    let files = ["-k", "ios-simulator-logs,ios-simulator-caches"];
+    assert_eq!(scan("Shutdown", &files), serde_json::json!([]));
+    assert!(!h.path("calls").exists());
+
     fs::create_dir_all(device.join("data/Library/Logs")).unwrap();
-    let live = scan("Booted");
-    let stopped = scan("Shutdown");
+    let live = scan("Booted", &[]);
+    let stopped = scan("Shutdown", &[]);
     for items in [&live, &stopped] {
         assert_eq!(items.as_array().unwrap().len(), 2);
     }
@@ -337,6 +343,36 @@ printf '%s\n' "$DEVICES"
         .iter()
         .all(|i| i["cleanable"] == true));
     assert_eq!(fs::read(h.path("calls")).unwrap(), b"xx");
+
+    fs::create_dir_all(device.join("data/Library/Caches")).unwrap();
+    for state in ["Shutdown", "Booted"] {
+        let items = scan(state, &files);
+        let rows = items.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row["cleanable"], state == "Shutdown");
+            if state == "Shutdown" {
+                assert_eq!(row["meta"]["udid"], id);
+            }
+        }
+    }
+    // Both paths share a single lookup per scan, with fresh state each time.
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxx");
+
+    // A verified sibling must not authorize logs for another device.
+    let other = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    fs::create_dir_all(root.join(other).join("data/Library/Logs")).unwrap();
+    let items = scan("Shutdown", &files);
+    let rows = items.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        if row["path"].as_str().unwrap().contains(other) {
+            assert_eq!(row["cleanable"], false);
+            assert!(row["meta"]["udid"].is_null());
+        } else {
+            assert_eq!(row["meta"]["udid"], id);
+        }
+    }
 }
 #[test]
 fn git_probes_are_batched_and_keep_literal_paths_distinct() {
