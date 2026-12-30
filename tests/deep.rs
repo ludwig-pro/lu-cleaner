@@ -196,6 +196,26 @@ fn duplicate_detection_compares_contents_and_ignores_aliases() {
 }
 
 #[test]
+fn wide_bundle_merges_hard_links_across_child_directories() {
+    use std::os::unix::fs::MetadataExt;
+
+    let h = Home::new();
+    let bundle = h.dir.join("dev/Demo.app");
+    let source = h.file("dev/Demo.app/first/asset", &[42; 8192]);
+    for i in 1..513 {
+        let dir = bundle.join(format!("资源-{i}\n"));
+        fs::create_dir(&dir).unwrap();
+        fs::hard_link(&source, dir.join("asset")).unwrap();
+    }
+    let report = h.scan(&["--deep", "--root", "dev"]);
+    assert_eq!(report["deep"]["files"], 513);
+    let rows = findings(&report);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(path(&rows[0]), bundle);
+    assert_eq!(rows[0]["size"], source.metadata().unwrap().blocks() * 512);
+}
+
+#[test]
 fn deep_respects_roots_exclusions_and_credentials() {
     let h = Home::new();
     h.file(

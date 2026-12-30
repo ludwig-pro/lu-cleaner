@@ -155,7 +155,11 @@ impl Search<'_> {
                     | "__pycache__"
             );
         let mut project = false;
-        let mut children = Vec::new();
+        // The Darwin bulk reader owns thread-local scratch space until the
+        // directory is exhausted. Queue just the UTF-8 names, separated by
+        // NUL (impossible in a filename), then recurse after entries returns.
+        let mut children = String::new();
+        let mut child_count = 0;
         // Normalize file names only in directories containing protected
         // entries. Roots are checked independently, including all ancestors.
         let check_children = self.parents.contains(&key(dir));
@@ -174,7 +178,9 @@ impl Search<'_> {
             }
             project |= !generated && !opaque && manifest(name);
             if entry.dir {
-                children.push(dir.join(os));
+                children.push_str(name);
+                children.push('\0');
+                child_count += 1;
                 return;
             }
             if entry.nlink <= 1
@@ -218,25 +224,39 @@ impl Search<'_> {
             }
         });
         tree.errors += result.unwrap_or(1);
-        let child = |p: &PathBuf| self.visit(p, dev, depth + 1, opaque, generated);
+        let child = |name: &str| self.visit(&dir.join(name), dev, depth + 1, opaque, generated);
         let mut has_large_child = false;
-        let mut absorb = |sub: Tree| {
-            has_large_child |= sub.size >= self.file_min;
-            tree.merge(sub);
-        };
-        if (depth < 3 && children.len() > 1) || (depth < 12 && children.len() >= 64) {
-            children
-                .par_iter()
+        if (depth < 3 && child_count > 1) || (depth < 12 && child_count >= 64) {
+            // Merge worker-local results as each branch completes. Compare
+            // each immediate child with the threshold before adding siblings.
+            let (descendants, large) = children
+                .par_split_terminator('\0')
                 .map(child)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .for_each(absorb);
+                .fold(
+                    || (Tree::default(), false),
+                    |(mut acc, mut large), sub| {
+                        large |= sub.size >= self.file_min;
+                        acc.merge(sub);
+                        (acc, large)
+                    },
+                )
+                .reduce(
+                    || (Tree::default(), false),
+                    |(mut left, a), (right, b)| {
+                        left.merge(right);
+                        (left, a || b)
+                    },
+                );
+            has_large_child = large;
+            tree.merge(descendants);
         } else {
-            for p in &children {
+            for name in children.split_terminator('\0') {
                 if crate::cancelled() {
                     break;
                 }
-                absorb(child(p));
+                let sub = child(name);
+                has_large_child |= sub.size >= self.file_min;
+                tree.merge(sub);
             }
         }
         if tree.size > 0 && tree.size >= self.settings.min {
