@@ -325,6 +325,13 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
     // A later cutoff is conservative. The report still applies the exact
     // filter at scan start after inspecting any borderline checkouts.
     let now = crate::now();
+    // Worktrees start at moderate risk and never carry a strong
+    // recommendation. They must be stale and at least one second old.
+    let minimum = if s.recommended_only {
+        s.age.max(s.stale).max(1)
+    } else {
+        s.age
+    };
     mains
         .into_par_iter()
         .flat_map(|main| {
@@ -335,7 +342,7 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
                 .filter(move |p| p != main && !g.protected(p) && real_dir(p))
                 .filter_map(move |p| {
                     // Missing activity falls back to tree sizing in Item::finish.
-                    if s.age != 0 && recent(activity(&p), now, s.age) {
+                    if minimum != 0 && recent(activity(&p), now, minimum) {
                         return None;
                     }
                     inspect(&p, main, layouts.get(&p), registration.main_head.as_deref()).ok()
