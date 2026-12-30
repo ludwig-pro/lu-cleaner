@@ -106,6 +106,19 @@ impl Item {
     pub fn targets(&self) -> impl Iterator<Item = &PathBuf> {
         self.path.iter().chain(&self.paths)
     }
+    fn target_freed(&self, index: usize) -> u64 {
+        self.stats.get(index).map_or(self.freed, |s| s.freed)
+    }
+    // Only additive when the caller has ruled out overlapping targets.
+    pub fn disjoint_freed(&self) -> u64 {
+        if self.targets().next().is_none() {
+            return self.freed;
+        }
+        self.targets()
+            .enumerate()
+            .map(|(i, _)| self.target_freed(i))
+            .sum()
+    }
     pub fn first(&self) -> &Path {
         self.targets().next().map_or(Path::new(""), |p| p.as_path())
     }
@@ -195,10 +208,11 @@ fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -
             continue;
         }
         for (i, p) in it.targets().enumerate() {
-            let size = it
-                .stats
-                .get(i)
-                .map_or(bytes, |x| if allocated { x.size } else { x.freed });
+            let size = if allocated {
+                it.stats.get(i).map_or(it.size, |s| s.size)
+            } else {
+                it.target_freed(i)
+            };
             paths.push((p.as_path(), size));
         }
     }
