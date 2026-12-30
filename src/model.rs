@@ -115,6 +115,9 @@ impl Item {
     pub fn can_recommend(risk: Risk, veto: bool) -> bool {
         risk <= Risk::Moderate && !veto
     }
+    pub fn eligible_for_recommendation(&self) -> bool {
+        self.cleanable && Self::can_recommend(self.risk, self.veto) && !self.require_force
+    }
     pub fn finish(&mut self, s: &Settings, now: i64) {
         if self.activity <= 0 && self.category != "artifacts" {
             self.activity = self.stats.iter().map(|x| x.newest).max().unwrap_or(0)
@@ -126,9 +129,7 @@ impl Item {
             0
         };
         self.age_days = age / 86400;
-        self.recommended = self.cleanable
-            && Self::can_recommend(self.risk, self.veto)
-            && !self.require_force
+        self.recommended = self.eligible_for_recommendation()
             && self.warn.is_empty()
             && (self.category != "artifacts" || age >= 86400)
             && (self.strong

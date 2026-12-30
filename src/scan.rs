@@ -62,6 +62,9 @@ fn discover(
         s.category(&it.category)
             && s.kind(&it.kind, &it.provider)
             && it.targets().all(|p| !g.protected(p))
+            // Measurement and process checks can only disqualify an item.
+            // Keep manual choices available in the smart picker.
+            && (!s.recommended_only || it.eligible_for_recommendation())
     });
     items
 }
