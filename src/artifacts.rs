@@ -372,14 +372,24 @@ fn discover(
         let mut markers = HashSet::new();
         let mut dirs = Vec::new();
         let mut activity = 0;
-        for e in entries.flatten() {
+        // The ignored-directory fallback only accepts paths whose first
+        // component is visible. An incomplete listing must still ask Git.
+        let mut may_have_ignored_dirs = false;
+        for entry in entries {
             if crate::cancelled() {
                 return out;
             }
-            let Ok(t) = e.file_type() else { continue };
-            let Ok(n) = e.file_name().into_string() else {
+            let Ok((e, t)) = entry.and_then(|e| e.file_type().map(|t| (e, t))) else {
+                may_have_ignored_dirs = true;
                 continue;
             };
+            let Ok(n) = e.file_name().into_string() else {
+                may_have_ignored_dirs = true;
+                continue;
+            };
+            if !t.is_file() && !n.starts_with('.') {
+                may_have_ignored_dirs = true;
+            }
             if t.is_symlink() {
                 continue;
             }
@@ -475,7 +485,11 @@ fn discover(
                 out.extend(search);
             }
         }
-        if repo.as_ref() == Some(&dir) && !extra && s.kind("ignored-dir", "artifacts") {
+        if may_have_ignored_dirs
+            && repo.as_ref() == Some(&dir)
+            && !extra
+            && s.kind("ignored-dir", "artifacts")
+        {
             if let Ok(ignored) = git(
                 &dir,
                 &[
