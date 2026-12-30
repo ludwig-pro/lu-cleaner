@@ -395,3 +395,44 @@ fn shared_package_links_are_only_charged_once_to_the_parent() {
     assert_eq!(project["size"], expected);
     assert!(!findings(&report).iter().any(|f| f["kind"] == "duplicate"));
 }
+
+#[test]
+fn bounded_text_preserves_file_totals_and_path_ties_across_subtrees() {
+    let h = Home::new();
+    for dir in ["z", "a", "m"] {
+        for name in ["last", "first"] {
+            h.file(&format!("dev/{dir}/{name}"), b"small");
+        }
+    }
+    h.file("dev/z/bigger", &[4; 65536]);
+    let text = |flags: &[&str]| {
+        let args = [&["scan", "--deep", "--root", "dev"][..], flags].concat();
+        let output = h.run(&args);
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        stdout.split_once("Deep scan").unwrap().1.to_owned()
+    };
+    let full = text(&["--all"]);
+    assert_eq!(full, text(&["--top", "0"]));
+    let limited = text(&["--top", "2"]);
+    let summary = text(&["--summary"]);
+    let total = full
+        .lines()
+        .find(|line| line.starts_with("large-file "))
+        .unwrap();
+    assert!(total.ends_with("7 findings"));
+    assert!(limited.contains(total));
+    assert!(summary.contains(total));
+    assert!(!summary.contains("dev/"));
+    assert!(limited.contains("… 5 more (--all)"));
+    assert!(limited.find("dev/z/bigger").unwrap() < limited.find("dev/a/first").unwrap());
+    assert!(!limited.contains("dev/a/last"));
+    let json = h.scan(&["--deep", "--root", "dev", "--summary", "--top", "2"]);
+    assert_eq!(
+        findings(&json)
+            .iter()
+            .filter(|row| row["kind"] == "large-file")
+            .count(),
+        7
+    );
+}
