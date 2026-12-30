@@ -111,6 +111,13 @@ enum Input {
     },
 }
 
+struct Search {
+    text: Vec<Option<String>>,
+    hits: Vec<usize>,
+    category: Option<usize>,
+    needle: String,
+}
+
 struct Picker<'a> {
     items: &'a [Item],
     groups: Vec<Group<'a>>,
@@ -129,7 +136,7 @@ struct Picker<'a> {
     input: Input,
     details: bool,
     query: String,
-    search: Option<Vec<String>>,
+    search: Option<Search>,
     matches: Vec<&'a Item>,
 }
 
@@ -216,28 +223,52 @@ impl<'a> Picker<'a> {
             self.matches.extend(self.items);
             return;
         }
-        // Most sessions never search. Build the index only on first input.
-        let search = self.search.get_or_insert_with(|| {
-            self.items
-                .iter()
-                .map(|x| {
+        let needle = self.query.to_lowercase();
+        let search = self.search.get_or_insert_with(|| Search {
+            text: vec![None; self.items.len()],
+            hits: Vec::new(),
+            category: None,
+            needle: String::new(),
+        });
+
+        // Compare folded strings: adding a character can change how a
+        // previous one lowercases (e.g. Greek final sigma).
+        if search.category == self.category
+            && !search.needle.is_empty()
+            && needle.starts_with(&search.needle)
+        {
+            search.hits.retain(|&i| {
+                search.text[i]
+                    .as_ref()
+                    .is_some_and(|text| text.contains(&needle))
+            });
+        } else {
+            search.category = self.category;
+            let category = self.category.map(|i| self.groups[i].id);
+            search.hits.clear();
+            for (i, item) in self.items.iter().enumerate() {
+                if category.is_some_and(|id| id != item.category) {
+                    continue;
+                }
+                // A category search only needs text for that group's rows.
+                let text = search.text[i].get_or_insert_with(|| {
                     format!(
                         "{} {} {} {}",
-                        x.name,
-                        x.kind,
-                        x.category,
-                        x.first().display()
+                        item.name,
+                        item.kind,
+                        item.category,
+                        item.first().display()
                     )
                     .to_lowercase()
-                })
-                .collect()
-        });
-        let needle = self.query.to_lowercase();
-        let category = self.category.map(|i| self.groups[i].id);
+                });
+                if text.contains(&needle) {
+                    search.hits.push(i);
+                }
+            }
+        }
+        search.needle = needle;
         self.matches
-            .extend(self.items.iter().zip(search).filter_map(|(x, q)| {
-                (category.is_none_or(|id| id == x.category) && q.contains(&needle)).then_some(x)
-            }));
+            .extend(search.hits.iter().map(|&i| &self.items[i]));
     }
 
     fn select_recommended(&mut self) {
