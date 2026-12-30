@@ -5,9 +5,9 @@ use rayon::prelude::*;
 use std::{
     collections::HashMap,
     fs, io,
-    os::unix::fs::MetadataExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Path, PathBuf},
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
     time::Instant,
 };
 
@@ -222,7 +222,18 @@ pub(crate) fn entries(
     Ok(errors)
 }
 
-fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io::Result<()> {
+// Small directories queue paths directly.
+// For wide listings, queue bounded batches of raw names with one shared parent.
+const BATCH: usize = 64;
+
+enum Pending {
+    Dir(PathBuf),
+    Batch(Arc<PathBuf>, Vec<u8>),
+}
+
+fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<Pending>) -> io::Result<()> {
+    let mut queued: usize = 0;
+    let mut parent = None;
     // Detect bare repositories like SwiftPM's mirrors using the entries already
     // read for this directory. The cleanup guard checks again before removal.
     let (mut head, mut objects, mut refs) = (false, false, false);
@@ -239,7 +250,24 @@ fn read_dir(dir: &Path, dev: u64, acc: &mut Acc, stack: &mut Vec<PathBuf>) -> io
             head = true
         }
         if e.dir && !e.cloud {
-            stack.push(dir.join(name))
+            if queued < BATCH {
+                stack.push(Pending::Dir(dir.join(name)));
+            } else {
+                if queued.is_multiple_of(BATCH) {
+                    let parent = parent.get_or_insert_with(|| Arc::new(dir.to_owned()));
+                    stack.push(Pending::Batch(
+                        Arc::clone(parent),
+                        Vec::with_capacity(BATCH * 12),
+                    ));
+                }
+                let Some(Pending::Batch(_, names)) = stack.last_mut() else {
+                    unreachable!()
+                };
+                // NUL cannot occur in a Unix filename, even a non-UTF-8 one.
+                names.extend_from_slice(name.as_bytes());
+                names.push(0);
+            }
+            queued += 1;
         }
         acc.push(e);
     })?;
@@ -271,7 +299,7 @@ fn verified(path: &Path, before: Option<Stamp>, stats: Stats) -> Measurement {
 // splits per tree and keep a local accumulator for each batch.
 fn visit(
     progress: &crate::progress::Progress,
-    mut stack: Vec<PathBuf>,
+    mut stack: Vec<Pending>,
     dev: u64,
     budget: usize,
     nested: Option<&Nested>,
@@ -279,14 +307,36 @@ fn visit(
     let mut acc = Acc::default();
     while !stack.is_empty() && !crate::cancelled() {
         if budget > 1 && stack.len() > 1 {
-            let other = stack.split_off(stack.len() / 2);
+            // Before a split the stack contains siblings from just one
+            // listing. Count its first 64 direct paths as one full batch,
+            // so that both sides receive comparable numbers of directories.
+            let midpoint = if matches!(stack.first(), Some(Pending::Dir(_)))
+                && matches!(stack.last(), Some(Pending::Batch(..)))
+            {
+                BATCH + (stack.len() - BATCH - 1) / 2
+            } else {
+                stack.len() / 2
+            };
+            let other = stack.split_off(midpoint);
             let (left, right) = rayon::join(
                 || visit(progress, stack, dev, budget / 2, nested),
                 || visit(progress, other, dev, budget / 2, nested),
             );
             return acc.join(left).join(right);
         }
-        let dir = stack.pop().unwrap();
+        let dir = match stack.pop().unwrap() {
+            Pending::Dir(dir) => dir,
+            Pending::Batch(parent, names) => {
+                // Expand only this batch after the directory reader returns.
+                stack.extend(
+                    names
+                        .split(|&b| b == 0)
+                        .filter(|n| !n.is_empty())
+                        .map(|n| Pending::Dir(parent.join(std::ffi::OsStr::from_bytes(n)))),
+                );
+                continue;
+            }
+        };
         progress.directory(&dir);
         if let Some(slot) = nested.and_then(|targets| targets.get(&dir)) {
             // The parent already charged the directory entry. For the child,
@@ -299,7 +349,13 @@ fn visit(
                 acc.stat.errors += 1;
                 continue;
             }
-            let subtree = visit(progress, vec![dir.clone()], dev, split_budget(), None);
+            let subtree = visit(
+                progress,
+                vec![Pending::Dir(dir.clone())],
+                dev,
+                split_budget(),
+                None,
+            );
             let mut root = Acc::default();
             root.push(Entry::from(&m));
             root.stat.merge(subtree.finish());
@@ -333,7 +389,7 @@ fn measure_from(
     if m.is_dir() && !dataless(m) {
         a = a.join(visit(
             progress,
-            vec![path.to_owned()],
+            vec![Pending::Dir(path.to_owned())],
             m.dev(),
             split_budget(),
             nested,
@@ -450,12 +506,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let tree = tmp.path().join("tree");
         let base = tree.join("a/b/c/d/e/f/wide");
-        for i in 0..64 {
+        for i in 0..193 {
             let p = base.join(i.to_string());
             fs::create_dir_all(&p).unwrap();
             fs::write(p.join("file"), b"content").unwrap();
         }
-        fs::hard_link(base.join("0/file"), base.join("63/alias")).unwrap();
+        fs::hard_link(base.join("0/file"), base.join("192/alias")).unwrap();
         fs::hard_link(base.join("1/file"), tmp.path().join("outside")).unwrap();
         std::os::unix::fs::symlink(".", base.join("3/cycle")).unwrap();
         fs::write(base.join("4/.git"), b"gitdir: elsewhere").unwrap();
@@ -471,10 +527,33 @@ mod tests {
                 .install(|| measure(&tree).unwrap())
         };
         let expected = run(1);
-        assert_eq!(expected.files, 667);
+        assert_eq!(expected.files, 796);
         assert!(expected.checkout && expected.shared);
         for n in [2, 4, 8] {
             assert_eq!(run(n), expected);
+        }
+    }
+
+    #[test]
+    fn wide_directory_preserves_nested_targets_and_raw_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("tree");
+        let mut paths = vec![root.clone()];
+        for i in 0..135 {
+            let name = format!("データ-{i}\n").into_bytes();
+            #[cfg(target_os = "linux")]
+            let name = [name, vec![0xfe]].concat();
+            let dir = root.join(std::ffi::OsStr::from_bytes(&name));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("data"), b"content").unwrap();
+            paths.push(dir);
+        }
+        let result = measure_all(paths.clone(), &Default::default(), |_, _| None);
+        let all = result[&root].as_ref().unwrap().0;
+        assert_eq!((all.files, all.dirs, all.errors), (135, 136, 0));
+        for dir in &paths[1..] {
+            let child = result[dir].as_ref().unwrap().0;
+            assert_eq!(child, measure(dir).unwrap());
         }
     }
 
