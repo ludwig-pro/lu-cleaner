@@ -87,6 +87,7 @@ struct Group<'a> {
     title: &'static str,
     items: Vec<&'a Item>,
     size: u64,
+    view_only: bool,
     selected: usize,
     selected_size: u64,
 }
@@ -146,10 +147,12 @@ impl<'a> Picker<'a> {
         for (id, title) in CATEGORIES {
             let group: Vec<_> = items.iter().filter(|x| x.category == id).collect();
             if !group.is_empty() {
+                let mut cleanable = group.iter().copied().filter(|x| x.cleanable).peekable();
                 groups.push(Group {
                     id,
                     title,
-                    size: total(group.iter().copied().filter(|x| x.cleanable)),
+                    view_only: cleanable.peek().is_none(),
+                    size: total(cleanable),
                     items: group,
                     selected: 0,
                     selected_size: 0,
