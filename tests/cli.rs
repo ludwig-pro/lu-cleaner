@@ -712,6 +712,73 @@ fn worktree_recheck_preserves_branch() {
     h.git(&main, &["rev-parse", "--verify", "refs/heads/side"]);
 }
 #[test]
+fn worktree_age_checks_the_directory_and_git_file_before_inspection() {
+    use std::{
+        os::unix::fs::PermissionsExt,
+        time::{Duration, UNIX_EPOCH},
+    };
+
+    let h = Home::new();
+    h.write("dev/main/readme", "first");
+    let main = h.path("dev/main");
+    h.git(&main, &["init", "-q", "-b", "main"]);
+    h.git(&main, &["add", "readme"]);
+    h.git(&main, &["commit", "-qm", "initial"]);
+    let old = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    for branch in ["stale", "new-git", "new-dir"] {
+        let path = h.path(&format!("outside/{branch}"));
+        h.git(
+            &main,
+            &["worktree", "add", "-qb", branch, path.to_str().unwrap()],
+        );
+        h.git(&path, &["branch", "--set-upstream-to", "main"]);
+        if branch != "new-dir" {
+            fs::File::open(&path).unwrap().set_modified(old).unwrap();
+        }
+        if branch != "new-git" {
+            fs::File::open(path.join(".git"))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+    }
+    let wrapper = h.write(
+        "bin/git",
+        r#"#!/bin/sh
+case "$PWD" in
+    "$HOME/outside/new-"*) echo "$PWD" >> "$HOME/inspected" ;;
+esac
+PATH="$REAL_PATH" exec git "$@"
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args([
+            "scan",
+            "-c",
+            "worktrees",
+            "--min-size",
+            "0",
+            "--older-than",
+            "1d",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!h.path("inspected").exists());
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["items"].as_array().unwrap().len(), 1);
+    assert_eq!(r["items"][0]["meta"]["branch"], "stale");
+    let smart = h.json(&["scan", "-c", "worktrees", "--min-size", "0", "--smart"]);
+    assert_eq!(smart["items"], r["items"]);
+    let all = h.json(&["scan", "-c", "worktrees", "--min-size", "0"]);
+    assert_eq!(all["items"].as_array().unwrap().len(), 3);
+}
+#[test]
 fn linked_checkouts_keep_independent_branch_upstream_and_lock_state() {
     let h = Home::new();
     h.write("dev/main/readme", "first");
