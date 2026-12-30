@@ -217,6 +217,26 @@ fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -
             paths.push((p.as_path(), size));
         }
     }
+    // At the same component depth only equal paths can overlap. Keep
+    // the first measurement of each path, just as the stable sort does.
+    // Keep sorting short lists and deep trees, where hashing every
+    // component can cost more than comparing the first few.
+    if paths.len() >= 8 {
+        let depth = paths[paths.len() - 1].0.components().count();
+        if depth <= 24
+            && paths
+                .iter()
+                .all(|(path, _)| path.components().count() == depth)
+        {
+            let mut seen = std::collections::HashSet::with_capacity(paths.len());
+            for &(path, size) in &paths {
+                if seen.insert(path) {
+                    sum += size;
+                }
+            }
+            return (sum, seen.len() == paths.len());
+        }
+    }
     // Path sorts by component. Descendants immediately follow their parent,
     // and a stable sort keeps the first measurement of each identical path.
     paths.sort_by_key(|&(path, _)| path);
@@ -231,6 +251,53 @@ fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -
         }
     }
     (sum, disjoint)
+}
+
+#[test]
+fn same_depth_totals_respect_path_equality_and_target_stats() {
+    let group = Item {
+        paths: (0..8)
+            .map(|i| PathBuf::from(format!("/dev/{i}/cache")))
+            .collect(),
+        stats: (1..=8)
+            .map(|n| Stats {
+                size: n + 1,
+                freed: n,
+                ..Stats::default()
+            })
+            .collect(),
+        ..Item::default()
+    };
+    let command = Item {
+        size: 11,
+        freed: 3,
+        ..Item::default()
+    };
+    let flat = [&group, &command];
+    assert_eq!(total_and_disjoint(flat.into_iter()), (39, true));
+    assert_eq!(observed(flat.into_iter()), 55);
+
+    let alias = Item {
+        path: Some("/dev//0/./cache/".into()),
+        size: 30,
+        freed: 21,
+        ..Item::default()
+    };
+    let first = [&alias, &group, &command];
+    let last = [&group, &command, &alias];
+    assert_eq!(total_and_disjoint(first.into_iter()), (59, false));
+    assert_eq!(total_and_disjoint(last.into_iter()), (39, false));
+    assert_eq!(observed(first.into_iter()), 83);
+    assert_eq!(observed(last.into_iter()), 55);
+
+    let parent = Item {
+        path: Some("/dev/0".into()),
+        ..alias
+    };
+    assert_eq!(
+        total_and_disjoint([&group, &command, &parent].into_iter()),
+        (59, false)
+    );
 }
 
 #[test]
