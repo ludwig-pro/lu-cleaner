@@ -142,6 +142,39 @@ fn links_count_allocated_blocks_once_and_do_not_escape() {
     assert!(p.exists());
     assert_eq!(h.json(&["history"])["total"], 0)
 }
+
+#[test]
+fn artifact_age_uses_source_activity_before_sizing() {
+    let h = Home::new();
+    h.project();
+    let manifest = h.write("dev/stale/package.json", "{}");
+    h.write("dev/stale/node_modules/pkg/rebuilt.js", "new output");
+    fs::File::open(manifest)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+        .unwrap();
+    for (age, count) in [("1d", 1), ("0", 2)] {
+        let out = h.run(&[
+            "artifacts",
+            "--older-than",
+            age,
+            "--min-size",
+            "0",
+            "--verbose",
+            "--json",
+        ]);
+        assert!(out.status.success());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let items = report["items"].as_array().unwrap();
+        assert_eq!(items.len(), count);
+        assert!(items
+            .iter()
+            .any(|it| it["path"] == h.path("dev/stale/node_modules").to_str().unwrap()));
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert!(log.contains(&format!("trees={count} ")), "{log}");
+    }
+}
+
 #[test]
 fn cleanup_and_history_only_touch_the_named_artifact() {
     let h = Home::new();
