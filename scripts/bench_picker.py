@@ -79,21 +79,21 @@ def measure(binary, home, args, mode="fast"):
         status = child.wait(timeout=30)
         assert status == (130 if mode == "cancel" else 0), data[-300:]
         assert mode == "fast" or sent
-        restored = termios.tcgetattr(slave)
         if mode == "cancel":
             assert sent and not pending and not ready
-            # Darwin can set PENDIN when restoring canonical mode. Exercise
-            # the next line without flushing or masking any terminal flags.
-            if restored != original:
-                print(f"{mode} after exit {status}: lflag delta {original[3] ^ restored[3]:#x}")
-            context = f"{mode} {child.args!r} exited {status}, attrs {restored!r}"
-            os.write(master, b"fresh")
-            assert not select.select([slave], [], [], 0)[0], f"early input: {context}"
-            os.write(master, b"\n")
-            assert select.select([slave], [], [], 10)[0], f"no canonical line: {context}"
-            line = os.read(slave, 8192)
-            assert line == b"fresh\n", f"unexpected input {line!r}: {context}"
-            restored = termios.tcgetattr(slave)
+        # Darwin can set PENDIN on normal exit as well as Ctrl-C. Exercise
+        # the next line without flushing input or masking any terminal flags.
+        restored = termios.tcgetattr(slave)
+        if restored != original:
+            print(f"{mode} after exit {status}: lflag delta {original[3] ^ restored[3]:#x}")
+        context = f"{mode} {child.args!r} exited {status}, attrs {restored!r}"
+        os.write(master, b"fresh")
+        assert not select.select([slave], [], [], 0)[0], f"early input: {context}"
+        os.write(master, b"\n")
+        assert select.select([slave], [], [], 10)[0], f"no canonical line: {context}"
+        line = os.read(slave, 8192)
+        assert line == b"fresh\n", f"unexpected input {line!r}: {context}"
+        restored = termios.tcgetattr(slave)
         assert restored == original, (
             f"{mode} {child.args!r} exited {status}, expected {original!r}, got {restored!r}"
         )
