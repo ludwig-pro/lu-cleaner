@@ -132,7 +132,20 @@ pub(super) fn classify(path: &Path, home: &Path) -> Option<(&'static str, &'stat
     None
 }
 
-// Check each component in order, never looking through a link or cloud stub.
+// Refresh the inventory boundaries for each validation pass. Only a
+// boundary at the path itself or one of its ancestors blocks inspection.
+fn boundaries(s: &Settings) -> Option<HashSet<PathBuf>> {
+    let guard = Guard::new(s).ok()?;
+    Some(
+        guard
+            .inventory_boundaries()
+            .map(crate::guard::key)
+            .collect(),
+    )
+}
+
+// A simulator scan often checks only the asset root. Use the guard
+// directly there, without allocating an index for a single lookup.
 fn local(path: &Path, guard: &Guard) -> bool {
     let normalized = crate::guard::key(path);
     if !path.is_absolute()
@@ -142,6 +155,19 @@ fn local(path: &Path, guard: &Guard) -> bool {
     {
         return false;
     }
+    local_components(path)
+}
+
+fn local_leftover(path: &Path, blocked: &HashSet<PathBuf>) -> bool {
+    path.is_absolute()
+        && !crate::guard::key(path)
+            .ancestors()
+            .any(|p| blocked.contains(p))
+        && local_components(path)
+}
+
+// Check each component in order, never looking through a link or cloud stub.
+fn local_components(path: &Path) -> bool {
     let mut p = PathBuf::new();
     path.components().all(|part| {
         if !matches!(part, Component::RootDir | Component::Normal(_)) {
@@ -181,7 +207,11 @@ pub(super) fn retain_leftovers(s: &Settings, roots: &[PathBuf], findings: &mut V
     if !findings.iter().any(|f| f.kind == "app-leftover") {
         return;
     }
-    let guard = Guard::new(s).ok();
+    let blocked = if cfg!(target_os = "macos") {
+        boundaries(s)
+    } else {
+        None
+    };
     let mut checked = HashMap::new();
     let mut healthy = None;
     findings.retain(|f| {
@@ -196,8 +226,10 @@ pub(super) fn retain_leftovers(s: &Settings, roots: &[PathBuf], findings: &mut V
         else {
             return false;
         };
-        let Some(guard) = &guard else { return false };
-        if !cfg!(target_os = "macos") || crate::cancelled() || !in_scope(&f.path, roots) {
+        let Some(blocked) = &blocked else {
+            return false;
+        };
+        if crate::cancelled() || !in_scope(&f.path, roots) {
             return false;
         }
         *checked.entry(id.to_owned()).or_insert_with(|| {
@@ -205,7 +237,7 @@ pub(super) fn retain_leftovers(s: &Settings, roots: &[PathBuf], findings: &mut V
                 .iter()
                 .all(|dir| {
                     let p = s.home.join(dir).join(id);
-                    in_scope(&p, roots) && local(&p, guard) && old_folder(&p)
+                    in_scope(&p, roots) && local_leftover(&p, blocked) && old_folder(&p)
                 })
                 && *healthy.get_or_insert_with(|| {
                     matches_in_spotlight("com.apple.finder").is_some_and(|n| n > 0)
@@ -378,6 +410,51 @@ mod tests {
         assert_eq!(hit.size, 8_000_000_000);
         data["sizeBytes"] = json!(-1);
         assert!(runtime_image(&data).is_none());
+    }
+
+    #[test]
+    fn inventory_boundaries_preserve_ancestor_checks_and_local_validation() {
+        use clap::Parser;
+        use std::{
+            ffi::OsStr,
+            fs,
+            os::unix::{ffi::OsStrExt, fs::symlink},
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan", "--deep"]);
+        let mut s = Settings::new(&cli, home.clone()).unwrap();
+        let caches = home.join("Library/Caches");
+        let blocked = caches.join("Example");
+        let allowed = caches.join("Example-2");
+        fs::create_dir_all(blocked.join("sub")).unwrap();
+        fs::create_dir_all(&allowed).unwrap();
+        symlink(&allowed, caches.join("alias")).unwrap();
+        s.exclude.push(caches.join("EXAMPLE"));
+        s.protect.push(caches.join("Café"));
+        s.protect.push(caches.join(OsStr::from_bytes(b"bad-\xff")));
+        let paths = boundaries(&s).unwrap();
+        let guard = Guard::new(&s).unwrap();
+        for path in [
+            &caches,
+            &allowed,
+            &blocked,
+            &blocked.join("sub"),
+            &caches.join("alias"),
+            &caches.join("missing"),
+        ] {
+            assert_eq!(local(path, &guard), local_leftover(path, &paths));
+        }
+        assert!(local_leftover(&caches, &paths));
+        assert!(local_leftover(&allowed, &paths));
+        assert!(!local_leftover(&blocked, &paths));
+        assert!(!local_leftover(&blocked.join("sub"), &paths));
+        assert!(!local_leftover(&caches.join("alias"), &paths));
+        assert!(!local_leftover(&caches.join("missing"), &paths));
+        assert!(!local_leftover(Path::new("Library/Caches"), &paths));
+        assert!(paths.contains(&crate::guard::key(&caches.join("CAFE\u{301}"))));
+        assert!(paths.contains(&crate::guard::key(&caches.join("bad-\u{fffd}"))));
     }
 
     #[test]
