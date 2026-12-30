@@ -87,6 +87,7 @@ pub fn known(k: &str, _cfg: &Config) -> bool {
         .iter()
         .any(|r| k == r.kind || (!r.alt_kind.is_empty() && k == r.alt_kind))
 }
+#[cfg(test)]
 fn any(pats: &[String], names: &HashSet<String>) -> bool {
     pats.iter().any(|pat| {
         names.contains(pat)
@@ -110,15 +111,103 @@ pub fn has_marker(p: &Path, markers: &[String]) -> bool {
         })
     })
 }
-fn names(dir: &Path) -> HashSet<String> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| !t.is_symlink()))
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect()
+fn content_matcher(patterns: &[String]) -> impl Fn(&str) -> bool + '_ {
+    let globs: Vec<_> = patterns
+        .iter()
+        .filter(|p| p.contains(['*', '?', '[']))
+        .filter_map(|p| MarkerPattern::new(p))
+        .collect();
+    move |name| patterns.iter().any(|p| p == name) || globs.iter().any(|pat| pat.matches(name))
 }
+
+#[derive(Debug, PartialEq)]
+enum Evidence {
+    Missing,
+    Weak,
+    Sufficient,
+}
+
+fn evidence(dir: &Path, rule: &Rule, in_repo: bool) -> Evidence {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Evidence::Missing;
+    };
+    let content = content_matcher(&rule.content);
+    let strong = (!in_repo && !rule.strong.is_empty()).then(|| content_matcher(&rule.strong));
+    let mut found = false;
+    let mut sufficient = strong.is_none();
+    // A strong marker can precede the required content or satisfy both checks.
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let required = !found && content(&name);
+        let confirms = !sufficient && strong.as_ref().is_some_and(|matches| matches(&name));
+        if (required || confirms) && entry.file_type().is_ok_and(|t| !t.is_symlink()) {
+            found |= required;
+            sufficient |= confirms;
+            if found && sufficient {
+                return Evidence::Sufficient;
+            }
+        }
+    }
+    if found {
+        Evidence::Weak
+    } else {
+        Evidence::Missing
+    }
+}
+
+#[test]
+fn content_patterns_match_the_original_set_lookup() {
+    for patterns in RULES.iter().flat_map(|rule| [&rule.content, &rule.strong]) {
+        let matches = content_matcher(patterns);
+        for pat in patterns {
+            for name in [
+                pat.clone(),
+                pat.replace('*', ""),
+                pat.replace('*', "試験"),
+                format!("{pat}.bak"),
+            ] {
+                assert_eq!(
+                    matches(&name),
+                    any(patterns, &HashSet::from([name.clone()])),
+                    "{name:?} against {patterns:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn content_and_strong_evidence_are_independent() {
+    use std::os::unix::fs::symlink;
+    let rule = RULES.iter().find(|r| r.kind == "dist").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assert_eq!(
+        evidence(&dir.join("absent"), rule, false),
+        Evidence::Missing
+    );
+    fs::write(dir.join("notes"), "").unwrap();
+    symlink("notes", dir.join("link.map")).unwrap();
+    #[cfg(target_os = "linux")]
+    {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        fs::write(dir.join(OsStr::from_bytes(b"\xff.map")), "").unwrap();
+    }
+    assert_eq!(evidence(dir, rule, false), Evidence::Missing);
+    fs::create_dir(dir.join(".vite")).unwrap();
+    assert_eq!(evidence(dir, rule, false), Evidence::Missing);
+    fs::write(dir.join("bundle.js"), "").unwrap();
+    assert_eq!(evidence(dir, rule, false), Evidence::Sufficient);
+    fs::remove_dir(dir.join(".vite")).unwrap();
+    assert_eq!(evidence(dir, rule, false), Evidence::Weak);
+    assert_eq!(evidence(dir, rule, true), Evidence::Sufficient);
+    fs::remove_file(dir.join("bundle.js")).unwrap();
+    fs::write(dir.join("bundle.map"), "").unwrap();
+    assert_eq!(evidence(dir, rule, false), Evidence::Sufficient);
+}
+
 fn valid_tag(p: &Path) -> bool {
     let mut tag = [0u8; 43];
     let f = p.join("CACHEDIR.TAG");
@@ -200,28 +289,37 @@ static MARKERS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         ])
         .collect()
 });
-struct MarkerPattern {
-    prefix: &'static str,
-    suffix: &'static str,
+struct MarkerPattern<'a> {
+    prefix: &'a str,
+    suffix: &'a str,
     pattern: glob::Pattern,
 }
-static MARKER_PATTERNS: LazyLock<Vec<MarkerPattern>> = LazyLock::new(|| {
+
+impl<'a> MarkerPattern<'a> {
+    fn new(m: &'a str) -> Option<Self> {
+        // Avoid walking every character of a long filename for e.g. *.xcodeproj.
+        // More complex patterns still go through the full matcher.
+        let (prefix, suffix) = m
+            .split_once('*')
+            .filter(|(p, s)| !p.contains(['?', '[']) && !s.contains(['*', '?', '[']))
+            .unwrap_or(("", ""));
+        Some(Self {
+            prefix,
+            suffix,
+            pattern: glob::Pattern::new(m).ok()?,
+        })
+    }
+
+    fn matches(&self, name: &str) -> bool {
+        name.starts_with(self.prefix) && name.ends_with(self.suffix) && self.pattern.matches(name)
+    }
+}
+
+static MARKER_PATTERNS: LazyLock<Vec<MarkerPattern<'static>>> = LazyLock::new(|| {
     MARKERS
         .iter()
         .filter(|m| m.contains(['*', '?', '[']))
-        .map(|m| {
-            // Avoid walking every character of a long filename for e.g. *.xcodeproj.
-            // More complex patterns still go through the full matcher.
-            let (prefix, suffix) = m
-                .split_once('*')
-                .filter(|(p, s)| !p.contains(['?', '[']) && !s.contains(['*', '?', '[']))
-                .unwrap_or(("", ""));
-            MarkerPattern {
-                prefix,
-                suffix,
-                pattern: glob::Pattern::new(m).expect("built-in marker"),
-            }
-        })
+        .map(|m| MarkerPattern::new(m).expect("built-in marker"))
         .collect()
 });
 
@@ -230,7 +328,7 @@ fn record_markers(found: &mut HashSet<&'static str>, name: &str) {
         found.insert(key);
     }
     for pat in MARKER_PATTERNS.iter() {
-        if name.starts_with(pat.prefix) && name.ends_with(pat.suffix) && pat.pattern.matches(name) {
+        if pat.matches(name) {
             found.insert(pat.pattern.as_str());
         }
     }
@@ -387,14 +485,14 @@ impl Candidates {
                     {
                         continue;
                     }
-                    let content = names(it.first());
-                    if !any(&rule.content, &content) {
-                        continue;
-                    }
-                    if it.git.is_none() && !rule.strong.is_empty() && !any(&rule.strong, &content) {
-                        it.risk = Risk::Caution;
-                        it.warn = "weak evidence of generated output".into();
-                        it.veto = true;
+                    match evidence(it.first(), rule, it.git.is_some()) {
+                        Evidence::Missing => continue,
+                        Evidence::Sufficient => (),
+                        Evidence::Weak => {
+                            it.risk = Risk::Caution;
+                            it.warn = "weak evidence of generated output".into();
+                            it.veto = true;
+                        }
                     }
                 }
             }
