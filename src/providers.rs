@@ -341,17 +341,24 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         },
         || inventory.then(|| simulators(s, g)),
     );
+    let mut verified = None;
     for item in &mut items {
         if matches!(
             item.kind.as_str(),
             "ios-simulator-attachments" | "ios-simulator-logs" | "ios-simulator-caches"
         ) {
-            if let Some(device) = devices
-                .get_or_insert_with(|| simulators(s, g))
-                .iter()
-                .find(|d| d.cleanable && item.first().starts_with(d.first()))
-            {
-                item.meta.insert("udid".into(), label(device.first()));
+            // All device roots are siblings. Match whole path components
+            // against verified devices once per ancestor, not once per device.
+            let roots = verified.get_or_insert_with(|| {
+                devices
+                    .get_or_insert_with(|| simulators(s, g))
+                    .iter()
+                    .filter(|device| device.cleanable)
+                    .map(|device| device.first().to_owned())
+                    .collect::<HashSet<_>>()
+            });
+            if let Some(device) = item.first().ancestors().find(|p| roots.contains(*p)) {
+                item.meta.insert("udid".into(), label(device));
             } else {
                 item.report("simulator state unavailable or device running")
             }

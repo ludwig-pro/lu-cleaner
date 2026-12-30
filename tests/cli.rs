@@ -286,6 +286,21 @@ printf '%s\n' "$DEVICES"
     }
     // Both paths share a single lookup per scan, with fresh state each time.
     assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxx");
+
+    // A verified sibling must not authorize logs for another device.
+    let other = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    fs::create_dir_all(root.join(other).join("data/Library/Logs")).unwrap();
+    let items = scan("Shutdown", &files);
+    let rows = items.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        if row["path"].as_str().unwrap().contains(other) {
+            assert_eq!(row["cleanable"], false);
+            assert!(row["meta"]["udid"].is_null());
+        } else {
+            assert_eq!(row["meta"]["udid"], id);
+        }
+    }
 }
 #[test]
 fn git_probes_are_batched_and_keep_literal_paths_distinct() {
