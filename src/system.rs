@@ -274,7 +274,7 @@ impl Processes {
         &self,
         it: &crate::model::Item,
         running: impl Fn(&str) -> bool,
-        used: impl Fn(&Path) -> bool,
+        mut used: impl FnMut(&Path) -> bool,
     ) -> Option<String> {
         if !self.valid {
             return Some("process list unavailable".into());
@@ -289,7 +289,7 @@ impl Processes {
     }
 
     // Reuse the snapshot only inside a scan. For each cleanup operation
-    // read the live process list and do one direct lookup.
+    // read the live process list again, including for grouped targets.
     pub fn index(&self) -> impl Fn(&crate::model::Item) -> Option<String> + '_ {
         let running: HashSet<_> = self.names.iter().map(|n| n.to_ascii_lowercase()).collect();
         let mut used = HashSet::new();
@@ -311,14 +311,30 @@ impl Processes {
     }
 
     pub fn busy_reason(&self, it: &crate::model::Item) -> Option<String> {
+        let paths = || self.cwd.iter().chain(&self.exe);
+        let mut first = true;
+        let mut sorted = None;
         self.check(
             it,
             |n| self.names.iter().any(|name| name.eq_ignore_ascii_case(n)),
             |p| {
-                self.cwd
-                    .iter()
-                    .chain(&self.exe)
-                    .any(|path| path.starts_with(p))
+                // Check the first target directly. Only index a large group
+                // if we still need to check the remaining paths.
+                if it.paths.len() < 64
+                    || it.project.is_some()
+                    || !p.is_absolute()
+                    || std::mem::take(&mut first)
+                {
+                    return paths().any(|path| path.starts_with(p));
+                }
+                let index = sorted.get_or_insert_with(|| {
+                    let mut index: Vec<_> = paths().map(PathBuf::as_path).collect();
+                    index.sort_unstable();
+                    index
+                });
+                // Path order groups descendants immediately after their parent.
+                let i = index.partition_point(|path| *path < p);
+                index.get(i).is_some_and(|path| path.starts_with(p))
             },
         )
     }
@@ -367,4 +383,38 @@ fn scan_process_index_matches_fresh_lookups() {
         unavailable.index()(&Item::default()).as_deref(),
         Some("process list unavailable")
     );
+}
+
+#[test]
+fn fresh_process_checks_cover_large_groups_at_the_threshold() {
+    use crate::model::Item;
+    let processes = Processes {
+        valid: true,
+        names: vec!["Editor".into()],
+        cwd: vec!["/dev/project/./src".into(), "/dev/project-old".into()],
+        exe: vec!["/tools/editor".into()],
+    };
+    for count in [63, 64, 65] {
+        let mut item = Item {
+            paths: vec!["/dev/pro".into(); count],
+            ..Default::default()
+        };
+        assert_eq!(processes.busy_reason(&item), None);
+        for target in ["/dev/project", "/dev/project/src", "/tools/editor"] {
+            item.paths[count - 1] = target.into();
+            assert_eq!(
+                processes.busy_reason(&item).as_deref(),
+                Some("a process is using this directory or project")
+            );
+        }
+        item.process_guard = vec!["editor".into()];
+        assert_eq!(
+            processes.busy_reason(&item).as_deref(),
+            Some("editor is running")
+        );
+        assert_eq!(
+            Processes::default().busy_reason(&item).as_deref(),
+            Some("process list unavailable")
+        );
+    }
 }
