@@ -322,7 +322,7 @@ impl Picker<'_> {
             l.add(Good, &format!("{} selected", group.selected));
             l.add(Muted, "  ·  ");
             l.add(Plain, &format!("{} estimated", human(group.selected_size)));
-        } else if group.items.iter().all(|x| !x.cleanable) {
+        } else if group.view_only {
             l.add(Warning, "View only");
         } else {
             l.add(Muted, "Nothing selected here");

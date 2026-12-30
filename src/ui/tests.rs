@@ -94,6 +94,45 @@ fn dashboard_has_adjacent_headings_and_live_preview() {
 }
 
 #[test]
+fn preview_distinguishes_read_only_from_zero_reclaimable_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let mut report = Report {
+        items: vec![
+            Item::new(
+                "android",
+                "android",
+                "test",
+                "device",
+                dir.path().join("device"),
+                Risk::Never,
+            ),
+            Item::new(
+                "android",
+                "android",
+                "test",
+                "image",
+                dir.path().join("image"),
+                Risk::Safe,
+            ),
+        ],
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    for enabled in [false, true] {
+        report.items[1].cleanable = enabled;
+        let picker = Picker::new(&cli, &settings, &report);
+        assert_eq!(picker.groups[0].size, 0);
+        let screen = lines(&picker, 120, 36).join("\n");
+        assert_eq!(screen.contains("Nothing selected here"), enabled);
+        assert_eq!(screen.contains("View only"), !enabled);
+    }
+}
+
+#[test]
 fn smart_filter_and_review_keep_a_global_deduplicated_selection() {
     with_picker(&[], |p| {
         assert!(p.selection.items.is_empty());
