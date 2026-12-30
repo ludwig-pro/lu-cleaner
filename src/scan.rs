@@ -29,6 +29,7 @@ fn discover(
     s: &Settings,
     g: &Guard,
     now: i64,
+    artifact_age: u64,
     timing: &mut BTreeMap<&'static str, u64>,
 ) -> Vec<Item> {
     let tools = s.cats.is_empty()
@@ -64,6 +65,9 @@ fn discover(
         it.risk <= s.risk
             && s.category(&it.category)
             && s.kind(&it.kind, &it.provider)
+            // Artifact activity comes from project sources. Other categories
+            // may still need the newest timestamp from the measured tree.
+            && (it.category != "artifacts" || it.matches_age(artifact_age, now))
             && it.targets().all(|p| !g.protected(p))
     });
     items
@@ -87,7 +91,13 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
     // Docker reports engine usage directly. Do not hold up local sizing
     // while an independent CLI waits for the daemon.
     let local = || {
-        let items = discover(s, &g, now, &mut timing);
+        // The smart picker still shows recent artifacts for manual selection.
+        let artifact_age = if s.smart && !c.picker() {
+            s.age.max(Item::MIN_RECOMMENDED_ARTIFACT_AGE)
+        } else {
+            s.age
+        };
+        let items = discover(s, &g, now, artifact_age, &mut timing);
         let paths = items.iter().flat_map(|it| it.targets().cloned()).collect();
         #[cfg(target_os = "macos")]
         let cache = replay.and_then(|ready| ready());
