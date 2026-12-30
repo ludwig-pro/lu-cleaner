@@ -462,9 +462,18 @@ mod tests {
         changing.lock().unwrap();
         assert!(reporter.save(Fault::CleanupFailed).is_none());
         drop(changing);
-        let panic = reporter.save(Fault::Panic).unwrap();
+        // A parallel test can spawn a child that inherits a locked descriptor
+        // until exec. Wait out that previous lock before expecting a save to
+        // succeed. The contended case above must still return immediately.
+        let save_uncontended = |fault| {
+            let previous = consent_lock(&dir).unwrap();
+            previous.lock().unwrap();
+            previous.unlock().unwrap();
+            reporter.save(fault).unwrap()
+        };
+        let panic = save_uncontended(Fault::Panic);
         assert_eq!(panic["message"], "internal_panic");
-        let report = reporter.save(Fault::CleanupFailed).unwrap();
+        let report = save_uncontended(Fault::CleanupFailed);
         let id = report["event_id"].as_str().unwrap();
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
