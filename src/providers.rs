@@ -26,6 +26,12 @@ struct Source {
     keep: bool,
     process: &'static str,
 }
+impl Source {
+    fn veto(&self) -> bool {
+        self.keep || matches!(self.kind, "android-gradle-dist" | "android-system-image")
+    }
+}
+
 macro_rules! sources {
     ($($provider:literal $cat:literal $process:literal { $($kind:literal $risk:ident $keep:literal $path:literal;)* })*)=>{
         &[$($(Source{provider:$provider,cat:$cat,kind:$kind,risk:Risk::$risk,keep:$keep,process:$process,path:$path},)*)*]
@@ -227,7 +233,7 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
             if rule.risk == Risk::Never {
                 it.report("inspect in the owning application")
             }
-            if rule.keep || matches!(rule.kind, "android-gradle-dist" | "android-system-image") {
+            if rule.veto() {
                 it.veto = true;
                 it.warn =
                     "verify installed versions and project dependencies before removing".into();
@@ -339,6 +345,9 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             // collect checks every target against the guard before measurement.
             let mut items: Vec<_> = SOURCES
                 .par_iter()
+                // In the smart picker, manual choices still need to be visible.
+                // For recommendation-only scans, reject ineligible sources before globbing.
+                .filter(|r| !s.recommended_only || Item::can_recommend(r.risk, r.veto()))
                 .flat_map_iter(|r| candidates(r, s, &pins, now))
                 .collect();
             crate::android::devices(s, g, &mut items);
@@ -424,5 +433,42 @@ mod tests {
         for item in &items {
             assert_eq!(procs.busy_reason(item).as_deref(), Some("go is running"));
         }
+    }
+
+    #[test]
+    fn smart_discovery_keeps_manual_choices_only_in_the_picker() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "--smart", "--min-size", "0"]);
+        let mut settings = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        for dir in [
+            "Library/Caches/go-build",
+            "go/pkg/mod",
+            "Downloads",
+            ".gradle/wrapper/dists/gradle-8",
+        ] {
+            fs::create_dir_all(settings.home.join(dir)).unwrap();
+        }
+        fs::write(settings.home.join("Downloads/archive.zip"), "data").unwrap();
+        let guard = Guard::new(&settings).unwrap();
+        let kinds = |s: &Settings| {
+            let mut kinds: Vec<_> = scan(s, &guard, crate::now())
+                .into_iter()
+                .map(|item| item.kind)
+                .collect();
+            kinds.sort();
+            kinds
+        };
+        // Inspect the discovery output directly, before final recommendation checks.
+        assert_eq!(kinds(&settings), ["go-build-cache", "go-module-cache"]);
+        settings.recommended_only = false;
+        assert_eq!(
+            kinds(&settings),
+            [
+                "android-gradle-dist",
+                "downloads-archives",
+                "go-build-cache",
+                "go-module-cache",
+            ]
+        );
     }
 }

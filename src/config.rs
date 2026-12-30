@@ -218,6 +218,7 @@ pub struct Settings {
     pub stale: u64,
     pub trash: bool,
     pub smart: bool,
+    pub recommended_only: bool,
     pub eco: bool,
     pub workers: usize,
 }
@@ -375,8 +376,9 @@ impl Settings {
         let age = amount(cli.older_than.as_deref().unwrap_or("0"), true)?;
         let stale = amount(&cfg.stale_after, true)?;
         let trash = cli.trash.unwrap_or(cfg.use_trash);
+        let picker = cli.picker();
         Ok(Self {
-            progress: crate::progress::Progress::new(cli.picker()),
+            progress: crate::progress::Progress::new(picker),
             home,
             cfg,
             roots,
@@ -395,6 +397,7 @@ impl Settings {
             stale,
             trash,
             smart,
+            recommended_only: smart && !picker,
             eco,
             workers,
         })
