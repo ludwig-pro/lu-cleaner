@@ -76,7 +76,11 @@ fn discover(
 pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
     let start = Instant::now();
     let now = crate::now();
-    let g = Guard::new(s)?;
+    let g = if matches!(c.cmd, Some(Cmd::Scan { deep: true, .. })) || c.cleaning() || c.picker() {
+        Guard::new(s)?
+    } else {
+        Guard::for_scan(s)?
+    };
     let mut timing = BTreeMap::new();
     // Start replay before discovery. The initial handoff only waits for
     // the on-disk index. Each possible cache hit waits for validation
@@ -562,7 +566,7 @@ impl Serialize for AnalysisEntry {
 }
 
 pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Result<()> {
-    let g = Guard::new(s)?;
+    let g = Guard::for_scan(s)?;
     let mut dir = root.canonicalize()?;
     loop {
         ensure!(
