@@ -194,6 +194,39 @@ fn extending_a_query_can_change_a_previous_lowercase_character() {
 }
 
 #[test]
+fn broad_search_prefix_never_truncates_later_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let report = Report {
+        items: (0..1025)
+            .map(|i| {
+                Item::new(
+                    "artifacts",
+                    "artifacts",
+                    "test",
+                    "project",
+                    format!("project-{i}").into(),
+                    Risk::Safe,
+                )
+            })
+            .collect(),
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    let mut p = Picker::new(&cli, &settings, &report);
+    keys(&mut p, &[Char('/'), Char('p')]);
+    assert_eq!(p.visible().len(), 1025);
+    for c in "roject-1024".chars() {
+        keys(&mut p, &[Char(c)]);
+    }
+    assert_eq!(p.visible().len(), 1);
+    assert_eq!(p.visible()[0].first(), Path::new("project-1024"));
+}
+
+#[test]
 fn command_picker_and_confirmation_preserve_mode_and_note() {
     with_picker(&["artifacts", "--smart", "--dry-run"], |p| {
         assert!(!p.grouped());
