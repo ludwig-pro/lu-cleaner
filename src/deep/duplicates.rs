@@ -102,16 +102,48 @@ impl Candidate<'_> {
     }
 }
 
-pub(super) fn find(mut candidates: Vec<(PathBuf, u64)>, unreadable: &mut u64) -> Vec<Finding> {
+// Many files never need a second visit. Share their directory until we
+// know which logical lengths repeat, then expand only the matching groups.
+pub(super) enum Pending {
+    Full(PathBuf),
+    Shared(std::sync::Arc<PathBuf>, Box<str>),
+}
+
+impl Pending {
+    fn expand(&mut self) {
+        if let Self::Shared(parent, name) = self {
+            let mut path = PathBuf::with_capacity(parent.as_os_str().len() + name.len() + 1);
+            path.push(parent.as_path());
+            path.push(name.as_ref());
+            *self = Self::Full(path);
+        }
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Self::Full(path) => path,
+            Self::Shared(..) => unreachable!("expanded before comparing paths"),
+        }
+    }
+}
+
+pub(super) fn find(mut candidates: Vec<(Pending, u64)>, unreadable: &mut u64) -> Vec<Finding> {
     if candidates.len() < 2 || crate::cancelled() {
         return Vec::new();
     }
-    candidates.sort_unstable_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    candidates.sort_unstable_by_key(|c| c.1);
     let groups: Vec<_> = candidates
-        .par_chunk_by(|a, b| a.1 == b.1)
+        .par_chunk_by_mut(|a, b| a.1 == b.1)
         .filter(|g| g.len() > 1 && g[0].1 != 0)
         .map(|group| {
             let mut errors = 0;
+            for (pending, _) in group.iter_mut() {
+                if crate::cancelled() {
+                    return (Vec::new(), 0);
+                }
+                pending.expand();
+            }
+            group.sort_unstable_by(|a, b| a.0.path().cmp(b.0.path()));
             let hits = find_group(group, &mut errors);
             (hits, errors)
         })
@@ -124,13 +156,14 @@ pub(super) fn find(mut candidates: Vec<(PathBuf, u64)>, unreadable: &mut u64) ->
     out
 }
 
-fn find_group(group: &[(PathBuf, u64)], unreadable: &mut u64) -> Vec<Finding> {
+fn find_group(group: &[(Pending, u64)], unreadable: &mut u64) -> Vec<Finding> {
     let mut out = Vec::new();
     let len = group[0].1;
     // Alias paths are in lexical order. Probe only the first readable
     // alias for each inode, even when other inodes are sampled in parallel.
     let mut inodes = HashMap::<_, Vec<_>>::new();
-    for (path, _) in group {
+    for (pending, _) in group {
+        let path = pending.path();
         if crate::cancelled() {
             return out;
         }
@@ -258,6 +291,43 @@ fn refine<'a>(files: Vec<Candidate<'a>>, unreadable: &mut u64) -> Vec<Candidate<
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::symlink};
+
+    fn find(paths: Vec<(PathBuf, u64)>, errors: &mut u64) -> Vec<Finding> {
+        super::find(
+            paths
+                .into_iter()
+                .map(|(p, n)| (Pending::Full(p), n))
+                .collect(),
+            errors,
+        )
+    }
+
+    #[test]
+    fn restores_shared_paths_before_selecting_the_original() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let parent = std::sync::Arc::new(dir.join("nested"));
+        fs::create_dir(parent.as_path()).unwrap();
+        let first = parent.join("a");
+        let copy = dir.join("z");
+        fs::write(&first, b"abc").unwrap();
+        fs::hard_link(&first, parent.join("b")).unwrap();
+        fs::write(&copy, b"abc").unwrap();
+        let mut errors = 0;
+        let hits = super::find(
+            vec![
+                (Pending::Full(copy.clone()), 3),
+                (Pending::Shared(parent.clone(), "b".into()), 3),
+                (Pending::Shared(parent.clone(), "missing".into()), 6),
+                (Pending::Shared(parent, "a".into()), 3),
+            ],
+            &mut errors,
+        );
+        assert_eq!(errors, 0);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, copy);
+        assert!(hits[0].note.contains(first.to_str().unwrap()));
+    }
 
     #[test]
     fn reports_distinct_copies_only_and_ignores_links() {

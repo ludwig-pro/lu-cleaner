@@ -89,7 +89,7 @@ struct Tree {
     errors: u64,
     findings: Vec<Finding>,
     preview: Option<Box<FilePreview>>,
-    candidates: Vec<(PathBuf, u64)>,
+    candidates: Vec<(duplicates::Pending, u64)>,
     links: HashMap<(u64, u64), u64>,
 }
 
@@ -116,7 +116,12 @@ impl Tree {
             }
         }
         self.findings.extend(other.findings);
-        self.candidates.extend(other.candidates);
+        // The root and single-child branches can reuse the whole buffer.
+        if self.candidates.is_empty() {
+            self.candidates = other.candidates;
+        } else {
+            self.candidates.extend(other.candidates);
+        }
     }
 
     fn add(&mut self, kind: &str, path: &Path, size: u64, note: &str) {
@@ -206,6 +211,7 @@ impl Search<'_> {
                     | ".npm"
                     | "__pycache__"
             );
+        let mut candidate_dir = None;
         let mut project = false;
         // The Darwin bulk reader owns thread-local scratch space until the
         // directory is exhausted. Queue just the UTF-8 names, separated by
@@ -276,7 +282,15 @@ impl Search<'_> {
                 && !name.ends_with(".key")
                 && !name.ends_with(".pem")
             {
-                tree.candidates.push((path, entry.logical));
+                // Single candidates can keep the path we already built.
+                let pending = if tree.candidates.is_empty() {
+                    duplicates::Pending::Full(path)
+                } else {
+                    let parent =
+                        candidate_dir.get_or_insert_with(|| std::sync::Arc::new(dir.to_owned()));
+                    duplicates::Pending::Shared(parent.clone(), name.into())
+                };
+                tree.candidates.push((pending, entry.logical));
             }
         });
         tree.errors += result.unwrap_or(1);
