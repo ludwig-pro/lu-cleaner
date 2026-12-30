@@ -903,6 +903,9 @@ pub fn scan(s: &Settings, guard: &Guard, now: i64) -> Vec<Item> {
     items.sort_by(|a, b| a.first().cmp(b.first()));
     let mut seen = HashSet::new();
     items.retain(|it| seen.insert(it.first().to_owned()));
+    if s.recommended_only {
+        items.retain(Item::eligible_for_recommendation);
+    }
     // Keep all discovered artifacts out of source activity, even when
     // only a subset of projects needs an activity timestamp.
     items.retain(|it| it.risk <= s.risk && s.kind(&it.kind, &it.provider));
@@ -1001,5 +1004,31 @@ mod activity_tests {
         assert_eq!(latest(101 * second, 0), 200 * second);
         assert_eq!(latest(101 * second, u64::MAX), 100 * second);
         assert_eq!(latest(201 * second, 1), 200 * second);
+    }
+
+    #[test]
+    fn ineligible_venv_still_excluded_from_sibling_activity() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let project = root.join("dev/app");
+        // Use a visible name so the source walk would enter it without seen.
+        fs::create_dir_all(project.join("venv")).unwrap();
+        fs::File::create(project.join("venv/pyvenv.cfg")).unwrap();
+        fs::create_dir(project.join("node_modules")).unwrap();
+        fs::File::create(project.join("package.json"))
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(100))
+            .unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "--smart", "--risk", "caution"]);
+        let mut s = Settings::new(&cli, root).unwrap();
+        let guard = Guard::new(&s).unwrap();
+        let items = scan(&s, &guard, crate::now());
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "node_modules");
+        assert_eq!(items[0].activity, 100_000_000_000);
+
+        s.recommended_only = false;
+        let manual = scan(&s, &guard, crate::now());
+        assert!(manual.iter().any(|it| it.kind == "python-venv"));
     }
 }
