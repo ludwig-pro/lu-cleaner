@@ -586,6 +586,41 @@ esac
 }
 
 #[test]
+fn smart_sizes_only_artifacts_still_eligible_for_recommendation() {
+    let h = Home::new();
+    h.project();
+    h.write("dev/python/.venv/pyvenv.cfg", "home = /usr/bin");
+    h.write("dev/python/script.py", "");
+    for path in ["dev/project/package.json", "dev/python/script.py"] {
+        fs::File::open(h.path(path))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+            .unwrap();
+    }
+    let args = [
+        "scan",
+        "-c",
+        "artifacts",
+        "--min-size",
+        "0",
+        "--verbose",
+        "--json",
+    ];
+    for (flags, trees) in [(&["--smart"][..], 1), (&[][..], 2)] {
+        let out = h.command().args(args).args(flags).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{log}");
+        assert!(log.contains(&format!(" trees={trees} ")), "{log}");
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let rows = report["items"].as_array().unwrap();
+        assert_eq!(rows.len(), trees);
+        assert!(rows
+            .iter()
+            .any(|it| it["kind"] == "node_modules" && it["recommended"] == true));
+    }
+}
+
+#[test]
 fn rejected_generic_directory_is_searched_for_nested_projects() {
     let h = Home::new();
     h.write("dev/app/package.json", "{}");

@@ -69,6 +69,9 @@ fn discover(
             // may still need the newest timestamp from the measured tree.
             && (it.category != "artifacts" || it.matches_age(artifact_age, now))
             && it.targets().all(|p| !g.protected(p))
+            // Measurement and process checks can only disqualify an item.
+            // Keep manual choices available in the smart picker.
+            && (!s.recommended_only || it.eligible_for_recommendation())
     });
     items
 }
