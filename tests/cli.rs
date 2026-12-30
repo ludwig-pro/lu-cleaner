@@ -428,6 +428,45 @@ fn rejected_generic_directory_is_searched_for_nested_projects() {
 }
 
 #[test]
+fn artifact_sizing_respects_risk_after_content_checks() {
+    let h = Home::new();
+    h.project();
+    h.write("dev/project/Cargo.toml", "[package]");
+    h.write("dev/project/target/debug/binary", "data");
+    // Weak evidence promotes the generic dist folder to caution.
+    h.write("dev/project/dist/index.html", "hand-written");
+    for (risk, expected) in [
+        ("safe", vec!["rust-target"]),
+        ("moderate", vec!["node_modules", "rust-target"]),
+        ("caution", vec!["dist", "node_modules", "rust-target"]),
+    ] {
+        let out = h.run(&[
+            "scan",
+            "-c",
+            "artifacts",
+            "--min-size",
+            "0",
+            "--risk",
+            risk,
+            "--verbose",
+            "--json",
+        ]);
+        assert!(out.status.success());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let mut kinds: Vec<_> = report["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|it| it["kind"].as_str().unwrap())
+            .collect();
+        kinds.sort_unstable();
+        assert_eq!(kinds, expected);
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert!(log.contains(&format!("trees={} ", expected.len())), "{log}");
+    }
+}
+
+#[test]
 fn artifacts_and_generic_build_rules() {
     let h = Home::new();
     h.project();

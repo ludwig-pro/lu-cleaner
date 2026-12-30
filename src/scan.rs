@@ -58,8 +58,11 @@ fn discover(
             items.extend(data)
         }
     }
+    // Discovery has resolved risk, including Git and content evidence.
+    // Sizing can change warnings and eligibility, but never lowers risk.
     items.retain(|it| {
-        s.category(&it.category)
+        it.risk <= s.risk
+            && s.category(&it.category)
             && s.kind(&it.kind, &it.provider)
             && it.targets().all(|p| !g.protected(p))
     });
