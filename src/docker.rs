@@ -40,6 +40,29 @@ fn engine() -> Result<(String, String)> {
     );
     Ok((name, endpoint))
 }
+// Keep probe eligibility and the fixed set of commands in sync.
+const TARGETS: &[(&str, &str, Risk, &str)] = &[
+    (
+        "Build Cache",
+        "docker-build-cache",
+        Risk::Safe,
+        "builder prune -a -f",
+    ),
+    (
+        "Images",
+        "docker-unused-images",
+        Risk::Moderate,
+        "image prune -a -f",
+    ),
+    (
+        "Containers",
+        "docker-stopped-containers",
+        Risk::Caution,
+        "container prune -f",
+    ),
+    ("Local Volumes", "docker-unused-volumes", Risk::Caution, ""),
+];
+
 fn parse(df: &str, name: &str, endpoint: &str) -> Vec<Item> {
     let rows = serde_json::from_str::<Vec<Value>>(df).unwrap_or_else(|_| {
         df.lines()
@@ -53,17 +76,7 @@ fn parse(df: &str, name: &str, endpoint: &str) -> Vec<Item> {
             if size == 0 {
                 return None;
             }
-            let (kind, risk, cmd) = match typ {
-                "Build Cache" => ("docker-build-cache", Risk::Safe, "builder prune -a -f"),
-                "Images" => ("docker-unused-images", Risk::Moderate, "image prune -a -f"),
-                "Containers" => (
-                    "docker-stopped-containers",
-                    Risk::Caution,
-                    "container prune -f",
-                ),
-                "Local Volumes" => ("docker-unused-volumes", Risk::Caution, ""),
-                _ => return None,
-            };
+            let &(_, kind, risk, cmd) = TARGETS.iter().find(|t| t.0 == typ)?;
             let mut it = Item {
                 id: format!("system:{kind}:{name}"),
                 name: format!("Docker {typ} ({name})"),
@@ -102,14 +115,16 @@ fn inspect() -> Result<Vec<Item>> {
     let data = docker(&["--context", &context, "system", "df", "--format", "json"])?;
     Ok(parse(&data, &context, &endpoint))
 }
-pub fn scan(s: &Settings) -> Vec<Item> {
-    if !s.category("containers")
+pub fn scan(s: &Settings, recommended_only: bool) -> Vec<Item> {
+    // Engine usage has no last-used time and is never recommended. The
+    // interactive smart picker still shows it for manual selection.
+    if s.age > 0
+        || recommended_only
+        || !s.category("containers")
         || !executable("docker")
-        || (!s.kinds.is_empty()
-            && !s
-                .kinds
-                .iter()
-                .any(|k| k == "system" || k.starts_with("docker-")))
+        || !TARGETS
+            .iter()
+            .any(|&(_, kind, risk, _)| risk <= s.risk && s.kind(kind, "system"))
     {
         return vec![];
     }

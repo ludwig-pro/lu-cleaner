@@ -70,6 +70,75 @@ impl Home {
     }
 }
 #[test]
+fn analyze_keeps_the_json_shape_and_text_limit() {
+    let h = Home::new();
+    h.write("docs/資料\nfile", "hello");
+    h.write("docs/nested/data", "content");
+    symlink("missing", h.path("docs/dangling")).unwrap();
+    let output = h.run(&["analyze", "docs", "--top", "1", "--json"]);
+    assert!(output.status.success());
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let entries = report["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(report["root"], h.path("docs").to_str().unwrap());
+    assert_eq!(
+        report["total"],
+        entries
+            .iter()
+            .map(|x| x["size"].as_u64().unwrap())
+            .sum::<u64>()
+    );
+    assert!(entries
+        .windows(2)
+        .all(|pair| pair[0]["size"].as_u64() >= pair[1]["size"].as_u64()));
+    for e in entries {
+        let path = Path::new(e["path"].as_str().unwrap());
+        assert_eq!(e["name"], path.file_name().unwrap().to_str().unwrap());
+        assert_eq!(e["dir"], path.ends_with("nested"));
+        assert_eq!(e["files"], 1);
+        assert_eq!(e["unreadable"], 0);
+    }
+    assert_eq!(
+        output.stdout,
+        format!("{}\n", serde_json::to_string_pretty(&report).unwrap()).into_bytes()
+    );
+    let text = h.run(&["analyze", "docs", "--top", "1"]);
+    assert_eq!(String::from_utf8(text.stdout).unwrap().lines().count(), 2);
+    let all = h.run(&["analyze", "docs", "--all"]);
+    assert!(String::from_utf8(all.stdout)
+        .unwrap()
+        .contains(" 1  資料 file\n"));
+}
+
+#[test]
+fn limited_analysis_keeps_the_total_and_stable_order_across_batches() {
+    let h = Home::new();
+    // More than two batches, with ties on both sides of the cutoff.
+    for i in 0..2100 {
+        h.write(&format!("docs/file-{i}"), "x");
+    }
+    let last = fs::read_dir(h.path("docs"))
+        .unwrap()
+        .last()
+        .unwrap()
+        .unwrap();
+    fs::write(last.path(), vec![0u8; 64 * 1024]).unwrap();
+    let all = h.run(&["analyze", "docs", "--all"]);
+    assert!(all.status.success());
+    let full = String::from_utf8(all.stdout).unwrap();
+    assert_eq!(full.lines().count(), 2101);
+    for top in [1, 25, 256, 257, 1024, 2100, usize::MAX, 0] {
+        let out = h.run(&["analyze", "docs", "--top", &top.to_string()]);
+        assert!(out.status.success());
+        let n = if top == 0 { 2100 } else { top.min(2100) };
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            full.split_inclusive('\n').take(n + 1).collect::<String>()
+        );
+    }
+}
+
+#[test]
 fn profiles_and_config_precedence() {
     let h = Home::new();
     let cfg = h.json(&["config", "show"]);
@@ -142,6 +211,37 @@ fn links_count_allocated_blocks_once_and_do_not_escape() {
     assert!(p.exists());
     assert_eq!(h.json(&["history"])["total"], 0)
 }
+
+#[test]
+fn artifact_age_uses_source_activity_before_sizing() {
+    let h = Home::new();
+    h.project();
+    let manifest = h.write("dev/stale/package.json", "{}");
+    h.write("dev/stale/node_modules/pkg/rebuilt.js", "new output");
+    fs::File::open(manifest)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+        .unwrap();
+    for (filter, count) in [
+        (&["--older-than", "1d"][..], 1),
+        (&["--smart"], 1),
+        (&["--older-than", "0"], 2),
+    ] {
+        let mut args = vec!["artifacts", "--min-size", "0", "--verbose", "--json"];
+        args.extend_from_slice(filter);
+        let out = h.run(&args);
+        assert!(out.status.success());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let items = report["items"].as_array().unwrap();
+        assert_eq!(items.len(), count);
+        assert!(items
+            .iter()
+            .any(|it| it["path"] == h.path("dev/stale/node_modules").to_str().unwrap()));
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert!(log.contains(&format!("trees={count} ")), "{log}");
+    }
+}
+
 #[test]
 fn cleanup_and_history_only_touch_the_named_artifact() {
     let h = Home::new();
@@ -205,6 +305,41 @@ fn markers_protected_ancestors_and_nested_checkouts() {
     assert_eq!(result["items"][0]["cleanable"], false);
 }
 #[test]
+fn ignored_directory_probe_requires_a_possible_visible_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    h.write("dev/flat/.gitignore", ".hidden/\nsource/generated/\n");
+    h.write("dev/flat/.hidden/data", "private");
+    h.write("dev/flat/main.rs", "fn main() {}");
+    h.git(&h.path("dev/flat"), &["init", "-q"]);
+    let wrapper = h.write(
+        "bin/git",
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let scan = || {
+        let out = h
+            .command()
+            .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", h.path("bin"))
+            .args(["scan", "-k", "ignored-dir", "--min-size", "0", "--json"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(scan()["items"], serde_json::json!([]));
+    assert!(!h.path("calls").exists());
+
+    h.write("dev/flat/source/generated/data", "build");
+    scan();
+    let calls = fs::read_to_string(h.path("calls")).unwrap();
+    assert_eq!(calls.lines().count(), 1);
+    assert!(calls.contains("ls-files --others --ignored"));
+}
+
+#[test]
 fn git_tracked_content_is_never_removed() {
     let h = Home::new();
     let p = h.project();
@@ -232,7 +367,7 @@ printf '%s\n' "$DEVICES"
     let root = h.path("Library/Developer/CoreSimulator/Devices");
     let device = root.join(id);
     fs::create_dir_all(root.join("other")).unwrap();
-    let scan = |state: &str| {
+    let scan = |state: &str, kinds: &[&str]| {
         let info = serde_json::json!({"devices": {"runtime": [{
             "name": "test phone", "udid": id, "state": state, "dataPath": device.join("data")
         }]}});
@@ -241,16 +376,25 @@ printf '%s\n' "$DEVICES"
             .env("PATH", h.path("bin"))
             .env("DEVICES", info.to_string())
             .args(["scan", "--json", "--min-size", "0", "-c", "simulators"])
+            .args(kinds)
             .output()
             .unwrap();
         assert!(out.status.success());
         serde_json::from_slice::<Value>(&out.stdout).unwrap()["items"].take()
     };
-    assert_eq!(scan("Shutdown"), serde_json::json!([]));
+    assert_eq!(scan("Shutdown", &[]), serde_json::json!([]));
     assert!(!h.path("calls").exists());
+    fs::create_dir_all(device.join("data/Library")).unwrap();
+    let files = ["-k", "ios-simulator-logs,ios-simulator-caches"];
+    assert_eq!(scan("Shutdown", &files), serde_json::json!([]));
+    let moderate = ["--risk", "moderate"];
+    assert_eq!(scan("Shutdown", &moderate), serde_json::json!([]));
+    assert_eq!(scan("Shutdown", &["--smart"]), serde_json::json!([]));
+    assert!(!h.path("calls").exists());
+
     fs::create_dir_all(device.join("data/Library/Logs")).unwrap();
-    let live = scan("Booted");
-    let stopped = scan("Shutdown");
+    let live = scan("Booted", &[]);
+    let stopped = scan("Shutdown", &[]);
     for items in [&live, &stopped] {
         assert_eq!(items.as_array().unwrap().len(), 2);
     }
@@ -265,6 +409,44 @@ printf '%s\n' "$DEVICES"
         .iter()
         .all(|i| i["cleanable"] == true));
     assert_eq!(fs::read(h.path("calls")).unwrap(), b"xx");
+
+    fs::create_dir_all(device.join("data/Library/Caches")).unwrap();
+    for state in ["Shutdown", "Booted"] {
+        let items = scan(state, &files);
+        let rows = items.as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row["cleanable"], state == "Shutdown");
+            if state == "Shutdown" {
+                assert_eq!(row["meta"]["udid"], id);
+            }
+        }
+    }
+    // Both paths share a single lookup per scan, with fresh state each time.
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxx");
+
+    // Excluding the devices themselves must still verify both kinds of files.
+    let restricted = scan("Booted", &moderate);
+    let rows = restricted.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|i| i["cleanable"] == false));
+    assert_eq!(scan("Booted", &["--smart"]), serde_json::json!([]));
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxxxx");
+
+    // A verified sibling must not authorize logs for another device.
+    let other = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    fs::create_dir_all(root.join(other).join("data/Library/Logs")).unwrap();
+    let items = scan("Shutdown", &files);
+    let rows = items.as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        if row["path"].as_str().unwrap().contains(other) {
+            assert_eq!(row["cleanable"], false);
+            assert!(row["meta"]["udid"].is_null());
+        } else {
+            assert_eq!(row["meta"]["udid"], id);
+        }
+    }
 }
 #[test]
 fn git_probes_are_batched_and_keep_literal_paths_distinct() {
@@ -336,6 +518,52 @@ fn git_probes_are_batched_and_keep_literal_paths_distinct() {
 }
 
 #[test]
+fn filtered_artifacts_skip_only_repositories_with_no_git_dependent_choices() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    h.project();
+    h.git(&h.path("dev/project"), &["init", "-q"]);
+    h.write("dev/project/.gitignore", "node_modules/\n");
+    h.write("dev/app/Podfile", "");
+    h.write("dev/app/Pods/A", "data");
+    h.write("dev/app/package.json", "{}");
+    h.write("dev/app/node_modules/B", "data");
+    h.write("dev/app/.gitignore", "Pods/\nnode_modules/\n");
+    h.git(&h.path("dev/app"), &["init", "-q"]);
+    // The unrequested generic build rule still needs Git evidence to
+    // decide whether to descend into this nested project.
+    h.write("dev/other/Podfile", "");
+    h.write("dev/other/build/nested/Podfile", "");
+    h.write("dev/other/build/nested/Pods/C", "nested");
+    h.write("dev/other/.gitignore", "build/\n");
+    h.git(&h.path("dev/other"), &["init", "-q"]);
+
+    let wrapper = h.write(
+        "bin/git",
+        "#!/bin/sh\necho \"$PWD\" >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args(["artifacts", "-t", "pods", "--min-size", "0", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let items = report["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["path"], h.path("dev/app/Pods").to_str().unwrap());
+    assert_eq!(items[0]["meta"]["git"], "ignored");
+    let calls = fs::read_to_string(h.path("calls")).unwrap();
+    assert!(!calls.lines().any(|p| p.ends_with("/project")));
+    assert!(calls.lines().any(|p| p.ends_with("/app")));
+    assert!(calls.lines().any(|p| p.ends_with("/other")));
+}
+
+#[test]
 fn git_failure_cannot_authorize_an_artifact_or_a_later_cleanup() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -397,6 +625,41 @@ esac
 }
 
 #[test]
+fn smart_sizes_only_artifacts_still_eligible_for_recommendation() {
+    let h = Home::new();
+    h.project();
+    h.write("dev/python/.venv/pyvenv.cfg", "home = /usr/bin");
+    h.write("dev/python/script.py", "");
+    for path in ["dev/project/package.json", "dev/python/script.py"] {
+        fs::File::open(h.path(path))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+            .unwrap();
+    }
+    let args = [
+        "scan",
+        "-c",
+        "artifacts",
+        "--min-size",
+        "0",
+        "--verbose",
+        "--json",
+    ];
+    for (flags, trees) in [(&["--smart"][..], 1), (&[][..], 2)] {
+        let out = h.command().args(args).args(flags).output().unwrap();
+        let log = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{log}");
+        assert!(log.contains(&format!(" trees={trees} ")), "{log}");
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let rows = report["items"].as_array().unwrap();
+        assert_eq!(rows.len(), trees);
+        assert!(rows
+            .iter()
+            .any(|it| it["kind"] == "node_modules" && it["recommended"] == true));
+    }
+}
+
+#[test]
 fn rejected_generic_directory_is_searched_for_nested_projects() {
     let h = Home::new();
     h.write("dev/app/package.json", "{}");
@@ -428,6 +691,45 @@ fn rejected_generic_directory_is_searched_for_nested_projects() {
 }
 
 #[test]
+fn artifact_sizing_respects_risk_after_content_checks() {
+    let h = Home::new();
+    h.project();
+    h.write("dev/project/Cargo.toml", "[package]");
+    h.write("dev/project/target/debug/binary", "data");
+    // Weak evidence promotes the generic dist folder to caution.
+    h.write("dev/project/dist/index.html", "hand-written");
+    for (risk, expected) in [
+        ("safe", vec!["rust-target"]),
+        ("moderate", vec!["node_modules", "rust-target"]),
+        ("caution", vec!["dist", "node_modules", "rust-target"]),
+    ] {
+        let out = h.run(&[
+            "scan",
+            "-c",
+            "artifacts",
+            "--min-size",
+            "0",
+            "--risk",
+            risk,
+            "--verbose",
+            "--json",
+        ]);
+        assert!(out.status.success());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let mut kinds: Vec<_> = report["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|it| it["kind"].as_str().unwrap())
+            .collect();
+        kinds.sort_unstable();
+        assert_eq!(kinds, expected);
+        let log = String::from_utf8(out.stderr).unwrap();
+        assert!(log.contains(&format!("trees={} ", expected.len())), "{log}");
+    }
+}
+
+#[test]
 fn artifacts_and_generic_build_rules() {
     let h = Home::new();
     h.project();
@@ -447,6 +749,60 @@ fn artifacts_and_generic_build_rules() {
         .any(|i| i["kind"] == "dist" && i["risk"] == "caution" && i["recommended"] == false));
 }
 #[test]
+fn worktree_kind_filter_skips_unrelated_registered_checkouts() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    h.write("dev/main/readme", "first");
+    let main = h.path("dev/main");
+    h.git(&main, &["init", "-q"]);
+    h.git(&main, &["add", "readme"]);
+    h.git(&main, &["commit", "-qm", "initial"]);
+    // Only the registration leads to these checkouts outside discovery roots.
+    for (branch, path) in [
+        ("other", "../../external/other"),
+        ("cursor", "../../external/.cursor/side"),
+        ("codex", "../../external/.cursor/.codex/side"),
+    ] {
+        h.git(&main, &["worktree", "add", "-qb", branch, path]);
+    }
+    let scan = ["scan", "-c", "worktrees", "--min-size", "0"];
+    let all = h.json(&scan);
+    let rows = all["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        all["items"],
+        h.json(&[&scan[..], &["-k", "worktrees"]].concat())["items"]
+    );
+    let wrapper = h.write(
+        "bin/git",
+        r#"#!/bin/sh
+if [ "$PWD" = "$HOME/external/other" ]; then
+    printf x >> "$HOME/unrelated"
+fi
+PATH="$REAL_PATH" exec git "$@"
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let output = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args(scan)
+        .args(["--json", "-k", "cursor-worktree,codex-worktree"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(!h.path("unrelated").exists());
+    let filtered: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let selected = filtered["items"].as_array().unwrap();
+    assert_eq!(selected.len(), 2);
+    for row in selected {
+        assert!(rows.contains(row));
+        assert_eq!(row["meta"]["tool"], row["meta"]["branch"]);
+    }
+}
+#[test]
 fn worktree_recheck_preserves_branch() {
     let h = Home::new();
     h.write("dev/main/readme", "first");
@@ -463,6 +819,73 @@ fn worktree_recheck_preserves_branch() {
     h.json(&["wt", "--yes", "--risk", "caution"]);
     assert!(h.path("dev/side/readme").exists());
     h.git(&main, &["rev-parse", "--verify", "refs/heads/side"]);
+}
+#[test]
+fn worktree_age_checks_the_directory_and_git_file_before_inspection() {
+    use std::{
+        os::unix::fs::PermissionsExt,
+        time::{Duration, UNIX_EPOCH},
+    };
+
+    let h = Home::new();
+    h.write("dev/main/readme", "first");
+    let main = h.path("dev/main");
+    h.git(&main, &["init", "-q", "-b", "main"]);
+    h.git(&main, &["add", "readme"]);
+    h.git(&main, &["commit", "-qm", "initial"]);
+    let old = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+    for branch in ["stale", "new-git", "new-dir"] {
+        let path = h.path(&format!("outside/{branch}"));
+        h.git(
+            &main,
+            &["worktree", "add", "-qb", branch, path.to_str().unwrap()],
+        );
+        h.git(&path, &["branch", "--set-upstream-to", "main"]);
+        if branch != "new-dir" {
+            fs::File::open(&path).unwrap().set_modified(old).unwrap();
+        }
+        if branch != "new-git" {
+            fs::File::open(path.join(".git"))
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+    }
+    let wrapper = h.write(
+        "bin/git",
+        r#"#!/bin/sh
+case "$PWD" in
+    "$HOME/outside/new-"*) echo "$PWD" >> "$HOME/inspected" ;;
+esac
+PATH="$REAL_PATH" exec git "$@"
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args([
+            "scan",
+            "-c",
+            "worktrees",
+            "--min-size",
+            "0",
+            "--older-than",
+            "1d",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!h.path("inspected").exists());
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["items"].as_array().unwrap().len(), 1);
+    assert_eq!(r["items"][0]["meta"]["branch"], "stale");
+    let smart = h.json(&["scan", "-c", "worktrees", "--min-size", "0", "--smart"]);
+    assert_eq!(smart["items"], r["items"]);
+    let all = h.json(&["scan", "-c", "worktrees", "--min-size", "0"]);
+    assert_eq!(all["items"].as_array().unwrap().len(), 3);
 }
 #[test]
 fn linked_checkouts_keep_independent_branch_upstream_and_lock_state() {
@@ -521,6 +944,55 @@ fn inspection_and_diagnostics_are_read_only() {
 }
 
 #[test]
+fn filtered_scans_skip_unusable_probes_and_keep_device_checks() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    h.write("dev/linked/.git", "gitdir: ../main/.git/worktrees/linked");
+    h.write(
+        "Library/Developer/CoreSimulator/Profiles/Runtimes/test.simruntime/file",
+        "data",
+    );
+    h.write("Library/Developer/CoreSimulator/Devices/12345678-1234-1234-1234-123456789012/data/Library/Logs/log", "data");
+    for name in ["git", "docker", "xcrun"] {
+        let path = h.write(
+            &format!("bin/{name}"),
+            "#!/bin/sh\necho \"${0##*/}\" >> \"$HOME/probes\"\nexit 1\n",
+        );
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let scan = |args: &[&str]| {
+        let out = h
+            .command()
+            .env("PATH", h.path("bin"))
+            .args(["scan", "--min-size", "0", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    for args in [
+        &["-c", "containers", "--smart"][..],
+        &["-c", "containers", "--older-than", "1d"],
+        &["-c", "worktrees", "--risk", "safe"],
+    ] {
+        assert_eq!(scan(args)["totals"]["items"], 0);
+    }
+    let runtime = scan(&["-k", "ios-simulator-runtime"]);
+    assert_eq!(runtime["items"][0]["kind"], "ios-simulator-runtime");
+    assert!(!h.path("probes").exists());
+
+    let logs = scan(&["-k", "ios-simulator-logs"]);
+    assert_eq!(logs["items"][0]["cleanable"], false);
+    scan(&["-c", "containers", "--older-than", "0"]);
+    scan(&["-c", "worktrees", "--risk", "moderate"]);
+    assert_eq!(
+        fs::read_to_string(h.path("probes")).unwrap(),
+        "xcrun\ndocker\ngit\n"
+    );
+}
+
+#[test]
 fn docker_context_must_remain_local_and_unchanged() {
     use std::os::unix::fs::PermissionsExt;
     let h = Home::new();
@@ -566,6 +1038,48 @@ esac
     assert_eq!(changed["results"][0]["status"], "skipped");
     assert_eq!(changed["results"][0]["message"], "nonlocal Docker context");
     assert_eq!(fs::read(h.path("queried")).unwrap(), b"x");
+}
+
+#[test]
+fn docker_probe_requires_a_kind_within_the_risk_limit() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let docker = h.write(
+        "bin/docker",
+        "#!/bin/sh\nprintf x >> \"$HOME/calls\"\nexit 1\n",
+    );
+    fs::set_permissions(docker, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |args: &[&str]| {
+        let out = h
+            .command()
+            .env("PATH", h.path("bin"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    run(&[
+        "clean",
+        "--yes",
+        "--dry-run",
+        "-k",
+        "docker-stopped-containers",
+    ]);
+    run(&["scan", "--risk", "safe", "-k", "docker-unused-images"]);
+    run(&["scan", "-k", "docker-unknown"]);
+    assert!(!h.path("calls").exists());
+
+    run(&[
+        "scan",
+        "--risk",
+        "safe",
+        "-k",
+        "docker-unused-images,docker-build-cache",
+    ]);
+    run(&["scan", "--risk", "moderate", "-k", "docker-unused-images"]);
+    run(&["scan", "--risk", "caution", "-k", "docker-unused-volumes"]);
+    run(&["scan", "--risk", "safe", "-k", "system"]);
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxx");
 }
 
 #[test]
@@ -684,6 +1198,39 @@ fn avd_requires_matching_registration_and_preserves_active_image() {
 }
 
 #[test]
+fn risk_filtered_dependencies_are_not_project_sources() {
+    let h = Home::new();
+    h.project();
+    h.write("dev/project/Cargo.toml", "[package]");
+    h.write("dev/project/target/debug/app", "binary");
+    for name in ["dev/project/package.json", "dev/project/Cargo.toml"] {
+        fs::File::open(h.path(name))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+            .unwrap();
+    }
+    let scan = || {
+        h.json(&[
+            "scan",
+            "-c",
+            "artifacts",
+            "--risk",
+            "safe",
+            "--older-than",
+            "1d",
+            "--min-size",
+            "0",
+        ])
+    };
+    // Recent node_modules files must stay excluded from the Rust source walk.
+    let old = scan();
+    assert_eq!(old["items"].as_array().unwrap().len(), 1);
+    assert_eq!(old["items"][0]["kind"], "rust-target");
+    h.write("dev/project/src/main.rs", "fn main() {}");
+    assert!(scan()["items"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn scoped_plan_and_excluded_projects() {
     let h = Home::new();
     h.project();
@@ -784,6 +1331,43 @@ fn mac_cache_rejects_deep_changes() {
 }
 
 #[test]
+fn history_preserves_newest_first_output_and_counts_all_valid_rows() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let older = serde_json::json!({"name":"旧","freed":17,"extra":[true,null]});
+    let recent =
+        serde_json::json!({"name":"new","method":"trash","status":"done","size":9,"freed":99});
+    let prev = h.write(
+        ".local/state/lu-cleaner/history.previous.jsonl",
+        &format!("{older}\r\ninvalid\n"),
+    );
+    let path = h.write(
+        ".local/state/lu-cleaner/history.jsonl",
+        &format!("\n{recent}\n{{"),
+    );
+    for file in [&path, &prev] {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    for (limit, entries) in [("0", vec![&recent, &older]), ("1", vec![&recent])] {
+        let expected =
+            serde_json::json!({"entries": entries,"freed":17, "trashed":9,"total":2,"path":path});
+        let out = h.run(&["history", "--limit", limit, "--json"]);
+        assert!(out.status.success());
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            format!("{expected:#}\n")
+        );
+    }
+    let out = h.run(&["history", "--limit", "0"]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    assert!(lines[0].ends_with("new"));
+    assert!(lines[1].ends_with("旧"));
+    assert_eq!(lines[2], "2 entries · 17 B freed · 9 B trashed");
+}
+
+#[test]
 fn history_keeps_one_previous_file_and_ignores_invalid_lines() {
     let h = Home::new();
     h.project();
@@ -831,4 +1415,38 @@ fn update_modes_persist_and_never_grant_cleanup() {
     }
     assert_eq!(h.json(&["update", "--status"])["mode"], "auto");
     assert!(project.join("pkg/file.js").is_file());
+}
+
+#[test]
+fn root_exclusions_match_components_and_preserve_config_order() {
+    let h = Home::new();
+    h.write("dev/app/private/nested/file", "");
+    h.write("dev/app-sibling/file", "");
+    h.write(
+        "settings.toml",
+        "roots=['~/dev/app', '~/dev/app/private', '~/dev/app-sibling']\n\
+         worktree_roots=['~/dev/app/private', '~/dev/app-sibling']\n\
+         exclude=['~/dev/app/private', '~/dev/app', '~/dev/app']",
+    );
+    let cfg = h.json(&["config", "show"]);
+    let expected = serde_json::json!([h.path("dev/app-sibling")]);
+    assert_eq!(cfg["roots"], expected);
+    assert_eq!(cfg["worktree_roots"], expected);
+    assert_eq!(
+        cfg["exclude"],
+        serde_json::json!([
+            h.path("dev/app/private"),
+            h.path("dev/app"),
+            h.path("dev/app")
+        ])
+    );
+    for root in ["dev/app", "dev/app/private/nested"] {
+        let o = h.run(&["scan", "--root", root]);
+        assert_eq!(o.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&o.stderr).contains("invalid or excluded root"));
+    }
+    assert!(h
+        .run(&["scan", "--root", "dev/app-sibling", "-c", "artifacts"])
+        .status
+        .success());
 }

@@ -119,6 +119,26 @@ fn layout(wt: &Path) -> Result<Layout> {
     })
 }
 
+fn activity(p: &Path) -> i64 {
+    modified(p).max(modified(&p.join(".git")))
+}
+
+fn recent(used: i64, now: i64, minimum: u64) -> bool {
+    used > 0 && (now - used).max(0) as u64 / 1_000_000_000 < minimum
+}
+
+#[test]
+fn worktree_age_keeps_older_and_unknown_activity() {
+    let now = 1_700_000_000_000_000_000;
+    let cutoff = now - 86_400_000_000_000;
+    assert!(!recent(0, now, 86400));
+    assert!(!recent(cutoff - 1, now, 86400));
+    assert!(!recent(cutoff, now, 86400));
+    assert!(recent(cutoff + 1, now, 86400));
+    assert!(recent(now + 1, now, 86400));
+    assert!(!recent(now, now, 0));
+}
+
 struct Status {
     branch: String,
     head: String,
@@ -175,6 +195,21 @@ fn status(p: &Path) -> Result<Status> {
     })
 }
 
+fn tool(p: &Path) -> &'static str {
+    for (needle, x) in [
+        (".codex", "codex"),
+        (".claude", "claude"),
+        (".cursor", "cursor"),
+        ("conductor", "conductor"),
+        (".superset", "superset"),
+    ] {
+        if p.components().any(|c| c.as_os_str() == needle) {
+            return x;
+        }
+    }
+    "git"
+}
+
 fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str>) -> Result<Item> {
     let fresh;
     let dirs = match known {
@@ -210,19 +245,7 @@ fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str
     // Removal still runs the ancestry check again against the live HEAD.
     let merged = main_head == Some(&head)
         || git(main, &["merge-base", "--is-ancestor", &head, "HEAD"]).is_ok();
-    let mut tool = "git";
-    for (needle, x) in [
-        (".codex", "codex"),
-        (".claude", "claude"),
-        (".cursor", "cursor"),
-        ("conductor", "conductor"),
-        (".superset", "superset"),
-    ] {
-        if p.components().any(|c| c.as_os_str() == needle) {
-            tool = x;
-            break;
-        }
-    }
+    let tool = tool(p);
     let display = if branch.is_empty() {
         &head[..head.len().min(12)]
     } else {
@@ -251,7 +274,7 @@ fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str
     if let Some(n) = unpushed {
         it.meta.insert("unpushed".into(), n.to_string());
     }
-    it.activity = modified(p).max(modified(&p.join(".git")));
+    it.activity = activity(p);
     it.veto = !merged || unpushed.unwrap_or(1) > 0;
     if dirty || locked || orphan {
         it.risk = Risk::Caution;
@@ -284,7 +307,9 @@ fn inspect(p: &Path, main: &Path, known: Option<&Layout>, main_head: Option<&str
     Ok(it)
 }
 pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
-    if !s.category("worktrees")
+    // Even a clean, merged worktree starts at moderate risk.
+    if s.risk < Risk::Moderate
+        || !s.category("worktrees")
         || (!s.kinds.is_empty()
             && !s
                 .kinds
@@ -302,6 +327,16 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
     mains.sort();
     mains.dedup();
     let layouts = &layouts;
+    // A later cutoff is conservative. The report still applies the exact
+    // filter at scan start after inspecting any borderline checkouts.
+    let now = crate::now();
+    // Worktrees start at moderate risk and never carry a strong
+    // recommendation. They must be stale and at least one second old.
+    let minimum = if s.recommended_only {
+        s.age.max(s.stale).max(1)
+    } else {
+        s.age
+    };
     mains
         .into_par_iter()
         .flat_map(|main| {
@@ -310,7 +345,16 @@ pub fn scan(s: &Settings, g: &Guard) -> Vec<Item> {
                 .paths
                 .into_par_iter()
                 .filter(move |p| p != main && !g.protected(p) && real_dir(p))
+                // Registration can lead to checkouts of any kind. Once we
+                // have their paths, classification needs no Git status probe.
+                .filter(|p| {
+                    s.kinds.is_empty() || s.kind(&format!("{}-worktree", tool(p)), "worktrees")
+                })
                 .filter_map(move |p| {
+                    // Missing activity falls back to tree sizing in Item::finish.
+                    if minimum != 0 && recent(activity(&p), now, minimum) {
+                        return None;
+                    }
                     inspect(&p, main, layouts.get(&p), registration.main_head.as_deref()).ok()
                 })
         })

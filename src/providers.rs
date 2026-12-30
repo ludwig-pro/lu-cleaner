@@ -15,6 +15,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
+    sync::LazyLock,
 };
 
 struct Source {
@@ -26,11 +27,19 @@ struct Source {
     keep: bool,
     process: &'static str,
 }
+impl Source {
+    fn veto(&self) -> bool {
+        self.keep || matches!(self.kind, "android-gradle-dist" | "android-system-image")
+    }
+}
+
 macro_rules! sources {
     ($($provider:literal $cat:literal $process:literal { $($kind:literal $risk:ident $keep:literal $path:literal;)* })*)=>{
         &[$($(Source{provider:$provider,cat:$cat,kind:$kind,risk:Risk::$risk,keep:$keep,process:$process,path:$path},)*)*]
     }
 }
+mod downloads;
+
 const SOURCES: &[Source] = sources! {
     "apple" "xcode" "Xcode,xcodebuild" {
         "xcode-derived-data" Moderate false "Library/Developer/Xcode/DerivedData/*";
@@ -133,12 +142,6 @@ const SOURCES: &[Source] = sources! {
         "orbstack-data" Never false ".orbstack/data";
     }
     "system" "system" "" {
-        "downloads-installers" Caution false "Downloads/*.[dD][mM][gG]";
-        "downloads-installers" Caution false "Downloads/*.pkg";
-        "downloads-archives" Caution false "Downloads/*.zip";
-        "downloads-archives" Caution false "Downloads/*.tar.gz";
-        "downloads-mobile-builds" Caution false "Downloads/*.ipa";
-        "downloads-mobile-builds" Caution false "Downloads/*.apk";
         "ios-device-backup" Never false "Library/Application Support/MobileSync/Backup/*";
         "trash-finder" Caution false ".Trash/*";
     }
@@ -148,6 +151,41 @@ fn version(p: &Path) -> Vec<u64> {
         .split(|c: char| !c.is_ascii_digit())
         .filter_map(|s| s.parse().ok())
         .collect()
+}
+#[test]
+fn tool_age_filter_skips_recent_roots_but_keeps_all_versions_for_retention() {
+    use clap::Parser;
+    let home = tempfile::tempdir().unwrap();
+    let cli = crate::cli::Cli::parse_from([
+        "lu-cleaner",
+        "scan",
+        "-k",
+        "xcode-derived-data,node-version",
+        "--older-than",
+        "1d",
+    ]);
+    let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    s.cfg.keep_latest = 1;
+    let app = s.home.join("Library/Developer/Xcode/DerivedData/App");
+    let versions = s.home.join(".nvm/versions/node");
+    let old = versions.join("v20");
+    let latest = versions.join("v22");
+    for dir in [&app, &old, &latest] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let old_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    fs::File::open(&old)
+        .unwrap()
+        .set_modified(old_time)
+        .unwrap();
+    let guard = Guard::new(&s).unwrap();
+    let threshold = modified(&app) + 86_400_000_000_000;
+    let items = scan(&s, &guard, threshold - 1);
+    // v22 is too recent to appear but still occupies the retention slot.
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].first(), old);
+    let items = scan(&s, &guard, threshold);
+    assert!(items.iter().any(|it| it.first() == app));
 }
 fn pins(s: &Settings) -> HashSet<String> {
     let mut pins = HashSet::new();
@@ -176,15 +214,28 @@ fn pins(s: &Settings) -> HashSet<String> {
     }
     pins
 }
-fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> Vec<Item> {
-    if !s.category(rule.cat) || !s.kind(rule.kind, rule.provider) {
+fn candidates(
+    rule: &Source,
+    s: &Settings,
+    pins: &LazyLock<HashSet<String>, impl FnOnce() -> HashSet<String>>,
+    now: i64,
+) -> Vec<Item> {
+    // A static source's risk never changes during discovery or measurement.
+    // Avoid expanding its globs when every resulting item would be filtered out.
+    if rule.risk > s.risk || !s.category(rule.cat) || !s.kind(rule.kind, rule.provider) {
         return vec![];
     }
     let sessions = rule.kind.ends_with("old-sessions");
+    // A single target's newest timestamp includes the root itself. An old
+    // root still needs a walk for newer children. Keep every version for
+    // retention and leave device discovery and its state checks unchanged.
+    let check_age = s.age > 0 && !rule.keep && !matches!(rule.cat, "simulators" | "android");
     let mut paths = expand_if(&s.home, rule.path, |m| {
         // A regular file is a complete, ungrouped target here. Retention
         // rules still need the full set of versions before filtering.
         (rule.keep || !m.is_file() || m.blocks() * 512 >= s.min)
+            && (!check_age
+                || now.saturating_sub(crate::walk::nanos(m)).max(0) as u64 / 1_000_000_000 >= s.age)
             && (!sessions
                 || now.saturating_sub(crate::walk::nanos(m)) / 1_000_000_000 >= s.stale as i64)
     });
@@ -196,6 +247,9 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
         keep.extend(paths.iter().take(s.cfg.keep_latest).cloned());
         paths.retain(|p| !keep.contains(p) && !pins.contains(&label(p)));
     }
+    items(rule, s, paths)
+}
+fn items(rule: &Source, s: &Settings, paths: Vec<PathBuf>) -> Vec<Item> {
     paths
         .into_iter()
         .filter_map(|p| {
@@ -225,7 +279,7 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
             if rule.risk == Risk::Never {
                 it.report("inspect in the owning application")
             }
-            if rule.keep || matches!(rule.kind, "android-gradle-dist" | "android-system-image") {
+            if rule.veto() {
                 it.veto = true;
                 it.warn =
                     "verify installed versions and project dependencies before removing".into();
@@ -238,13 +292,19 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
         })
         .collect()
 }
+const DEVICE_FILES: &[&str] = &[
+    "ios-simulator-attachments",
+    "ios-simulator-logs",
+    "ios-simulator-caches",
+];
+
 fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
+    // Runtime bundles are independent of device state. Per-device files
+    // still require a live status check even if devices aren't requested.
     if !s.category("simulators")
-        || (!s.kinds.is_empty()
-            && !s
-                .kinds
-                .iter()
-                .any(|k| k == "apple" || k.starts_with("ios-simulator")))
+        || !(s.kind("ios-simulator", "apple")
+            || s.kind("ios-simulator-orphan", "apple")
+            || DEVICE_FILES.iter().any(|kind| s.kind(kind, "apple")))
     {
         return vec![];
     }
@@ -298,7 +358,7 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
             kind,
             device.and_then(|v| v["name"].as_str()).unwrap_or(&id),
             p,
-            Risk::Caution,
+            DEVICE_RISK,
         );
         if let Some(d) = device {
             let state = d["state"].as_str().unwrap_or("unknown");
@@ -320,40 +380,72 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
     }
     items
 }
+
+const DEVICE_RISK: Risk = Risk::Caution;
+
+struct VerifiedDevices(HashSet<PathBuf>);
+
+impl VerifiedDevices {
+    fn new(devices: &[Item]) -> Self {
+        Self(
+            devices
+                .iter()
+                .filter(|d| d.cleanable)
+                .map(|d| d.first().to_owned())
+                .collect(),
+        )
+    }
+
+    fn containing<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+        // Device roots are siblings, so at most one ancestor can match.
+        path.ancestors().find(|p| self.0.contains(*p))
+    }
+}
+
 pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     if !s.kinds.is_empty() && s.kinds.iter().all(|k| crate::artifacts::known(k, &s.cfg)) {
         return vec![];
     }
     s.progress.start("tools");
-    let (mut items, devices) = rayon::join(
+    // Device rows are caution-only and never recommended. If the report
+    // excludes them, defer the live check until a device file needs it.
+    let inventory = s.risk >= DEVICE_RISK
+        && !s.recommended_only
+        && (s.kind("ios-simulator", "apple") || s.kind("ios-simulator-orphan", "apple"));
+    let (mut items, mut rows) = rayon::join(
         || {
-            let pins = pins(s);
+            // Load all pins once, only when a version survives both retention rules.
+            let pins = LazyLock::new(|| pins(s));
             // collect checks every target against the guard before measurement.
             let mut items: Vec<_> = SOURCES
                 .par_iter()
+                // In the smart picker, manual choices still need to be visible.
+                // For recommendation-only scans, reject ineligible sources before globbing.
+                .filter(|r| !s.recommended_only || Item::can_recommend(r.risk, r.veto()))
                 .flat_map_iter(|r| candidates(r, s, &pins, now))
+                .chain(rayon::iter::once(s).flat_map_iter(downloads::scan))
                 .collect();
             crate::android::devices(s, g, &mut items);
             items
         },
-        || simulators(s, g),
+        || inventory.then(|| simulators(s, g)),
     );
+    let mut devices = None;
     for item in &mut items {
-        if matches!(
-            item.kind.as_str(),
-            "ios-simulator-attachments" | "ios-simulator-logs" | "ios-simulator-caches"
-        ) {
+        if DEVICE_FILES.contains(&item.kind.as_str()) {
             if let Some(device) = devices
-                .iter()
-                .find(|d| d.cleanable && item.first().starts_with(d.first()))
+                .get_or_insert_with(|| {
+                    VerifiedDevices::new(rows.get_or_insert_with(|| simulators(s, g)))
+                })
+                .containing(item.first())
             {
-                item.meta.insert("udid".into(), label(device.first()));
+                item.meta.insert("udid".into(), label(device));
             } else {
                 item.report("simulator state unavailable or device running")
             }
         }
     }
-    items.extend(devices);
+    items.extend(rows.unwrap_or_default());
     items
 }
 
@@ -362,6 +454,70 @@ mod tests {
     use super::*;
     use crate::{cli::Cli, system::Processes};
     use clap::Parser;
+
+    #[test]
+    fn static_sources_respect_risk_before_measurement() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from([
+            "lu-cleaner",
+            "scan",
+            "--min-size",
+            "0",
+            "-k",
+            "go-build-cache,go-module-cache,downloads-archives,xcode-app",
+        ]);
+        let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        for dir in [
+            "Library/Caches/go-build",
+            "go/pkg/mod",
+            "Downloads",
+            "Applications/Xcode.app",
+        ] {
+            fs::create_dir_all(s.home.join(dir)).unwrap();
+        }
+        fs::write(s.home.join("Downloads/archive.zip"), "data").unwrap();
+        let guard = Guard::new(&s).unwrap();
+        for (limit, expected) in [
+            (Risk::Safe, 1),
+            (Risk::Moderate, 2),
+            (Risk::Caution, 3),
+            (Risk::Never, 4),
+        ] {
+            s.risk = limit;
+            // Check discovery directly, before Item::matches can mask extra work.
+            let items = scan(&s, &guard, crate::now());
+            assert_eq!(items.len(), expected, "{limit:?}");
+            assert!(items.iter().all(|item| item.risk <= limit));
+        }
+    }
+
+    #[test]
+    fn version_pins_are_only_loaded_for_unretained_versions() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "-k", "node-version"]);
+        let s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        let rule = SOURCES
+            .iter()
+            .find(|r| r.path == ".nvm/versions/node/*")
+            .unwrap();
+        let versions = s.home.join(".nvm/versions/node");
+        let loaded = std::cell::Cell::new(false);
+        let lazy = LazyLock::new(|| {
+            loaded.set(true);
+            pins(&s)
+        });
+        fs::create_dir_all(versions.join("v20")).unwrap();
+        assert!(candidates(rule, &s, &lazy, 0).is_empty());
+        assert!(!loaded.get());
+
+        fs::create_dir_all(s.home.join(".nvm/alias")).unwrap();
+        fs::write(s.home.join(".nvm/alias/default"), "v20\n").unwrap();
+        fs::create_dir(versions.join("v21")).unwrap();
+        fs::create_dir(versions.join("v22")).unwrap();
+        let items = candidates(rule, &s, &lazy, 0);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].first(), versions.join("v21"));
+    }
 
     #[test]
     fn go_caches_ignore_unrelated_package_managers() {
@@ -383,5 +539,42 @@ mod tests {
         for item in &items {
             assert_eq!(procs.busy_reason(item).as_deref(), Some("go is running"));
         }
+    }
+
+    #[test]
+    fn smart_discovery_keeps_manual_choices_only_in_the_picker() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "--smart", "--min-size", "0"]);
+        let mut settings = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        for dir in [
+            "Library/Caches/go-build",
+            "go/pkg/mod",
+            "Downloads",
+            ".gradle/wrapper/dists/gradle-8",
+        ] {
+            fs::create_dir_all(settings.home.join(dir)).unwrap();
+        }
+        fs::write(settings.home.join("Downloads/archive.zip"), "data").unwrap();
+        let guard = Guard::new(&settings).unwrap();
+        let kinds = |s: &Settings| {
+            let mut kinds: Vec<_> = scan(s, &guard, crate::now())
+                .into_iter()
+                .map(|item| item.kind)
+                .collect();
+            kinds.sort();
+            kinds
+        };
+        // Inspect the discovery output directly, before final recommendation checks.
+        assert_eq!(kinds(&settings), ["go-build-cache", "go-module-cache"]);
+        settings.recommended_only = false;
+        assert_eq!(
+            kinds(&settings),
+            [
+                "android-gradle-dist",
+                "downloads-archives",
+                "go-build-cache",
+                "go-module-cache",
+            ]
+        );
     }
 }

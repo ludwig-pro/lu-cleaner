@@ -94,6 +94,45 @@ fn dashboard_has_adjacent_headings_and_live_preview() {
 }
 
 #[test]
+fn preview_distinguishes_read_only_from_zero_reclaimable_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let mut report = Report {
+        items: vec![
+            Item::new(
+                "android",
+                "android",
+                "test",
+                "device",
+                dir.path().join("device"),
+                Risk::Never,
+            ),
+            Item::new(
+                "android",
+                "android",
+                "test",
+                "image",
+                dir.path().join("image"),
+                Risk::Safe,
+            ),
+        ],
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    for enabled in [false, true] {
+        report.items[1].cleanable = enabled;
+        let picker = Picker::new(&cli, &settings, &report);
+        assert_eq!(picker.groups[0].size, 0);
+        let screen = lines(&picker, 120, 36).join("\n");
+        assert_eq!(screen.contains("Nothing selected here"), enabled);
+        assert_eq!(screen.contains("View only"), !enabled);
+    }
+}
+
+#[test]
 fn smart_filter_and_review_keep_a_global_deduplicated_selection() {
     with_picker(&[], |p| {
         assert!(p.selection.items.is_empty());
@@ -149,6 +188,81 @@ fn read_only_items_and_empty_filters_do_not_create_actions() {
         assert!(matches!(p.input, Input::Browse));
         assert!(matches!(p.handle(Char('q'), 10), Action::Quit));
     });
+}
+
+#[test]
+fn filtering_restores_matches_after_edits_and_category_changes() {
+    with_picker(&[], |p| {
+        keys(p, &[Enter, Char('/'), Char('é'), Char('/'), Char('n')]);
+        assert!(p.visible().is_empty());
+        keys(p, &[Backspace, Backspace]);
+        assert_eq!(p.visible().len(), 1);
+        assert_eq!(p.visible()[0].category, "worktrees");
+        keys(p, &[Esc, Esc, Char('/'), Char('é')]);
+        assert_eq!(p.visible().len(), 2);
+        keys(p, &[Char('/'), Char('N'), Enter, Char(' ')]);
+        assert_eq!(p.selection.items.len(), 1);
+        assert_eq!(p.selection.items[0].category, "artifacts");
+    });
+}
+
+#[test]
+fn extending_a_query_can_change_a_previous_lowercase_character() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let report = Report {
+        items: vec![Item::new(
+            "artifacts",
+            "artifacts",
+            "test",
+            "ΟΣΑ",
+            dir.path().join("test"),
+            Risk::Safe,
+        )],
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    let mut p = Picker::new(&cli, &settings, &report);
+    keys(&mut p, &[Char('/'), Char('Ο'), Char('Σ')]);
+    assert!(p.visible().is_empty());
+    keys(&mut p, &[Char('Α')]);
+    assert_eq!(p.visible().len(), 1);
+}
+
+#[test]
+fn broad_search_prefix_never_truncates_later_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let report = Report {
+        items: (0..1025)
+            .map(|i| {
+                Item::new(
+                    "artifacts",
+                    "artifacts",
+                    "test",
+                    "project",
+                    format!("project-{i}").into(),
+                    Risk::Safe,
+                )
+            })
+            .collect(),
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    let mut p = Picker::new(&cli, &settings, &report);
+    keys(&mut p, &[Char('/'), Char('p')]);
+    assert_eq!(p.visible().len(), 1025);
+    for c in "roject-1024".chars() {
+        keys(&mut p, &[Char(c)]);
+    }
+    assert_eq!(p.visible().len(), 1);
+    assert_eq!(p.visible()[0].first(), Path::new("project-1024"));
 }
 
 #[test]
@@ -214,7 +328,12 @@ fn every_view_fits_after_resizing_and_hides_terminal_controls() {
 
 #[test]
 fn disk_explorer_handles_empty_and_untrusted_names() {
-    let entry = serde_json::json!({"name":"workspace\n\u{1b}[2J","size":1000,"dir":true});
+    let entry = crate::scan::AnalysisEntry {
+        path: "/tmp/workspace\n\u{1b}[2J".into(),
+        size: 1000,
+        dir: true,
+        ..Default::default()
+    };
     for entries in [&[][..], &[entry][..]] {
         for (w, h) in [(1, 1), (45, 8), (120, 24)] {
             let (lines, page) = view::explorer(w, h, Path::new("/tmp"), entries, 0);
@@ -359,4 +478,210 @@ fn cleanup_tracks_checks_outcomes_and_scrollable_summary() {
             }
         }
     });
+}
+
+#[test]
+fn toggles_match_full_refresh_in_report_order() {
+    with_picker(&[], |base| {
+        let dir = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner"]);
+        let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+        for case in ["overlap", "disjoint", "duplicate ID"] {
+            let mut items = base.items.to_vec();
+            if case != "overlap" {
+                items[0].path = Some("/other".into());
+            }
+            if case == "duplicate ID" {
+                items[1].id = items[0].id.clone();
+            }
+            items[2].require_force = true;
+            items[1].paths.push("/another".into());
+            items[1].stats = [17, 29]
+                .map(|freed| crate::walk::Stats {
+                    freed,
+                    ..Default::default()
+                })
+                .into();
+            let report = Report {
+                items,
+                ms: 0,
+                errors: Default::default(),
+                timing: Default::default(),
+                deep: None,
+            };
+            let mut p = Picker::new(&cli, &settings, &report);
+            let mut reference = Picker::new(&cli, &settings, &report);
+            assert_eq!(p.unique_ids, case != "duplicate ID");
+            assert_eq!(p.disjoint, case != "overlap");
+            for i in [2, 0, 1, 0, 2, 1, 0, 1, 2] {
+                p.toggle(&report.items[i]);
+                let id = &report.items[i].id;
+                if !reference.selection.ids.remove(id) {
+                    reference.selection.ids.insert(id.clone());
+                }
+                reference.refresh_selection();
+                let snapshot = |picker: &Picker<'_>| {
+                    (
+                        picker
+                            .selection
+                            .items
+                            .iter()
+                            .map(|x| x.name.clone())
+                            .collect::<Vec<_>>(),
+                        picker.selection.estimate,
+                        picker
+                            .groups
+                            .iter()
+                            .map(|g| (g.selected, g.selected_size))
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                assert_eq!(snapshot(&p), snapshot(&reference), "{case} row {i}");
+            }
+        }
+    })
+}
+
+#[test]
+fn bulk_selection_uses_target_stats_and_checks_duplicate_id_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let bundle = Item {
+        id: "bundle".into(),
+        category: "artifacts".into(),
+        path: Some("/a".into()),
+        paths: vec!["/b".into(), "/c".into()],
+        // The last target has no stats and must use the item estimate.
+        stats: [17, 29]
+            .map(|freed| crate::walk::Stats {
+                freed,
+                ..Default::default()
+            })
+            .into(),
+        freed: 13,
+        cleanable: true,
+        recommended: true,
+        ..Item::default()
+    };
+    let command = Item {
+        id: "command".into(),
+        category: "worktrees".into(),
+        freed: 7,
+        cleanable: true,
+        recommended: true,
+        ..Item::default()
+    };
+    let mut report = Report {
+        items: vec![bundle, command],
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    // Exercise both the fast path and a non-cleanable row selected via
+    // a duplicate ID. The latter was outside the disjointness check.
+    for duplicate in [false, true] {
+        if duplicate {
+            report.items.push(Item {
+                id: "bundle".into(),
+                category: "artifacts".into(),
+                path: Some("/a/cache".into()),
+                freed: 1000,
+                risk: Risk::Never,
+                ..Item::default()
+            });
+        }
+        let mut p = Picker::new(&cli, &settings, &report);
+        assert!(p.disjoint);
+        assert_eq!(p.recommended, 66);
+        keys(&mut p, &[Char('a'), Char('a')]);
+        assert_eq!(p.selection.items.len(), report.items.len());
+        assert_eq!(p.selection.estimate, 66);
+        assert_eq!(p.groups[0].selected_size, 7);
+        assert_eq!(p.groups[1].selected_size, 59);
+        assert_eq!(p.groups[1].selected, report.items.len() - 1);
+        keys(&mut p, &[Char('d')]);
+        assert!(matches!(p.input, Input::Review { caution, .. } if caution == duplicate));
+    }
+}
+
+#[test]
+fn review_recovers_missing_rows_and_requires_full_confirmation() {
+    with_picker(&[], |p| {
+        keys(p, &[Char('a'), Enter, Char(' ')]);
+        assert_eq!(p.selection.items.len(), 3);
+        // Simulate a stale preview missing the selected caution item.
+        p.selection.items.remove(0);
+        p.selection.estimate = 0;
+        keys(p, &[Char('d')]);
+        assert_eq!(p.selection.items.len(), 3);
+        assert_eq!(p.selection.estimate, 5_500_000_000);
+        assert!(matches!(p.input, Input::Review { caution: true, .. }));
+        keys(p, &[Char('y'), Enter]);
+        keys(p, &[Char(' '), Char('d')]);
+        assert!(matches!(p.input, Input::Review { caution: false, .. }));
+        keys(p, &[Char('y')]);
+        assert!(matches!(p.handle(Enter, 10), Action::Confirm));
+    })
+}
+
+#[test]
+#[ignore = "manual picker latency benchmark"]
+fn profile_picker() {
+    use std::{hint::black_box, time::Instant};
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    for n in [100, 10000, 100000] {
+        let items = (0..n)
+            .map(|i| {
+                let path = format!("/Users/test/dev/project-{:06}/node_modules", i * 3571 % n);
+                let mut item = Item::new(
+                    "artifacts",
+                    "artifacts",
+                    "node_modules",
+                    "Node dependencies",
+                    path.into(),
+                    Risk::Safe,
+                );
+                item.size = 20000000;
+                item.freed = item.size;
+                item.recommended = true;
+                item
+            })
+            .collect();
+        let report = Report {
+            items,
+            ms: 1900,
+            errors: Default::default(),
+            timing: Default::default(),
+            deep: None,
+        };
+        let start = Instant::now();
+        let mut p = Picker::new(&cli, &settings, &report);
+        eprintln!("n={n} init {:?}", start.elapsed());
+        keys(&mut p, &[Enter]);
+        for (label, action, reps) in [
+            ("move", Down, 21),
+            ("sparse", Char(' '), 20),
+            ("all", Char('a'), 1),
+            ("dense", Char(' '), 10),
+        ] {
+            let mut runs = Vec::new();
+            for _ in 0..reps {
+                let t = Instant::now();
+                keys(&mut p, &[action]);
+                black_box(p.render(120, 36, true));
+                runs.push(t.elapsed());
+            }
+            runs.sort();
+            eprintln!(
+                "{label} {:?} selected {} total {}",
+                runs[reps / 2],
+                p.selection.items.len(),
+                p.selection.estimate
+            );
+        }
+    }
 }

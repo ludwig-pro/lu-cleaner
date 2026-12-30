@@ -322,7 +322,7 @@ impl Picker<'_> {
             l.add(Good, &format!("{} selected", group.selected));
             l.add(Muted, "  ·  ");
             l.add(Plain, &format!("{} estimated", human(group.selected_size)));
-        } else if group.items.iter().all(|x| !x.cleanable) {
+        } else if group.view_only {
             l.add(Warning, "View only");
         } else {
             l.add(Muted, "Nothing selected here");
@@ -609,8 +609,10 @@ impl Picker<'_> {
             }
         }
         match &self.input {
-            Input::Review { answer, .. } => {
-                let required = if self.selection.caution { "yes" } else { "y" };
+            Input::Review {
+                answer, caution, ..
+            } => {
+                let required = if *caution { "yes" } else { "y" };
                 keys.add(Warning, &format!("{}  ", self.mode));
                 keys.add(Strong, &format!("Type {required}"));
                 if w >= 47 {
@@ -790,7 +792,7 @@ pub(super) fn explorer(
     w: usize,
     h: usize,
     dir: &Path,
-    entries: &[serde_json::Value],
+    entries: &[crate::scan::AnalysisEntry],
     pos: usize,
 ) -> (Vec<Line>, usize) {
     let mut lines = blank(w, h);
@@ -807,23 +809,16 @@ pub(super) fn explorer(
         lines[2].add(Muted, "    NAME");
         lines[2].right(Muted, "ON DISK ", w.saturating_sub(8))
     }
-    let largest = entries
-        .first()
-        .and_then(|x| x["size"].as_u64())
-        .unwrap_or_default();
+    let largest = entries.first().map_or(0, |x| x.size);
     if entries.is_empty() {
         lines[top].add(Muted, "No entries in this directory")
     }
     for (i, x) in entries.iter().enumerate().skip(start).take(page) {
         let line = &mut lines[top + i - start];
-        let size = x["size"].as_u64().unwrap_or_default();
+        let size = x.size;
         let bar = if w >= 60 { w / 3 } else { 0 };
-        line.add(Accent, if x["dir"] == true { "  ▸ " } else { "    " });
-        line.field(
-            Plain,
-            x["name"].as_str().unwrap_or_default(),
-            w.saturating_sub(17 + bar),
-        );
+        line.add(Accent, if x.dir { "  ▸ " } else { "    " });
+        line.field(Plain, &x.name(), w.saturating_sub(17 + bar));
         if bar > 0 {
             meter(line, bar, size, largest, 0, Bar)
         }
