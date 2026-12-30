@@ -149,6 +149,41 @@ fn version(p: &Path) -> Vec<u64> {
         .filter_map(|s| s.parse().ok())
         .collect()
 }
+#[test]
+fn tool_age_filter_skips_recent_roots_but_keeps_all_versions_for_retention() {
+    use clap::Parser;
+    let home = tempfile::tempdir().unwrap();
+    let cli = crate::cli::Cli::parse_from([
+        "lu-cleaner",
+        "scan",
+        "-k",
+        "xcode-derived-data,node-version",
+        "--older-than",
+        "1d",
+    ]);
+    let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    s.cfg.keep_latest = 1;
+    let app = s.home.join("Library/Developer/Xcode/DerivedData/App");
+    let versions = s.home.join(".nvm/versions/node");
+    let old = versions.join("v20");
+    let latest = versions.join("v22");
+    for dir in [&app, &old, &latest] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let old_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+    fs::File::open(&old)
+        .unwrap()
+        .set_modified(old_time)
+        .unwrap();
+    let guard = Guard::new(&s).unwrap();
+    let threshold = modified(&app) + 86_400_000_000_000;
+    let items = scan(&s, &guard, threshold - 1);
+    // v22 is too recent to appear but still occupies the retention slot.
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].first(), old);
+    let items = scan(&s, &guard, threshold);
+    assert!(items.iter().any(|it| it.first() == app));
+}
 fn pins(s: &Settings) -> HashSet<String> {
     let mut pins = HashSet::new();
     for p in [
@@ -181,10 +216,16 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
         return vec![];
     }
     let sessions = rule.kind.ends_with("old-sessions");
+    // A single target's newest timestamp includes the root itself. An old
+    // root still needs a walk for newer children. Keep every version for
+    // retention and leave device discovery and its state checks unchanged.
+    let check_age = s.age > 0 && !rule.keep && !matches!(rule.cat, "simulators" | "android");
     let mut paths = expand_if(&s.home, rule.path, |m| {
         // A regular file is a complete, ungrouped target here. Retention
         // rules still need the full set of versions before filtering.
         (rule.keep || !m.is_file() || m.blocks() * 512 >= s.min)
+            && (!check_age
+                || now.saturating_sub(crate::walk::nanos(m)).max(0) as u64 / 1_000_000_000 >= s.age)
             && (!sessions
                 || now.saturating_sub(crate::walk::nanos(m)) / 1_000_000_000 >= s.stale as i64)
     });
