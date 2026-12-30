@@ -152,6 +152,48 @@ fn read_only_items_and_empty_filters_do_not_create_actions() {
 }
 
 #[test]
+fn filtering_restores_matches_after_edits_and_category_changes() {
+    with_picker(&[], |p| {
+        keys(p, &[Enter, Char('/'), Char('é'), Char('/'), Char('n')]);
+        assert!(p.visible().is_empty());
+        keys(p, &[Backspace, Backspace]);
+        assert_eq!(p.visible().len(), 1);
+        assert_eq!(p.visible()[0].category, "worktrees");
+        keys(p, &[Esc, Esc, Char('/'), Char('é')]);
+        assert_eq!(p.visible().len(), 2);
+        keys(p, &[Char('/'), Char('N'), Enter, Char(' ')]);
+        assert_eq!(p.selection.items.len(), 1);
+        assert_eq!(p.selection.items[0].category, "artifacts");
+    });
+}
+
+#[test]
+fn extending_a_query_can_change_a_previous_lowercase_character() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let report = Report {
+        items: vec![Item::new(
+            "artifacts",
+            "artifacts",
+            "test",
+            "ΟΣΑ",
+            dir.path().join("test"),
+            Risk::Safe,
+        )],
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    let mut p = Picker::new(&cli, &settings, &report);
+    keys(&mut p, &[Char('/'), Char('Ο'), Char('Σ')]);
+    assert!(p.visible().is_empty());
+    keys(&mut p, &[Char('Α')]);
+    assert_eq!(p.visible().len(), 1);
+}
+
+#[test]
 fn command_picker_and_confirmation_preserve_mode_and_note() {
     with_picker(&["artifacts", "--smart", "--dry-run"], |p| {
         assert!(!p.grouped());
