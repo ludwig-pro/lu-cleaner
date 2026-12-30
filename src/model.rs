@@ -112,6 +112,9 @@ impl Item {
         self.method = "report".into();
         self.warn = why.into()
     }
+    pub fn can_recommend(risk: Risk, veto: bool) -> bool {
+        risk <= Risk::Moderate && !veto
+    }
     pub fn finish(&mut self, s: &Settings, now: i64) {
         if self.activity <= 0 && self.category != "artifacts" {
             self.activity = self.stats.iter().map(|x| x.newest).max().unwrap_or(0)
@@ -124,8 +127,7 @@ impl Item {
         };
         self.age_days = age / 86400;
         self.recommended = self.cleanable
-            && self.risk <= Risk::Moderate
-            && !self.veto
+            && Self::can_recommend(self.risk, self.veto)
             && !self.require_force
             && self.warn.is_empty()
             && (self.category != "artifacts" || age >= 86400)
