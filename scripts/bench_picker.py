@@ -29,8 +29,16 @@ def measure(binary, home, args, mode="fast"):
         data = bytearray()
         first = ready = None
         sent = False
-        while time.monotonic() - start < 5:
-            if select.select([master], [], [], 0.1)[0]:
+        pending = b""
+        # Watchdog only. Drive each transition from a PTY or stub event.
+        while time.monotonic() - start < 30:
+            readable, writable, _ = select.select([master], [master] if pending else [], [], 0.1)
+            if writable:
+                # PTY buffer capacity varies across operating systems.
+                pending = pending[os.write(master, pending[:256]):]
+                if not pending and mode != "cancel":
+                    (home / (mode + ".resume")).touch()
+            if readable:
                 data.extend(os.read(master, 32768))
                 first = first or time.monotonic()
             elif child.poll() is not None:
@@ -39,13 +47,11 @@ def measure(binary, home, args, mode="fast"):
                 if mode == "hangup":
                     os.close(master)
                     master = None
-                    status = child.wait(timeout=2)
+                    status = child.wait(timeout=30)
                     assert status == 129, status
                     return
                 # A paste during discovery must never reach the picker.
-                paste = b"q" * 4000 + b"\x03" if mode == "cancel" else b"q" * 8000
-                written = os.write(master, paste)
-                assert written == len(paste)
+                pending = b"q" * 4000 + b"\x03" if mode == "cancel" else b"q" * 8000
                 sent = True
             if ready is None and b"CATEGORY" in data:
                 ready = time.monotonic()
@@ -56,13 +62,17 @@ def measure(binary, home, args, mode="fast"):
                 break
             if mode == "cancel" and child.poll() is not None:
                 break
-        status = child.wait(timeout=2)
+        else:
+            raise TimeoutError(f"{mode} never completed: {data[-300:]!r}")
+        status = child.wait(timeout=30)
         assert status == (130 if mode == "cancel" else 0), data[-300:]
         assert mode == "fast" or sent
         assert termios.tcgetattr(slave) == original
         if mode == "cancel":
-            assert sent and not ready and time.monotonic() - start < 2
+            assert sent and not pending and not ready
             return
+        if mode != "fast":
+            assert (home / (mode + ".finished")).is_file(), "Docker stub did not resume"
         assert ready and b"Quit without cleaning" in data, data[-300:]
         return (ready - start) * 1000, (ready - first) * 1000
     finally:
@@ -75,16 +85,19 @@ def measure(binary, home, args, mode="fast"):
 
 
 def main():
-    binaries = [Path(arg).resolve() for arg in sys.argv[1:]]
+    check_only = sys.argv[1:2] == ["--check"]
+    paths = sys.argv[2:] if check_only else sys.argv[1:]
+    binaries = [Path(arg).resolve() for arg in paths]
     if not binaries:
-        sys.exit("Usage: bench_picker.py [baseline] candidate")
+        sys.exit("Usage: bench_picker.py [--check | baseline] candidate")
     with tempfile.TemporaryDirectory() as h:
-        home = Path(h)
+        home = Path(h).resolve()
         project = home / "dev/project"
         (project / "node_modules").mkdir(parents=True)
         (project / "package.json").write_text("{}")
         (project / "node_modules/demo").write_text("hello")
-        for args in ([], ["-c", "artifacts"]):
+        cases = [] if check_only else [[], ["-c", "artifacts"]]
+        for args in cases:
             runs = {b: [] for b in binaries}
             for i in range(13):
                 for binary in (binaries if i % 2 else reversed(binaries)):
@@ -100,16 +113,17 @@ if [ "$1" = context ]; then
     exit 0
 fi
 : > "$HOME/$DOCKER_TEST"
-case "$DOCKER_TEST" in cancel|hangup) exec sleep 4 ;; esac
-sleep 0.25
+while [ ! -f "$HOME/$DOCKER_TEST.resume" ]; do
+    [ -d "$HOME" ] || exit 1
+    sleep 0.05
+done
+: > "$HOME/$DOCKER_TEST.finished"
 [ "$DOCKER_TEST" = failure ] && exit 1
 echo '[{"Type":"Build Cache","Reclaimable":"17.6MB (30%)"}]'
 """)
         docker.chmod(0o700)
         for mode in ("slow", "failure", "cancel", "hangup"):
-            result = measure(binaries[-1], home, [], mode)
-            if result:
-                assert result[0] >= 250
+            measure(binaries[-1], home, ["-c", "containers,artifacts"], mode)
             print(mode, "ok")
 
 
