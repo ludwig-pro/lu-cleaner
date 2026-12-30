@@ -395,3 +395,44 @@ fn bounded_text_preserves_file_totals_and_path_ties_across_subtrees() {
         7
     );
 }
+
+#[test]
+fn text_snapshots_count_every_file_even_when_no_rows_are_shown() {
+    let h = Home::new();
+    for i in 0..8 {
+        h.file(&format!("dev/{}/part-{i}", i % 2), &[i; 8192]);
+    }
+    let save = |name: &str, flags: &[&str]| {
+        let args = ["scan", "--deep", "--root", "dev", "--save", name];
+        let out = h.run(&[args.as_slice(), flags].concat());
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let snapshot: Value = serde_json::from_slice(&fs::read(h.dir.join(name)).unwrap()).unwrap();
+        snapshot["deep"].clone()
+    };
+
+    let full = save("all.json", &["--all"]);
+    let summary = save("summary.json", &["--summary", "--compare", "all.json"]);
+    assert!(full["large-file"].as_u64().unwrap() > 0);
+    assert_eq!(summary, full);
+    assert_eq!(save("one.json", &["--top", "1"]), full);
+
+    h.file("dev/0/added", &[9; 16384]);
+    let changed = save("changed.json", &["--top", "1", "--compare", "summary.json"]);
+    assert!(changed["large-file"].as_u64().unwrap() > full["large-file"].as_u64().unwrap());
+    let check = ["--summary", "--compare", "changed.json"];
+    let report = h.scan(&[&["--deep", "--root", "dev"][..], &check].concat());
+    assert_eq!(
+        findings(&report)
+            .iter()
+            .filter(|f| f["kind"] == "large-file")
+            .count(),
+        9
+    );
+    let rows = report["comparison"]["deep"].as_array().unwrap();
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|row| row["delta"] == 0));
+}
