@@ -127,7 +127,7 @@ fn limited_analysis_keeps_the_total_and_stable_order_across_batches() {
     assert!(all.status.success());
     let full = String::from_utf8(all.stdout).unwrap();
     assert_eq!(full.lines().count(), 2101);
-    for top in [1, 25, 1024, 1025, 2100, usize::MAX, 0] {
+    for top in [1, 25, 256, 257, 1024, 2100, usize::MAX, 0] {
         let out = h.run(&["analyze", "docs", "--top", &top.to_string()]);
         assert!(out.status.success());
         let n = if top == 0 { 2100 } else { top.min(2100) };

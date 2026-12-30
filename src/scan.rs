@@ -484,12 +484,14 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
             !g.skipped(&dir) && crate::guard::real_dir(&dir),
             "excluded or unreadable directory"
         );
+        const SHORT_REPORT: usize = 256;
         const SAMPLE: usize = 1024;
         let interactive = !c.json && crate::interactive();
         let mut children = std::fs::read_dir(&dir)?.flatten();
-        // Keep the in-place pass for full listings and small directories.
+        // A large prefix per worker can cost more than the in-place pass.
+        // Keep the in-place pass for long reports, the explorer and small directories.
         let mut prefix = Vec::new();
-        if !interactive && !c.json && (1..=SAMPLE).contains(&top) {
+        if !interactive && !c.json && (1..=SHORT_REPORT).contains(&top) {
             prefix.extend(children.by_ref().take(SAMPLE));
         }
         let wide = prefix.len() == SAMPLE;
