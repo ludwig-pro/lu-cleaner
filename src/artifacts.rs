@@ -838,7 +838,7 @@ pub fn scan(s: &Settings, guard: &Guard, now: i64) -> Vec<Item> {
     items.retain(|it| seen.insert(it.first().to_owned()));
     // Keep all discovered artifacts out of source activity, even when
     // only a subset of projects needs an activity timestamp.
-    items.retain(|it| s.kind(&it.kind, &it.provider));
+    items.retain(|it| it.risk <= s.risk && s.kind(&it.kind, &it.provider));
     let projects: HashSet<_> = items.iter().filter_map(|it| it.project.clone()).collect();
     // Every artifact in a project shares this lower bound on its activity.
     // The smart picker still shows recent items for manual selection.
