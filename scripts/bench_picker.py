@@ -67,7 +67,18 @@ def measure(binary, home, args, mode="fast"):
         status = child.wait(timeout=30)
         assert status == (130 if mode == "cancel" else 0), data[-300:]
         assert mode == "fast" or sent
-        assert termios.tcgetattr(slave) == original
+        restored = termios.tcgetattr(slave)
+        if sys.platform == "darwin" and restored != original:
+            # Darwin can set PENDIN when switching back to canonical mode.
+            # This is pending kernel work, cleared on the next input check.
+            print(f"{mode} after exit {status}: lflag delta {original[3] ^ restored[3]:#x}")
+            select.select([slave], [], [], 0)
+            restored = termios.tcgetattr(slave)
+            if (restored[3] ^ original[3]) == termios.PENDIN:
+                restored[3] = original[3]
+        assert restored == original, (
+            f"{mode} {child.args!r} exited {status}, expected {original!r}, got {restored!r}"
+        )
         if mode == "cancel":
             assert sent and not pending and not ready
             return
