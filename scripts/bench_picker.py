@@ -15,8 +15,10 @@ import time
 
 
 def measure(binary, home, args, mode="fast"):
+    # Override any compiled-in diagnostics destination so a fresh HOME
+    # reaches the picker without an unrelated first-run consent prompt.
     env = dict(PATH=f"{home}:/usr/bin:/bin", HOME=str(home), TERM="xterm",
-               LU_NO_UPDATE="1", LU_NO_CACHE="1", DOCKER_TEST=mode)
+               LU_NO_UPDATE="1", LU_NO_CACHE="1", LU_DIAGNOSTICS_DSN="", DOCKER_TEST=mode)
     master, slave = pty.openpty()
     child = None
     try:
