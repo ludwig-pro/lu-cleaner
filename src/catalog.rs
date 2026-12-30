@@ -121,7 +121,13 @@ pub fn expand_if(
     level
 }
 fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
-    if !s.category(&e.category)
+    // Catalog risk is fixed before expansion. Reports and external commands
+    // are always read-only, but the smart picker still shows manual choices.
+    if e.risk > s.risk
+        || (s.recommended_only
+            && (!Item::can_recommend(e.risk, false)
+                || matches!(e.method.as_str(), "report" | "command")))
+        || !s.category(&e.category)
         || !s.kind(&e.id, "catalog")
         || (!e.requires.is_empty() && !executable(&e.requires))
     {
@@ -220,6 +226,44 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     }
     items
 }
+
+#[test]
+fn catalog_filters_fixed_risk_and_preserves_manual_choices() {
+    use crate::cli::Cli;
+    use clap::Parser;
+
+    let home = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner", "scan", "--smart"]);
+    let mut settings = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    fs::create_dir_all(settings.home.join("data/item")).unwrap();
+    let guard = Guard::new(&settings).unwrap();
+    let discovered = |s: &Settings, risk, method: &str| {
+        let rule = Entry {
+            id: "example".into(),
+            category: "ai".into(),
+            paths: vec!["~/data/*".into()],
+            risk,
+            method: method.into(),
+            ..Default::default()
+        };
+        !candidates(&rule, s, &guard, crate::now()).is_empty()
+    };
+    assert!(discovered(&settings, Risk::Moderate, "delete"));
+    assert!(!discovered(&settings, Risk::Caution, "delete"));
+    assert!(!discovered(&settings, Risk::Moderate, "command"));
+    assert!(!discovered(&settings, Risk::Moderate, "report"));
+
+    // An interactive smart picker can still select caution items.
+    settings.recommended_only = false;
+    assert!(discovered(&settings, Risk::Caution, "delete"));
+    assert!(discovered(&settings, Risk::Moderate, "command"));
+    assert!(discovered(&settings, Risk::Moderate, "report"));
+
+    settings.risk = Risk::Safe;
+    assert!(!discovered(&settings, Risk::Moderate, "delete"));
+    assert!(discovered(&settings, Risk::Safe, "delete"));
+}
+
 pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     s.progress.start("catalog");
     ENTRIES
