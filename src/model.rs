@@ -86,6 +86,8 @@ pub struct Item {
     pub require_force: bool,
 }
 impl Item {
+    pub const MIN_RECOMMENDED_ARTIFACT_AGE: u64 = 86_400;
+
     pub fn new(provider: &str, cat: &str, kind: &str, name: &str, p: PathBuf, risk: Risk) -> Self {
         Self {
             id: format!("{provider}:{kind}:{}", p.display()),
@@ -128,7 +130,7 @@ impl Item {
             && !self.veto
             && !self.require_force
             && self.warn.is_empty()
-            && (self.category != "artifacts" || age >= 86400)
+            && (self.category != "artifacts" || age >= Self::MIN_RECOMMENDED_ARTIFACT_AGE)
             && (self.strong
                 || (self.risk == Risk::Safe && self.size >= 1 << 20)
                 || (self.risk == Risk::Moderate && age >= s.stale && age > 0));
@@ -242,5 +244,29 @@ fn overlap_totals_include_commands_and_disjoint_parts_of_groups() {
     ] {
         assert_eq!(total(items.into_iter()), 94);
         assert_eq!(observed(items.into_iter()), 117);
+    }
+}
+
+#[test]
+fn artifact_age_cutoff_is_inclusive() {
+    let now = 1_700_000_000_000_000_000;
+    let cutoff = now - 86_400_000_000_000;
+    for (activity, old_enough) in [
+        (0, false),
+        (i64::MAX, false),
+        (now + 1, false),
+        (cutoff + 1, false),
+        (cutoff, true),
+        (cutoff - 1, true),
+    ] {
+        let it = Item {
+            activity,
+            ..Item::default()
+        };
+        assert_eq!(
+            it.matches_age(Item::MIN_RECOMMENDED_ARTIFACT_AGE, now),
+            old_enough
+        );
+        assert!(it.matches_age(0, now));
     }
 }

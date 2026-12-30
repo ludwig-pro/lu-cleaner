@@ -153,16 +153,14 @@ fn artifact_age_uses_source_activity_before_sizing() {
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
         .unwrap();
-    for (age, count) in [("1d", 1), ("0", 2)] {
-        let out = h.run(&[
-            "artifacts",
-            "--older-than",
-            age,
-            "--min-size",
-            "0",
-            "--verbose",
-            "--json",
-        ]);
+    for (filter, count) in [
+        (&["--older-than", "1d"][..], 1),
+        (&["--smart"], 1),
+        (&["--older-than", "0"], 2),
+    ] {
+        let mut args = vec!["artifacts", "--min-size", "0", "--verbose", "--json"];
+        args.extend_from_slice(filter);
+        let out = h.run(&args);
         assert!(out.status.success());
         let report: Value = serde_json::from_slice(&out.stdout).unwrap();
         let items = report["items"].as_array().unwrap();
