@@ -226,8 +226,131 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         timing,
     })
 }
+
+// Each independent item contributes the same bytes to every subset containing
+// it. Leave equal and nested paths to model::total in their original order,
+// even when only one target in a multi-path item overlaps.
+fn independent_bytes(items: &[Item]) -> Vec<Option<u64>> {
+    let mut bytes = Vec::with_capacity(items.len());
+    let mut paths = std::collections::HashMap::with_capacity(items.len());
+    let mut shallowest = usize::MAX;
+    let mut depths = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if !item.cleanable && !item.recommended {
+            bytes.push(None);
+            continue;
+        }
+        bytes.push(Some(total(std::iter::once(item))));
+        for path in item.targets() {
+            let depth = path.components().count();
+            if depth == 0 {
+                // An empty path prefixes even absolute paths.
+                return vec![None; items.len()];
+            }
+            shallowest = shallowest.min(depth);
+            if depth >= depths.len() {
+                depths.resize(depth + 1, false);
+            }
+            depths[depth] = true;
+            if let Some((other, _)) = paths.insert(path.as_path(), (i, depth)) {
+                bytes[i] = None;
+                bytes[other] = None;
+            }
+        }
+    }
+    // Stop at the nearest matching ancestor. Its own lookup covers the
+    // rest of the chain. Only hash ancestors at depths with actual targets,
+    // so one shallow outlier doesn't force hashing every deep prefix.
+    for (path, &(i, depth)) in &paths {
+        let mut ancestor = path.components();
+        for &present in depths[shallowest..depth].iter().rev() {
+            ancestor.next_back();
+            if !present {
+                continue;
+            }
+            if let Some(&(parent, _)) = paths.get(ancestor.as_path()) {
+                bytes[i] = None;
+                bytes[parent] = None;
+                break;
+            }
+        }
+    }
+    bytes
+}
+
+fn subtotal<'a>(rows: impl Iterator<Item = (&'a Item, Option<u64>)>) -> u64 {
+    let mut independent = 0;
+    let shared = total(rows.filter_map(|(item, bytes)| {
+        if let Some(n) = bytes {
+            independent += n;
+            None
+        } else {
+            Some(item)
+        }
+    }));
+    independent + shared
+}
+
+#[test]
+fn report_totals_keep_shared_targets_in_order() {
+    let row = |category: &str, path: &str, freed| Item {
+        category: category.into(),
+        path: Some(path.into()),
+        freed,
+        cleanable: true,
+        recommended: true,
+        ..Item::default()
+    };
+    let mut parent = row("worktrees", "/repo", 100);
+    parent.recommended = false;
+    let mut group = row("js", "/repo/lib", 24);
+    group.paths.push("/separate".into());
+    group.stats = [20, 4]
+        .map(|freed| walk::Stats {
+            freed,
+            ..Default::default()
+        })
+        .into();
+    let mut command = row("containers", "", 6);
+    command.path = None;
+    let review = Item {
+        category: "system".into(),
+        path: Some("/repo/seen".into()),
+        size: 9,
+        ..Item::default()
+    };
+    let report = Report {
+        items: vec![
+            parent,
+            row("artifacts", "/repo/build", 40),
+            row("artifacts", "/repo/build/intermediate/dirs/sub", 7),
+            row("artifacts", "/repo/./build", 999),
+            group,
+            command,
+            review,
+            row("android", "/repo-extra", 5),
+        ],
+        ms: 0,
+        errors: BTreeMap::new(),
+        timing: BTreeMap::new(),
+        deep: None,
+    };
+    assert_eq!(
+        report.totals(),
+        json!({
+            "size": 115, "recommended": 75, "items": 8,
+            "by_category": {"worktrees":100,"artifacts":40,"js":24,"containers":6,"android":5},
+            "recommended_by_category": {"worktrees":0,"artifacts":40,"js":24,"containers":6,"android":5},
+            "shared_by_category": {"artifacts":40,"js":20},
+            "review_by_category": {"system":9}
+        })
+    );
+}
+
 impl Report {
     pub fn totals(&self) -> Value {
+        let independent = independent_bytes(&self.items);
+        let rows = self.items.iter().zip(independent.iter().copied());
         let mut cats = BTreeMap::new();
         let mut shared = BTreeMap::new();
         let mut recommended = BTreeMap::new();
@@ -235,10 +358,9 @@ impl Report {
         let mut all = Vec::new();
         let mut size = 0;
         for (cat, _) in CATEGORIES {
-            let v: Vec<_> = self
-                .items
-                .iter()
-                .filter(|x| x.cleanable && x.category == cat)
+            let v: Vec<_> = rows
+                .clone()
+                .filter(|(x, _)| x.cleanable && x.category == cat)
                 .collect();
             let observed = model::observed(
                 self.items
@@ -251,14 +373,17 @@ impl Report {
             if v.is_empty() {
                 continue;
             }
-            let bytes = total(v.iter().copied());
-            recommended.insert(cat, total(v.iter().copied().filter(|it| it.recommended)));
+            let bytes = subtotal(v.iter().copied());
+            recommended.insert(
+                cat,
+                subtotal(v.iter().copied().filter(|(it, _)| it.recommended)),
+            );
             let prior = size;
             all.extend(v);
             size = if cats.is_empty() {
                 bytes
             } else {
-                total(all.iter().copied())
+                subtotal(all.iter().copied())
             };
             let overlap = (bytes + prior).saturating_sub(size).min(bytes);
             cats.insert(cat, bytes);
@@ -266,7 +391,16 @@ impl Report {
                 shared.insert(cat, overlap);
             }
         }
-        json!({"size":size,"recommended":total(self.items.iter().filter(|x|x.recommended)),"items":self.items.len(),"by_category":cats,"shared_by_category":shared,"recommended_by_category":recommended,"review_by_category":review})
+        let recommended_total = subtotal(rows.filter(|(it, _)| it.recommended));
+        json!({
+            "size": size,
+            "recommended": recommended_total,
+            "items": self.items.len(),
+            "by_category": cats,
+            "shared_by_category": shared,
+            "recommended_by_category": recommended,
+            "review_by_category": review,
+        })
     }
     pub fn display(&self, c: &Cli, s: &Settings) -> Result<()> {
         let totals = self.totals();
