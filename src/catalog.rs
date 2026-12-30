@@ -136,6 +136,13 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(0)
         * 3_600_000_000_000;
+    let eligible = |m: &fs::Metadata| {
+        (if e.files { m.is_file() } else { m.is_dir() })
+            && (age <= 0 || now.saturating_sub(crate::walk::nanos(m)) >= age)
+    };
+    // Reject obvious misses during expansion. Retention rules still need
+    // the full set of matches for ranking. Recheck survivors on fresh metadata.
+    let accept = |m: &fs::Metadata| e.keep_latest > 0 || eligible(m);
     for pat in &e.paths {
         let found = if let Some(rel) = pat.strip_prefix("~/") {
             if rel.starts_with("Library/Containers/")
@@ -143,12 +150,12 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             {
                 continue;
             }
-            expand(&s.home, rel)
+            expand_if(&s.home, rel, accept)
         } else if let Some(rel) = pat.strip_prefix("$TMPDIR/") {
             let Some(t) = crate::guard::temp_root(&s.home) else {
                 continue;
             };
-            expand(&t, rel)
+            expand_if(&t, rel, accept)
         } else {
             continue;
         };
@@ -164,15 +171,11 @@ fn candidates(e: &Entry, s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             let Ok(m) = p.symlink_metadata() else {
                 continue;
             };
-            if (if e.files { !m.is_file() } else { !m.is_dir() }) || !no_links(&p) {
-                continue;
-            }
-            let mt = crate::walk::nanos(&m);
-            if age > 0 && now.saturating_sub(mt) < age {
+            if !eligible(&m) || !no_links(&p) {
                 continue;
             }
             if selected.insert(p.clone()) {
-                paths.push((p, mt))
+                paths.push((p, crate::walk::nanos(&m)))
             }
         }
     }
@@ -232,4 +235,43 @@ pub fn minimum(kind: &str) -> u64 {
         .iter()
         .find(|e| e.id == kind)
         .map_or(0, |e| e.min_bytes.max(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::Cli;
+    use clap::Parser;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn snapshot_cutoff_applies_only_to_final_files_and_includes_exact_boundary() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "-k", "ai-codex-shell-snapshots"]);
+        let s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        let dir = s.home.join(".codex/shell_snapshots");
+        fs::create_dir_all(&dir).unwrap();
+        let cutoff = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        let boundary = dir.join("boundary.sh");
+        fs::File::create(&boundary)
+            .unwrap()
+            .set_modified(cutoff)
+            .unwrap();
+        fs::File::create(dir.join("recent.sh"))
+            .unwrap()
+            .set_modified(cutoff + Duration::from_secs(1))
+            .unwrap();
+        let wrong_type = dir.join("folder");
+        fs::create_dir(&wrong_type).unwrap();
+        fs::File::open(&wrong_type)
+            .unwrap()
+            .set_modified(cutoff)
+            .unwrap();
+        let now = (1_600_000_000 + 168 * 3600) * 1_000_000_000_i64;
+        let items = scan(&s, &Guard::new(&s).unwrap(), now);
+        assert_eq!(
+            items.iter().flat_map(Item::targets).collect::<Vec<_>>(),
+            [&boundary]
+        );
+    }
 }
