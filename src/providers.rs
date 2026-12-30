@@ -31,6 +31,8 @@ macro_rules! sources {
         &[$($(Source{provider:$provider,cat:$cat,kind:$kind,risk:Risk::$risk,keep:$keep,process:$process,path:$path},)*)*]
     }
 }
+mod downloads;
+
 const SOURCES: &[Source] = sources! {
     "apple" "xcode" "Xcode,xcodebuild" {
         "xcode-derived-data" Moderate false "Library/Developer/Xcode/DerivedData/*";
@@ -133,12 +135,6 @@ const SOURCES: &[Source] = sources! {
         "orbstack-data" Never false ".orbstack/data";
     }
     "system" "system" "" {
-        "downloads-installers" Caution false "Downloads/*.[dD][mM][gG]";
-        "downloads-installers" Caution false "Downloads/*.pkg";
-        "downloads-archives" Caution false "Downloads/*.zip";
-        "downloads-archives" Caution false "Downloads/*.tar.gz";
-        "downloads-mobile-builds" Caution false "Downloads/*.ipa";
-        "downloads-mobile-builds" Caution false "Downloads/*.apk";
         "ios-device-backup" Never false "Library/Application Support/MobileSync/Backup/*";
         "trash-finder" Caution false ".Trash/*";
     }
@@ -196,6 +192,9 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
         keep.extend(paths.iter().take(s.cfg.keep_latest).cloned());
         paths.retain(|p| !keep.contains(p) && !pins.contains(&label(p)));
     }
+    items(rule, s, paths)
+}
+fn items(rule: &Source, s: &Settings, paths: Vec<PathBuf>) -> Vec<Item> {
     paths
         .into_iter()
         .filter_map(|p| {
@@ -332,6 +331,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             let mut items: Vec<_> = SOURCES
                 .par_iter()
                 .flat_map_iter(|r| candidates(r, s, &pins, now))
+                .chain(rayon::iter::once(s).flat_map_iter(downloads::scan))
                 .collect();
             crate::android::devices(s, g, &mut items);
             items
