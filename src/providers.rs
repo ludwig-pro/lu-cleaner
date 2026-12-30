@@ -15,6 +15,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     process::Command,
+    sync::LazyLock,
 };
 
 struct Source {
@@ -178,7 +179,12 @@ fn pins(s: &Settings) -> HashSet<String> {
     }
     pins
 }
-fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> Vec<Item> {
+fn candidates(
+    rule: &Source,
+    s: &Settings,
+    pins: &LazyLock<HashSet<String>, impl FnOnce() -> HashSet<String>>,
+    now: i64,
+) -> Vec<Item> {
     // A static source's risk never changes during discovery or measurement.
     // Avoid expanding its globs when every resulting item would be filtered out.
     if rule.risk > s.risk || !s.category(rule.cat) || !s.kind(rule.kind, rule.provider) {
@@ -362,7 +368,8 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     let inventory = s.kind("ios-simulator", "apple") || s.kind("ios-simulator-orphan", "apple");
     let (mut items, mut rows) = rayon::join(
         || {
-            let pins = pins(s);
+            // Load all pins once, only when a version survives both retention rules.
+            let pins = LazyLock::new(|| pins(s));
             // collect checks every target against the guard before measurement.
             let mut items: Vec<_> = SOURCES
                 .par_iter()
@@ -436,6 +443,34 @@ mod tests {
             assert_eq!(items.len(), expected, "{limit:?}");
             assert!(items.iter().all(|item| item.risk <= limit));
         }
+    }
+
+    #[test]
+    fn version_pins_are_only_loaded_for_unretained_versions() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "-k", "node-version"]);
+        let s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        let rule = SOURCES
+            .iter()
+            .find(|r| r.path == ".nvm/versions/node/*")
+            .unwrap();
+        let versions = s.home.join(".nvm/versions/node");
+        let loaded = std::cell::Cell::new(false);
+        let lazy = LazyLock::new(|| {
+            loaded.set(true);
+            pins(&s)
+        });
+        fs::create_dir_all(versions.join("v20")).unwrap();
+        assert!(candidates(rule, &s, &lazy, 0).is_empty());
+        assert!(!loaded.get());
+
+        fs::create_dir_all(s.home.join(".nvm/alias")).unwrap();
+        fs::write(s.home.join(".nvm/alias/default"), "v20\n").unwrap();
+        fs::create_dir(versions.join("v21")).unwrap();
+        fs::create_dir(versions.join("v22")).unwrap();
+        let items = candidates(rule, &s, &lazy, 0);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].first(), versions.join("v21"));
     }
 
     #[test]
