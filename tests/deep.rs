@@ -175,7 +175,7 @@ fn duplicate_detection_compares_contents_and_ignores_aliases() {
 }
 
 #[test]
-fn wide_bundle_merges_hard_links_across_child_batches() {
+fn wide_bundle_merges_hard_links_across_child_directories() {
     use std::os::unix::fs::MetadataExt;
 
     let h = Home::new();
