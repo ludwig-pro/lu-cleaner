@@ -115,7 +115,12 @@ impl Tree {
             }
         }
         self.findings.extend(other.findings);
-        self.candidates.extend(other.candidates);
+        // The root and single-child branches can reuse the whole buffer.
+        if self.candidates.is_empty() {
+            self.candidates = other.candidates;
+        } else {
+            self.candidates.extend(other.candidates);
+        }
     }
 
     fn add(&mut self, kind: &str, path: &Path, size: u64, note: &str) {
