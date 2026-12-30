@@ -327,12 +327,30 @@ fn every_view_fits_after_resizing_and_hides_terminal_controls() {
 }
 
 #[test]
+fn disk_explorer_uses_original_name_for_navigation() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let entry = crate::scan::AnalysisEntry {
+        parent: Path::new("/tmp/parent"),
+        name: OsStr::from_bytes(b"dir-\xff").into(),
+        size: 0,
+        dir: true,
+        files: 0,
+        unreadable: 0,
+    };
+    assert_eq!(entry.name(), "dir-\u{fffd}");
+    assert_eq!(entry.path().as_os_str().as_bytes(), b"/tmp/parent/dir-\xff");
+}
+
+#[test]
 fn disk_explorer_handles_empty_and_untrusted_names() {
     let entry = crate::scan::AnalysisEntry {
-        path: "/tmp/workspace\n\u{1b}[2J".into(),
+        parent: Path::new("/tmp"),
+        name: std::ffi::OsStr::new("workspace\n\u{1b}[2J").into(),
         size: 1000,
         dir: true,
-        ..Default::default()
+        files: 1,
+        unreadable: 0,
     };
     for entries in [&[][..], &[entry][..]] {
         for (w, h) in [(1, 1), (45, 8), (120, 24)] {

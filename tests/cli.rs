@@ -93,6 +93,7 @@ fn analyze_keeps_the_json_shape_and_text_limit() {
         .all(|pair| pair[0]["size"].as_u64() >= pair[1]["size"].as_u64()));
     for e in entries {
         let path = Path::new(e["path"].as_str().unwrap());
+        assert_eq!(path.parent(), Some(h.path("docs").as_path()));
         assert_eq!(e["name"], path.file_name().unwrap().to_str().unwrap());
         assert_eq!(e["dir"], path.ends_with("nested"));
         assert_eq!(e["files"], 1);

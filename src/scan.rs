@@ -532,26 +532,35 @@ impl Report {
         Ok(())
     }
 }
-#[derive(Default)]
-pub struct AnalysisEntry {
-    pub path: std::path::PathBuf,
+// A full listing can retain every child until sorting finishes. Share the
+// canonical parent and keep the original OS name, including non-UTF-8 bytes.
+pub struct AnalysisEntry<'a> {
+    pub parent: &'a std::path::Path,
+    pub name: Box<std::ffi::OsStr>,
     pub size: u64,
     pub files: u64,
     pub dir: bool,
     pub unreadable: u64,
 }
 
-impl AnalysisEntry {
-    fn child(entry: std::fs::DirEntry, guard: &Guard) -> Option<Self> {
-        let path = entry.path();
-        (!guard.skipped(&path)).then_some(Self {
-            path,
-            ..Default::default()
+impl<'a> AnalysisEntry<'a> {
+    fn child(parent: &'a std::path::Path, entry: std::fs::DirEntry, guard: &Guard) -> Option<Self> {
+        (!guard.skipped(&entry.path())).then(|| Self {
+            parent,
+            name: entry.file_name().into_boxed_os_str(),
+            size: 0,
+            files: 0,
+            dir: false,
+            unreadable: 0,
         })
     }
 
+    pub fn path(&self) -> std::path::PathBuf {
+        self.parent.join(self.name.as_ref())
+    }
+
     fn measure(&mut self) {
-        match walk::measure(&self.path) {
+        match walk::measure(&self.path()) {
             Ok(st) => {
                 self.size = st.size;
                 self.files = st.files;
@@ -563,20 +572,20 @@ impl AnalysisEntry {
     }
 
     pub fn name(&self) -> std::borrow::Cow<'_, str> {
-        self.path.file_name().unwrap_or_default().to_string_lossy()
+        self.name.to_string_lossy()
     }
 }
 
-// Borrow the name from the path instead of retaining a second copy per row.
+// Only materialize a full path for the row currently being written.
 // Keep the field order of the previous JSON map.
-impl Serialize for AnalysisEntry {
+impl Serialize for AnalysisEntry<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
         let mut row = serializer.serialize_struct("AnalysisEntry", 6)?;
         row.serialize_field("dir", &self.dir)?;
         row.serialize_field("files", &self.files)?;
         row.serialize_field("name", &self.name())?;
-        row.serialize_field("path", &self.path)?;
+        row.serialize_field("path", &self.path())?;
         row.serialize_field("size", &self.size)?;
         row.serialize_field("unreadable", &self.unreadable)?;
         row.end()
@@ -585,11 +594,12 @@ impl Serialize for AnalysisEntry {
 
 // A short text report only needs the largest rows, but its total includes
 // every child. Number them before dispatch to preserve read_dir order on ties.
-fn largest_children(
+fn largest_children<'a>(
+    parent: &'a std::path::Path,
     children: impl Iterator<Item = std::fs::DirEntry> + Send,
     guard: &Guard,
     top: usize,
-) -> (Vec<AnalysisEntry>, u64) {
+) -> (Vec<AnalysisEntry<'a>>, u64) {
     // Share the directory iterator in small groups. Other workers can
     // continue reading while one is busy measuring a slow subtree.
     let mut numbered = children.enumerate();
@@ -604,7 +614,7 @@ fn largest_children(
             let mut rows = Vec::with_capacity(group.len());
             let mut sum = 0;
             for (i, child) in group {
-                if let Some(mut entry) = AnalysisEntry::child(child, guard) {
+                if let Some(mut entry) = AnalysisEntry::child(parent, child, guard) {
                     entry.measure();
                     sum += entry.size;
                     rows.push((i, entry));
@@ -650,10 +660,10 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
         let wide = prefix.len() == SAMPLE;
         let children = prefix.into_iter().chain(children);
         let (entries, sum) = if wide {
-            largest_children(children, &g, top)
+            largest_children(&dir, children, &g, top)
         } else {
             let mut entries: Vec<_> = children
-                .filter_map(|e| AnalysisEntry::child(e, &g))
+                .filter_map(|e| AnalysisEntry::child(&dir, e, &g))
                 .collect();
             entries.par_iter_mut().for_each(AnalysisEntry::measure);
             entries.sort_by_key(|x| Reverse(x.size));
@@ -663,12 +673,12 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
         if c.json {
             #[derive(Serialize)]
             struct Analysis<'a> {
-                entries: &'a [AnalysisEntry],
+                entries: &'a [AnalysisEntry<'a>],
                 root: &'a std::path::Path,
                 total: u64,
             }
             ensure!(
-                dir.to_str().is_some() && entries.iter().all(|e| e.path.to_str().is_some()),
+                dir.to_str().is_some() && entries.iter().all(|e| e.name.to_str().is_some()),
                 "non-UTF-8 path in analysis"
             );
             return crate::output(&Analysis {

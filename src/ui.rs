@@ -118,7 +118,7 @@ pub fn explore(
         match key()? {
             KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
             KeyCode::Enter | KeyCode::Right if entries.get(pos).is_some_and(|x| x.dir) => {
-                return Ok(Some(entries[pos].path.clone()))
+                return Ok(Some(entries[pos].path()))
             }
             KeyCode::Left | KeyCode::Backspace => return Ok(dir.parent().map(Path::to_owned)),
             k => movement(k, &mut pos, entries.len(), page),
