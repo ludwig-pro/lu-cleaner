@@ -9,7 +9,7 @@ use std::{
     collections::HashSet,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{LazyLock, OnceLock},
 };
 use unicode_normalization::UnicodeNormalization;
 
@@ -63,7 +63,36 @@ pub fn no_links(path: &Path) -> bool {
                 .is_ok_and(|m| !m.is_symlink() && !dataless(&m))
         })
 }
+struct ScanGlob {
+    prefix: PathBuf,
+    pattern: String,
+    matches: OnceLock<Vec<PathBuf>>,
+}
+
+impl ScanGlob {
+    fn paths(&self) -> &[PathBuf] {
+        self.matches.get_or_init(|| {
+            let mut paths = Vec::new();
+            expand_glob(&self.pattern, &mut paths);
+            compact(&mut paths);
+            paths
+        })
+    }
+
+    fn protects(&self, path: &Path) -> bool {
+        (path.starts_with(&self.prefix) || self.prefix.starts_with(path))
+            && overlaps(self.paths(), path)
+    }
+}
+
+fn expand_glob(pattern: &str, paths: &mut Vec<PathBuf>) {
+    if let Ok(matches) = glob::glob(pattern) {
+        paths.extend(matches.flatten().map(|p| key(&p)))
+    }
+}
+
 pub struct Guard {
+    scan_globs: Vec<ScanGlob>,
     roots: Vec<PathBuf>,
     protected: Vec<PathBuf>,
     globs: Vec<Vec<glob::Pattern>>,
@@ -93,10 +122,20 @@ impl Guard {
     pub(crate) fn inventory_boundaries(&self) -> impl Iterator<Item = &Path> {
         self.protected
             .iter()
+            .chain(self.scan_globs.iter().flat_map(ScanGlob::paths))
             .chain(&self.cloud)
             .map(PathBuf::as_path)
     }
     pub fn new(s: &Settings) -> Result<Self> {
+        Self::build(s, false)
+    }
+
+    pub fn for_scan(s: &Settings) -> Result<Self> {
+        Self::build(s, true)
+    }
+
+    fn build(s: &Settings, defer_globs: bool) -> Result<Self> {
+        let mut scan_globs = Vec::new();
         let home = &s.home;
         let dev = home.metadata()?.dev();
         let mut protected: Vec<_> = s.protect.iter().chain(&s.exclude).map(|p| key(p)).collect();
@@ -118,8 +157,20 @@ impl Guard {
                     glob::Pattern::escape(&home.to_string_lossy()),
                     rule
                 );
-                if let Ok(paths) = glob::glob(&pattern) {
-                    protected.extend(paths.flatten().map(|p| key(&p)))
+                if defer_globs {
+                    // Only a literal directory prefix can rule out overlap.
+                    // Leave all wildcard matching to the same filesystem glob.
+                    let literal: PathBuf = Path::new(rule)
+                        .iter()
+                        .take_while(|part| !part.to_string_lossy().contains(['*', '?', '[']))
+                        .collect();
+                    scan_globs.push(ScanGlob {
+                        prefix: key(&Path::new(home.to_string_lossy().as_ref()).join(literal)),
+                        pattern,
+                        matches: OnceLock::new(),
+                    });
+                } else {
+                    expand_glob(&pattern, &mut protected);
                 }
             } else {
                 protected.push(key(&home.join(rule)))
@@ -155,6 +206,7 @@ impl Guard {
         Ok(Self {
             roots,
             protected,
+            scan_globs,
             globs,
             home_key: key(home),
             deny,
@@ -203,6 +255,7 @@ impl Guard {
                 .get(self.roots.partition_point(|x| x < &k))
                 .is_some_and(|x| x.starts_with(&k))
             || overlaps(&self.protected, &k)
+            || self.scan_globs.iter().any(|rule| rule.protects(&k))
             || self.cloud.iter().any(|d| p.starts_with(d))
     }
     pub fn external(&self, p: &Path) -> bool {
@@ -340,6 +393,71 @@ mod tests {
             let expected = paths.iter().any(|d| d.starts_with(&k) || k.starts_with(d));
             assert_eq!(overlaps(&compacted, &k), expected, "{p}");
         }
+    }
+
+    #[test]
+    fn deferred_matches_agree_with_eager_boundaries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap().join("Café[*?]");
+        let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan"]);
+        let paths = [
+            ".claude/projects/Café/memory",
+            ".codex/state_10.sqlite-wal",
+            ".codex/goals_2.sqlite",
+            ".codex/memories_3.sqlite",
+        ];
+        for name in paths {
+            std::fs::create_dir_all(home.join(name)).unwrap();
+        }
+        let mut s = Settings::new(&cli, home.clone()).unwrap();
+        s.protect.push(home.join("literal/child"));
+        let eager = Guard::new(&s).unwrap();
+        let scan = Guard::for_scan(&s).unwrap();
+        for path in [
+            "literal",
+            "literal/child/note",
+            ".claude/projects-other",
+            ".codex-other",
+            "Developer/app/node_modules",
+        ] {
+            let p = home.join(path);
+            assert_eq!(scan.protected(&p), eager.protected(&p), "{path}");
+        }
+        assert!(scan.scan_globs.iter().all(|g| g.matches.get().is_none()));
+        for path in [
+            ".CLAUDE/PROJECTS/CAFE\u{301}",
+            ".claude/projects/Café/memory/note",
+            ".CODEX/GOALS_2.SQLITE",
+            ".codex/state_10.sqlite-wal/db",
+            ".codex/memories_3.sqlite",
+        ] {
+            let p = home.join(path);
+            assert!(eager.protected(&p) && scan.protected(&p), "{path}");
+        }
+        for path in [".claude/projects/Café/log", ".codex/goals_absent.sqlite"] {
+            let p = home.join(path);
+            assert!(!eager.protected(&p) && !scan.protected(&p), "{path}");
+        }
+        let inventory = Guard::for_scan(&s).unwrap();
+        let blocked: HashSet<_> = inventory.inventory_boundaries().collect();
+        assert_eq!(blocked, eager.inventory_boundaries().collect());
+    }
+
+    #[test]
+    fn scan_expands_on_first_overlap_and_reuses_that_snapshot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let cli = crate::cli::Cli::parse_from(["lu-cleaner", "scan"]);
+        let s = Settings::new(&cli, home.clone()).unwrap();
+        let scan = Guard::for_scan(&s).unwrap();
+        let project = home.join(".claude/projects/example");
+        assert!(!scan.protected(&home.join("unrelated")));
+        std::fs::create_dir_all(project.join("memory")).unwrap();
+        assert!(scan.protected(&project));
+        let next = home.join(".claude/projects/second");
+        std::fs::create_dir_all(next.join("memory")).unwrap();
+        assert!(!scan.protected(&next));
+        assert!(Guard::new(&s).unwrap().protected(&next));
     }
 
     #[test]
