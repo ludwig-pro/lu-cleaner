@@ -205,6 +205,45 @@ fn markers_protected_ancestors_and_nested_checkouts() {
     assert_eq!(result["items"][0]["cleanable"], false);
 }
 #[test]
+fn ignored_directory_probe_requires_a_possible_visible_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    h.write("dev/flat/.gitignore", ".hidden/\nsource/generated/\n");
+    h.write("dev/flat/.hidden/data", "private");
+    h.write("dev/flat/main.rs", "fn main() {}");
+    h.git(&h.path("dev/flat"), &["init", "-q"]);
+    let wrapper = h.write(
+        "bin/git",
+        "#!/bin/sh\nprintf x >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let scan = || {
+        let out = h
+            .command()
+            .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", h.path("bin"))
+            .args(["scan", "-k", "ignored-dir", "--min-size", "0", "--json"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(scan()["items"], serde_json::json!([]));
+    assert!(!h.path("calls").exists());
+
+    h.write("dev/flat/source/generated/data", "build");
+    let report = scan();
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"x");
+    assert_eq!(report["items"].as_array().unwrap().len(), 1);
+    assert_eq!(report["items"][0]["kind"], "ignored-dir");
+    assert_eq!(
+        report["items"][0]["path"],
+        h.path("dev/flat/source/generated").to_str().unwrap()
+    );
+}
+
+#[test]
 fn git_tracked_content_is_never_removed() {
     let h = Home::new();
     let p = h.project();
@@ -333,45 +372,6 @@ fn git_probes_are_batched_and_keep_literal_paths_distinct() {
             assert_eq!(it["meta"]["git"], "ignored");
         }
     }
-}
-
-#[test]
-fn ignored_directory_probe_requires_a_possible_visible_directory() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let h = Home::new();
-    h.write("dev/flat/.gitignore", ".hidden/\nsource/generated/\n");
-    h.write("dev/flat/.hidden/data", "private");
-    h.write("dev/flat/main.rs", "fn main() {}");
-    h.git(&h.path("dev/flat"), &["init", "-q"]);
-    let wrapper = h.write(
-        "bin/git",
-        "#!/bin/sh\nprintf x >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
-    );
-    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
-    let scan = || {
-        let out = h
-            .command()
-            .env("REAL_PATH", std::env::var_os("PATH").unwrap())
-            .env("PATH", h.path("bin"))
-            .args(["scan", "-k", "ignored-dir", "--min-size", "0", "--json"])
-            .output()
-            .unwrap();
-        assert!(out.status.success());
-        serde_json::from_slice::<Value>(&out.stdout).unwrap()
-    };
-    assert_eq!(scan()["items"], serde_json::json!([]));
-    assert!(!h.path("calls").exists());
-
-    h.write("dev/flat/source/generated/data", "build");
-    let report = scan();
-    assert_eq!(fs::read(h.path("calls")).unwrap(), b"x");
-    assert_eq!(report["items"].as_array().unwrap().len(), 1);
-    assert_eq!(report["items"][0]["kind"], "ignored-dir");
-    assert_eq!(
-        report["items"][0]["path"],
-        h.path("dev/flat/source/generated").to_str().unwrap()
-    );
 }
 
 #[test]
