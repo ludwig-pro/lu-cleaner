@@ -609,8 +609,10 @@ impl Picker<'_> {
             }
         }
         match &self.input {
-            Input::Review { answer, .. } => {
-                let required = if self.selection.caution { "yes" } else { "y" };
+            Input::Review {
+                answer, caution, ..
+            } => {
+                let required = if *caution { "yes" } else { "y" };
                 keys.add(Warning, &format!("{}  ", self.mode));
                 keys.add(Strong, &format!("Type {required}"));
                 if w >= 47 {
