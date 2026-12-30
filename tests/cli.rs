@@ -336,6 +336,52 @@ fn git_probes_are_batched_and_keep_literal_paths_distinct() {
 }
 
 #[test]
+fn filtered_artifacts_skip_only_repositories_with_no_git_dependent_choices() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    h.project();
+    h.git(&h.path("dev/project"), &["init", "-q"]);
+    h.write("dev/project/.gitignore", "node_modules/\n");
+    h.write("dev/app/Podfile", "");
+    h.write("dev/app/Pods/A", "data");
+    h.write("dev/app/package.json", "{}");
+    h.write("dev/app/node_modules/B", "data");
+    h.write("dev/app/.gitignore", "Pods/\nnode_modules/\n");
+    h.git(&h.path("dev/app"), &["init", "-q"]);
+    // The unrequested generic build rule still needs Git evidence to
+    // decide whether to descend into this nested project.
+    h.write("dev/other/Podfile", "");
+    h.write("dev/other/build/nested/Podfile", "");
+    h.write("dev/other/build/nested/Pods/C", "nested");
+    h.write("dev/other/.gitignore", "build/\n");
+    h.git(&h.path("dev/other"), &["init", "-q"]);
+
+    let wrapper = h.write(
+        "bin/git",
+        "#!/bin/sh\necho \"$PWD\" >> \"$HOME/calls\"\nPATH=\"$REAL_PATH\" exec git \"$@\"\n",
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = h
+        .command()
+        .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+        .env("PATH", h.path("bin"))
+        .args(["artifacts", "-t", "pods", "--min-size", "0", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let items = report["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["path"], h.path("dev/app/Pods").to_str().unwrap());
+    assert_eq!(items[0]["meta"]["git"], "ignored");
+    let calls = fs::read_to_string(h.path("calls")).unwrap();
+    assert!(!calls.lines().any(|p| p.ends_with("/project")));
+    assert!(calls.lines().any(|p| p.ends_with("/app")));
+    assert!(calls.lines().any(|p| p.ends_with("/other")));
+}
+
+#[test]
 fn git_failure_cannot_authorize_an_artifact_or_a_later_cleanup() {
     use std::os::unix::fs::PermissionsExt;
 

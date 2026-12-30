@@ -611,7 +611,16 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
                 .flat_map(|d| &d.groups)
                 .flat_map(|g| &g.choices)
                 .filter(|(it, _)| it.kind != "ignored-dir")
-                .filter_map(|(it, _)| Some((it.git.as_deref()?, it.first()))),
+                .filter_map(|(it, rule)| {
+                    let repo = it.git.as_deref()?;
+                    // Simple built-in rules always accept the path, even if Git
+                    // is unavailable. Keep those paths in discovery and source
+                    // activity exclusions, but only probe when their status can
+                    // affect the report, rule precedence or further descent.
+                    let needed = s.kind(&it.kind, &it.provider)
+                        || rule.is_none_or(|r| r.generic || r.need_content);
+                    Some((repo, it.first(), needed))
+                }),
         );
         searches
             .par_iter_mut()
