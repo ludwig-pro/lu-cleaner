@@ -115,7 +115,7 @@ struct Search {
     text: Vec<Option<String>>,
     hits: Vec<usize>,
     category: Option<usize>,
-    needle: String,
+    prefix: String,
 }
 
 struct Picker<'a> {
@@ -228,47 +228,54 @@ impl<'a> Picker<'a> {
             text: vec![None; self.items.len()],
             hits: Vec::new(),
             category: None,
-            needle: String::new(),
+            prefix: String::new(),
         });
 
-        // Compare folded strings: adding a character can change how a
-        // previous one lowercases (e.g. Greek final sigma).
+        // A lowercase prefix remains useful when the user types more or
+        // backspaces to that prefix. Compare after lowercasing because adding
+        // a letter can change a previous character (e.g. Greek final sigma).
         if search.category == self.category
-            && !search.needle.is_empty()
-            && needle.starts_with(&search.needle)
+            && !search.prefix.is_empty()
+            && needle.starts_with(&search.prefix)
         {
-            search.hits.retain(|&i| {
-                search.text[i]
-                    .as_ref()
-                    .is_some_and(|text| text.contains(&needle))
+            self.matches.extend(search.hits.iter().filter_map(|&i| {
+                let text = search.text[i].as_ref()?;
+                text.contains(&needle).then_some(&self.items[i])
+            }));
+            return;
+        }
+
+        // Retain one selective prefix, capped at 8 KiB of indices on 64-bit.
+        const MAX_HITS: usize = 1024;
+        search.category = self.category;
+        search.hits.clear();
+        search.prefix.clear();
+        let category = self.category.map(|i| self.groups[i].id);
+        for (i, item) in self.items.iter().enumerate() {
+            if category.is_some_and(|id| id != item.category) {
+                continue;
+            }
+            // A category search only needs text for that group's rows.
+            let text = search.text[i].get_or_insert_with(|| {
+                format!(
+                    "{} {} {} {}",
+                    item.name,
+                    item.kind,
+                    item.category,
+                    item.first().display()
+                )
+                .to_lowercase()
             });
-        } else {
-            search.category = self.category;
-            let category = self.category.map(|i| self.groups[i].id);
-            search.hits.clear();
-            for (i, item) in self.items.iter().enumerate() {
-                if category.is_some_and(|id| id != item.category) {
-                    continue;
-                }
-                // A category search only needs text for that group's rows.
-                let text = search.text[i].get_or_insert_with(|| {
-                    format!(
-                        "{} {} {} {}",
-                        item.name,
-                        item.kind,
-                        item.category,
-                        item.first().display()
-                    )
-                    .to_lowercase()
-                });
-                if text.contains(&needle) {
+            if text.contains(&needle) {
+                self.matches.push(item);
+                if search.hits.len() < MAX_HITS {
                     search.hits.push(i);
                 }
             }
         }
-        search.needle = needle;
-        self.matches
-            .extend(search.hits.iter().map(|&i| &self.items[i]));
+        if self.matches.len() == search.hits.len() {
+            search.prefix = needle;
+        }
     }
 
     fn select_recommended(&mut self) {
