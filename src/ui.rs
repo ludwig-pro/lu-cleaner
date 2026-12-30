@@ -155,6 +155,13 @@ enum Input {
     },
 }
 
+struct Search {
+    text: Vec<Option<String>>,
+    hits: Vec<usize>,
+    category: Option<usize>,
+    prefix: String,
+}
+
 struct Picker<'a> {
     items: &'a [Item],
     groups: Vec<Group<'a>>,
@@ -175,7 +182,7 @@ struct Picker<'a> {
     input: Input,
     details: bool,
     query: String,
-    search: Option<Vec<String>>,
+    search: Option<Search>,
     matches: Vec<&'a Item>,
 }
 
@@ -270,28 +277,59 @@ impl<'a> Picker<'a> {
             self.matches.extend(self.items);
             return;
         }
-        // Most sessions never search. Build the index only on first input.
-        let search = self.search.get_or_insert_with(|| {
-            self.items
-                .iter()
-                .map(|x| {
-                    format!(
-                        "{} {} {} {}",
-                        x.name,
-                        x.kind,
-                        x.category,
-                        x.first().display()
-                    )
-                    .to_lowercase()
-                })
-                .collect()
-        });
         let needle = self.query.to_lowercase();
-        let category = self.category.map(|i| self.groups[i].id);
-        self.matches
-            .extend(self.items.iter().zip(search).filter_map(|(x, q)| {
-                (category.is_none_or(|id| id == x.category) && q.contains(&needle)).then_some(x)
+        let search = self.search.get_or_insert_with(|| Search {
+            text: vec![None; self.items.len()],
+            hits: Vec::new(),
+            category: None,
+            prefix: String::new(),
+        });
+
+        // A lowercase prefix remains useful when the user types more or
+        // backspaces to that prefix. Compare after lowercasing because adding
+        // a letter can change a previous character (e.g. Greek final sigma).
+        if search.category == self.category
+            && !search.prefix.is_empty()
+            && needle.starts_with(&search.prefix)
+        {
+            self.matches.extend(search.hits.iter().filter_map(|&i| {
+                let text = search.text[i].as_ref()?;
+                text.contains(&needle).then_some(&self.items[i])
             }));
+            return;
+        }
+
+        // Retain one selective prefix, capped at 8 KiB of indices on 64-bit.
+        const MAX_HITS: usize = 1024;
+        search.category = self.category;
+        search.hits.clear();
+        search.prefix.clear();
+        let category = self.category.map(|i| self.groups[i].id);
+        for (i, item) in self.items.iter().enumerate() {
+            if category.is_some_and(|id| id != item.category) {
+                continue;
+            }
+            // A category search only needs text for that group's rows.
+            let text = search.text[i].get_or_insert_with(|| {
+                format!(
+                    "{} {} {} {}",
+                    item.name,
+                    item.kind,
+                    item.category,
+                    item.first().display()
+                )
+                .to_lowercase()
+            });
+            if text.contains(&needle) {
+                self.matches.push(item);
+                if search.hits.len() < MAX_HITS {
+                    search.hits.push(i);
+                }
+            }
+        }
+        if self.matches.len() == search.hits.len() {
+            search.prefix = needle;
+        }
     }
 
     fn select_recommended(&mut self) {
