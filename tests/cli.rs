@@ -359,6 +359,9 @@ printf '%s\n' "$DEVICES"
     fs::create_dir_all(device.join("data/Library")).unwrap();
     let files = ["-k", "ios-simulator-logs,ios-simulator-caches"];
     assert_eq!(scan("Shutdown", &files), serde_json::json!([]));
+    let moderate = ["--risk", "moderate"];
+    assert_eq!(scan("Shutdown", &moderate), serde_json::json!([]));
+    assert_eq!(scan("Shutdown", &["--smart"]), serde_json::json!([]));
     assert!(!h.path("calls").exists());
 
     fs::create_dir_all(device.join("data/Library/Logs")).unwrap();
@@ -393,6 +396,14 @@ printf '%s\n' "$DEVICES"
     }
     // Both paths share a single lookup per scan, with fresh state each time.
     assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxx");
+
+    // Excluding the devices themselves must still verify both kinds of files.
+    let restricted = scan("Booted", &moderate);
+    let rows = restricted.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|i| i["cleanable"] == false));
+    assert_eq!(scan("Booted", &["--smart"]), serde_json::json!([]));
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxxxx");
 
     // A verified sibling must not authorize logs for another device.
     let other = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
