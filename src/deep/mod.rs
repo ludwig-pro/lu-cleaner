@@ -88,7 +88,7 @@ struct Tree {
     errors: u64,
     findings: Vec<Finding>,
     preview: Option<Box<FilePreview>>,
-    candidates: Vec<(PathBuf, u64)>,
+    candidates: Vec<(duplicates::Pending, u64)>,
     links: HashMap<(u64, u64), u64>,
 }
 
@@ -205,6 +205,7 @@ impl Search<'_> {
                     | ".npm"
                     | "__pycache__"
             );
+        let mut candidate_dir = None;
         let mut project = false;
         let mut children = Vec::new();
         // Normalize file names only in directories containing protected
@@ -269,7 +270,15 @@ impl Search<'_> {
                 && !name.ends_with(".key")
                 && !name.ends_with(".pem")
             {
-                tree.candidates.push((path, entry.logical));
+                // Single candidates can keep the path we already built.
+                let pending = if tree.candidates.is_empty() {
+                    duplicates::Pending::Full(path)
+                } else {
+                    let parent =
+                        candidate_dir.get_or_insert_with(|| std::sync::Arc::new(dir.to_owned()));
+                    duplicates::Pending::Shared(parent.clone(), name.into())
+                };
+                tree.candidates.push((pending, entry.logical));
             }
         });
         tree.errors += result.unwrap_or(1);
