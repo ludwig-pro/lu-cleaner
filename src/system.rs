@@ -292,12 +292,15 @@ impl Processes {
     // read the live process list and do one direct lookup.
     pub fn index(&self) -> impl Fn(&crate::model::Item) -> Option<String> + '_ {
         let running: HashSet<_> = self.names.iter().map(|n| n.to_ascii_lowercase()).collect();
-        let used: HashSet<_> = self
-            .cwd
-            .iter()
-            .chain(&self.exe)
-            .flat_map(|p| p.ancestors())
-            .collect();
+        let mut used = HashSet::new();
+        for path in self.cwd.iter().chain(&self.exe) {
+            for dir in path.ancestors() {
+                // A previous walk inserted this directory and all its parents.
+                if !used.insert(dir) {
+                    break;
+                }
+            }
+        }
         move |it| {
             self.check(
                 it,
@@ -327,11 +330,27 @@ fn scan_process_index_matches_fresh_lookups() {
     let running = Processes {
         valid: true,
         names: vec!["Xcode".into(), "Go".into()],
-        cwd: vec!["/dev/project/src".into()],
-        exe: vec!["/tools/bin/go".into()],
+        cwd: vec![
+            "/dev/project/src".into(),
+            "/dev/project/./src".into(),
+            "/dev/project/tests/unit".into(),
+        ],
+        exe: vec!["/tools/bin/go".into(), "/dev/project/bin/tool".into()],
     };
     let index = running.index();
-    for target in ["/dev/project", "/dev/pro", "/tools/bin", "/other"] {
+    for target in [
+        "/",
+        "/dev",
+        "/dev/project",
+        "/dev/project/src",
+        "/dev/project/tests",
+        "/dev/project/bin",
+        "/dev/project/bin/tool",
+        "/dev/project/bin/tool/child",
+        "/dev/pro",
+        "/tools/bin",
+        "/other",
+    ] {
         let mut it = Item {
             paths: vec!["/elsewhere".into(), target.into()],
             ..Item::default()
