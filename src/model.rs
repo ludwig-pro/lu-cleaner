@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -202,18 +202,26 @@ pub fn human(n: u64) -> String {
     unreachable!()
 }
 pub fn total<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
-    without_overlap(items, false).0
+    without_overlap(items, false, |_| {})
 }
 
 pub fn observed<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
-    without_overlap(items, true).0
+    without_overlap(items, true, |_| {})
 }
 
-pub fn total_and_disjoint<'a>(items: impl Iterator<Item = &'a Item>) -> (u64, bool) {
-    without_overlap(items, false)
+pub fn total_and_overlaps<'a>(items: impl Iterator<Item = &'a Item>) -> (u64, HashSet<&'a Path>) {
+    let mut overlaps = HashSet::new();
+    let sum = without_overlap(items, false, |path| {
+        overlaps.insert(path);
+    });
+    (sum, overlaps)
 }
 
-fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> (u64, bool) {
+fn without_overlap<'a>(
+    items: impl Iterator<Item = &'a Item>,
+    allocated: bool,
+    mut overlap: impl FnMut(&'a Path),
+) -> u64 {
     let mut paths = Vec::new();
     let mut sum = 0;
     for it in items {
@@ -242,29 +250,32 @@ fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -
                 .iter()
                 .all(|(path, _)| path.components().count() == depth)
         {
-            let mut seen = std::collections::HashSet::with_capacity(paths.len());
+            let mut seen = HashSet::with_capacity(paths.len());
             for &(path, size) in &paths {
                 if seen.insert(path) {
                     sum += size;
+                } else {
+                    overlap(path);
                 }
             }
-            return (sum, seen.len() == paths.len());
+            return sum;
         }
     }
     // Path sorts by component. Descendants immediately follow their parent,
     // and a stable sort keeps the first measurement of each identical path.
     paths.sort_by_key(|&(path, _)| path);
-    let mut disjoint = true;
     let mut previous: Option<&Path> = None;
     for (path, size) in paths {
-        if !previous.is_some_and(|p| path.starts_with(p)) {
+        if let Some(parent) = previous.filter(|p| path.starts_with(p)) {
+            // Toggling either side can change the contribution of the other.
+            overlap(parent);
+            overlap(path);
+        } else {
             sum += size;
             previous = Some(path);
-        } else {
-            disjoint = false;
         }
     }
-    (sum, disjoint)
+    sum
 }
 
 #[test]
@@ -288,7 +299,7 @@ fn same_depth_totals_respect_path_equality_and_target_stats() {
         ..Item::default()
     };
     let flat = [&group, &command];
-    assert_eq!(total_and_disjoint(flat.into_iter()), (39, true));
+    assert_eq!(total_and_overlaps(flat.into_iter()), (39, HashSet::new()));
     assert_eq!(observed(flat.into_iter()), 55);
 
     let alias = Item {
@@ -297,10 +308,17 @@ fn same_depth_totals_respect_path_equality_and_target_stats() {
         freed: 21,
         ..Item::default()
     };
+    let repeated = Path::new("/dev/0/cache");
     let first = [&alias, &group, &command];
     let last = [&group, &command, &alias];
-    assert_eq!(total_and_disjoint(first.into_iter()), (59, false));
-    assert_eq!(total_and_disjoint(last.into_iter()), (39, false));
+    assert_eq!(
+        total_and_overlaps(first.into_iter()),
+        (59, HashSet::from([repeated]))
+    );
+    assert_eq!(
+        total_and_overlaps(last.into_iter()),
+        (39, HashSet::from([repeated]))
+    );
     assert_eq!(observed(first.into_iter()), 83);
     assert_eq!(observed(last.into_iter()), 55);
 
@@ -309,8 +327,8 @@ fn same_depth_totals_respect_path_equality_and_target_stats() {
         ..alias
     };
     assert_eq!(
-        total_and_disjoint([&group, &command, &parent].into_iter()),
-        (59, false)
+        total_and_overlaps([&group, &command, &parent].into_iter()),
+        (59, HashSet::from([repeated, Path::new("/dev/0")]))
     );
 }
 
