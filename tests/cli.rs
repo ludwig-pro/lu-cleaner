@@ -474,7 +474,7 @@ fn worktree_age_checks_the_directory_and_git_file_before_inspection() {
     let h = Home::new();
     h.write("dev/main/readme", "first");
     let main = h.path("dev/main");
-    h.git(&main, &["init", "-q"]);
+    h.git(&main, &["init", "-q", "-b", "main"]);
     h.git(&main, &["add", "readme"]);
     h.git(&main, &["commit", "-qm", "initial"]);
     let old = UNIX_EPOCH + Duration::from_secs(1_600_000_000);
@@ -484,6 +484,7 @@ fn worktree_age_checks_the_directory_and_git_file_before_inspection() {
             &main,
             &["worktree", "add", "-qb", branch, path.to_str().unwrap()],
         );
+        h.git(&path, &["branch", "--set-upstream-to", "main"]);
         if branch != "new-dir" {
             fs::File::open(&path).unwrap().set_modified(old).unwrap();
         }
@@ -525,6 +526,8 @@ PATH="$REAL_PATH" exec git "$@"
     let r: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(r["items"].as_array().unwrap().len(), 1);
     assert_eq!(r["items"][0]["meta"]["branch"], "stale");
+    let smart = h.json(&["scan", "-c", "worktrees", "--min-size", "0", "--smart"]);
+    assert_eq!(smart["items"], r["items"]);
     let all = h.json(&["scan", "-c", "worktrees", "--min-size", "0"]);
     assert_eq!(all["items"].as_array().unwrap().len(), 3);
 }
