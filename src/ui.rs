@@ -168,7 +168,7 @@ struct Picker<'a> {
     groups: Vec<Group<'a>>,
     selection: Selection<'a>,
     reclaimable: u64,
-    disjoint: bool,
+    overlaps: HashSet<&'a Path>,
     unique_ids: bool,
     recommended: u64,
     disk: serde_json::Value,
@@ -230,8 +230,9 @@ impl<'a> Picker<'a> {
                 });
             }
         }
-        let (reclaimable, disjoint) =
-            crate::model::total_and_disjoint(items.iter().filter(|x| x.cleanable));
+        let (reclaimable, overlaps) =
+            crate::model::total_and_overlaps(items.iter().filter(|x| x.cleanable));
+        let disjoint = overlaps.is_empty();
         let unique_ids = {
             let mut ids = HashSet::with_capacity(items.len());
             items.iter().all(|x| ids.insert(&x.id))
@@ -241,7 +242,7 @@ impl<'a> Picker<'a> {
             groups,
             selection: Selection::default(),
             reclaimable,
-            disjoint,
+            overlaps,
             unique_ids,
             recommended: subset_totals(items.iter().filter(|x| x.recommended), disjoint).1,
             disk: crate::system::disk(&s.home),
@@ -395,14 +396,16 @@ impl<'a> Picker<'a> {
 
     fn refresh_totals(&mut self) {
         let selection = &mut self.selection;
-        selection.estimate = subset_totals(selection.items.iter().copied(), self.disjoint).1;
+        selection.estimate =
+            subset_totals(selection.items.iter().copied(), self.overlaps.is_empty()).1;
         for group in &mut self.groups {
             let selected = selection
                 .items
                 .iter()
                 .copied()
                 .filter(|x| x.category == group.id);
-            (group.selected, group.selected_size) = subset_totals(selected, self.disjoint);
+            (group.selected, group.selected_size) =
+                subset_totals(selected, self.overlaps.is_empty());
         }
     }
 
@@ -427,7 +430,10 @@ impl<'a> Picker<'a> {
         }
 
         let group = self.groups.iter_mut().find(|g| g.id == item.category);
-        if self.disjoint {
+        // Even when other rows overlap, an independent row is additive in
+        // every subset. A single conflicting target requires the full total.
+        if self.overlaps.is_empty() || item.targets().all(|p| !self.overlaps.contains(p.as_path()))
+        {
             let bytes = item.disjoint_freed();
             if remove {
                 selection.estimate -= bytes;

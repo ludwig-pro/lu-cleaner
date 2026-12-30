@@ -486,13 +486,26 @@ fn toggles_match_full_refresh_in_report_order() {
         let dir = tempfile::tempdir().unwrap();
         let cli = Cli::parse_from(["lu-cleaner"]);
         let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
-        for case in ["overlap", "disjoint", "duplicate ID"] {
+        for case in [
+            "overlap",
+            "disjoint",
+            "duplicate ID",
+            "bundle",
+            "alias",
+            "command",
+        ] {
             let mut items = base.items.to_vec();
-            if case != "overlap" {
+            let disjoint = matches!(case, "disjoint" | "duplicate ID");
+            if disjoint {
                 items[0].path = Some("/other".into());
             }
-            if case == "duplicate ID" {
-                items[1].id = items[0].id.clone();
+            match case {
+                "duplicate ID" => items[1].id = items[0].id.clone(),
+                // A single item can include both an ancestor and its descendant.
+                "bundle" => items[1].path = Some("/another/subdir".into()),
+                "alias" => items[0].path = items[1].path.clone(),
+                "command" => items[2].path = None,
+                _ => {}
             }
             items[2].require_force = true;
             items[1].paths.push("/another".into());
@@ -512,7 +525,7 @@ fn toggles_match_full_refresh_in_report_order() {
             let mut p = Picker::new(&cli, &settings, &report);
             let mut reference = Picker::new(&cli, &settings, &report);
             assert_eq!(p.unique_ids, case != "duplicate ID");
-            assert_eq!(p.disjoint, case != "overlap");
+            assert_eq!(p.overlaps.is_empty(), disjoint);
             for i in [2, 0, 1, 0, 2, 1, 0, 1, 2] {
                 p.toggle(&report.items[i]);
                 let id = &report.items[i].id;
@@ -593,7 +606,7 @@ fn bulk_selection_uses_target_stats_and_checks_duplicate_id_rows() {
             });
         }
         let mut p = Picker::new(&cli, &settings, &report);
-        assert!(p.disjoint);
+        assert!(p.overlaps.is_empty());
         assert_eq!(p.recommended, 66);
         keys(&mut p, &[Char('a'), Char('a')]);
         assert_eq!(p.selection.items.len(), report.items.len());
