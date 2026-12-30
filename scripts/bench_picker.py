@@ -68,19 +68,24 @@ def measure(binary, home, args, mode="fast"):
         assert status == (130 if mode == "cancel" else 0), data[-300:]
         assert mode == "fast" or sent
         restored = termios.tcgetattr(slave)
-        if sys.platform == "darwin" and restored != original:
-            # Darwin can set PENDIN when switching back to canonical mode.
-            # This is pending kernel work, cleared on the next input check.
-            print(f"{mode} after exit {status}: lflag delta {original[3] ^ restored[3]:#x}")
-            select.select([slave], [], [], 0)
+        if mode == "cancel":
+            assert sent and not pending and not ready
+            # Darwin can set PENDIN when restoring canonical mode. Exercise
+            # the next line without flushing or masking any terminal flags.
+            if restored != original:
+                print(f"{mode} after exit {status}: lflag delta {original[3] ^ restored[3]:#x}")
+            context = f"{mode} {child.args!r} exited {status}, attrs {restored!r}"
+            os.write(master, b"fresh")
+            assert not select.select([slave], [], [], 0)[0], f"early input: {context}"
+            os.write(master, b"\n")
+            assert select.select([slave], [], [], 10)[0], f"no canonical line: {context}"
+            line = os.read(slave, 8192)
+            assert line == b"fresh\n", f"unexpected input {line!r}: {context}"
             restored = termios.tcgetattr(slave)
-            if (restored[3] ^ original[3]) == termios.PENDIN:
-                restored[3] = original[3]
         assert restored == original, (
             f"{mode} {child.args!r} exited {status}, expected {original!r}, got {restored!r}"
         )
         if mode == "cancel":
-            assert sent and not pending and not ready
             return
         if mode != "fast":
             assert (home / (mode + ".finished")).is_file(), "Docker stub did not resume"
