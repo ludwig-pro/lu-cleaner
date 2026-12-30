@@ -967,6 +967,48 @@ esac
 }
 
 #[test]
+fn docker_probe_requires_a_kind_within_the_risk_limit() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let docker = h.write(
+        "bin/docker",
+        "#!/bin/sh\nprintf x >> \"$HOME/calls\"\nexit 1\n",
+    );
+    fs::set_permissions(docker, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |args: &[&str]| {
+        let out = h
+            .command()
+            .env("PATH", h.path("bin"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    run(&[
+        "clean",
+        "--yes",
+        "--dry-run",
+        "-k",
+        "docker-stopped-containers",
+    ]);
+    run(&["scan", "--risk", "safe", "-k", "docker-unused-images"]);
+    run(&["scan", "-k", "docker-unknown"]);
+    assert!(!h.path("calls").exists());
+
+    run(&[
+        "scan",
+        "--risk",
+        "safe",
+        "-k",
+        "docker-unused-images,docker-build-cache",
+    ]);
+    run(&["scan", "--risk", "moderate", "-k", "docker-unused-images"]);
+    run(&["scan", "--risk", "caution", "-k", "docker-unused-volumes"]);
+    run(&["scan", "--risk", "safe", "-k", "system"]);
+    assert_eq!(fs::read(h.path("calls")).unwrap(), b"xxxx");
+}
+
+#[test]
 fn cleanup_distinguishes_failures_from_skips_and_keeps_details_local() {
     use std::os::unix::fs::PermissionsExt;
 
