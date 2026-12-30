@@ -325,7 +325,10 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         return vec![];
     }
     s.progress.start("tools");
-    let (mut items, devices) = rayon::join(
+    // Inventory scans can query CoreSimulator in parallel. For file-only
+    // scans, defer the same live check until a matching file needs it.
+    let inventory = s.kind("ios-simulator", "apple") || s.kind("ios-simulator-orphan", "apple");
+    let (mut items, mut devices) = rayon::join(
         || {
             let pins = pins(s);
             // collect checks every target against the guard before measurement.
@@ -336,7 +339,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             crate::android::devices(s, g, &mut items);
             items
         },
-        || simulators(s, g),
+        || inventory.then(|| simulators(s, g)),
     );
     for item in &mut items {
         if matches!(
@@ -344,6 +347,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             "ios-simulator-attachments" | "ios-simulator-logs" | "ios-simulator-caches"
         ) {
             if let Some(device) = devices
+                .get_or_insert_with(|| simulators(s, g))
                 .iter()
                 .find(|d| d.cleanable && item.first().starts_with(d.first()))
             {
@@ -353,7 +357,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
             }
         }
     }
-    items.extend(devices);
+    items.extend(devices.unwrap_or_default());
     items
 }
 
