@@ -111,6 +111,34 @@ fn analyze_keeps_the_json_shape_and_text_limit() {
 }
 
 #[test]
+fn limited_analysis_keeps_the_total_and_stable_order_across_batches() {
+    let h = Home::new();
+    // More than two batches, with ties on both sides of the cutoff.
+    for i in 0..2100 {
+        h.write(&format!("docs/file-{i}"), "x");
+    }
+    let last = fs::read_dir(h.path("docs"))
+        .unwrap()
+        .last()
+        .unwrap()
+        .unwrap();
+    fs::write(last.path(), vec![0u8; 64 * 1024]).unwrap();
+    let all = h.run(&["analyze", "docs", "--all"]);
+    assert!(all.status.success());
+    let full = String::from_utf8(all.stdout).unwrap();
+    assert_eq!(full.lines().count(), 2101);
+    for top in [1, 25, 1024, 1025, 2100, usize::MAX, 0] {
+        let out = h.run(&["analyze", "docs", "--top", &top.to_string()]);
+        assert!(out.status.success());
+        let n = if top == 0 { 2100 } else { top.min(2100) };
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap(),
+            full.split_inclusive('\n').take(n + 1).collect::<String>()
+        );
+    }
+}
+
+#[test]
 fn profiles_and_config_precedence() {
     let h = Home::new();
     let cfg = h.json(&["config", "show"]);

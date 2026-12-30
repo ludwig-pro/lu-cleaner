@@ -389,6 +389,26 @@ pub struct AnalysisEntry {
 }
 
 impl AnalysisEntry {
+    fn child(entry: std::fs::DirEntry, guard: &Guard) -> Option<Self> {
+        let path = entry.path();
+        (!guard.skipped(&path)).then_some(Self {
+            path,
+            ..Default::default()
+        })
+    }
+
+    fn measure(&mut self) {
+        match walk::measure(&self.path) {
+            Ok(st) => {
+                self.size = st.size;
+                self.files = st.files;
+                self.dir = st.dirs > 0;
+                self.unreadable = st.errors;
+            }
+            Err(_) => self.unreadable = 1,
+        }
+    }
+
     pub fn name(&self) -> std::borrow::Cow<'_, str> {
         self.path.file_name().unwrap_or_default().to_string_lossy()
     }
@@ -410,6 +430,52 @@ impl Serialize for AnalysisEntry {
     }
 }
 
+// A short text report only needs the largest rows, but its total includes
+// every child. Number them before dispatch to preserve read_dir order on ties.
+fn largest_children(
+    children: impl Iterator<Item = std::fs::DirEntry> + Send,
+    guard: &Guard,
+    top: usize,
+) -> (Vec<AnalysisEntry>, u64) {
+    // Share the directory iterator in small groups. Other workers can
+    // continue reading while one is busy measuring a slow subtree.
+    let mut numbered = children.enumerate();
+    let groups = std::iter::from_fn(move || {
+        let group: Vec<_> = numbered.by_ref().take(32).collect();
+        (!group.is_empty()).then_some(group)
+    });
+    let order = |(i, e): &(usize, AnalysisEntry)| (Reverse(e.size), *i);
+    let (mut rows, total) = groups
+        .par_bridge()
+        .map(|group| {
+            let mut rows = Vec::with_capacity(group.len());
+            let mut sum = 0;
+            for (i, child) in group {
+                if let Some(mut entry) = AnalysisEntry::child(child, guard) {
+                    entry.measure();
+                    sum += entry.size;
+                    rows.push((i, entry));
+                }
+            }
+            (rows, sum)
+        })
+        .reduce(
+            || (Vec::new(), 0),
+            |(mut rows, sum), (more, other)| {
+                rows.extend(more);
+                // A row outside a partial top cannot enter the global top.
+                if rows.len() >= 2 * top {
+                    rows.select_nth_unstable_by_key(top, order);
+                    rows.truncate(top);
+                }
+                (rows, sum + other)
+            },
+        );
+    rows.sort_unstable_by_key(order);
+    rows.truncate(top);
+    (rows.into_iter().map(|(_, e)| e).collect(), total)
+}
+
 pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Result<()> {
     let g = Guard::new(s)?;
     let mut dir = root.canonicalize()?;
@@ -418,28 +484,27 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
             !g.skipped(&dir) && crate::guard::real_dir(&dir),
             "excluded or unreadable directory"
         );
-        let mut entries: Vec<_> = std::fs::read_dir(&dir)?
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| !g.skipped(p))
-            .map(|path| AnalysisEntry {
-                path,
-                ..Default::default()
-            })
-            .collect();
-        entries
-            .par_iter_mut()
-            .for_each(|entry| match walk::measure(&entry.path) {
-                Ok(st) => {
-                    entry.size = st.size;
-                    entry.files = st.files;
-                    entry.dir = st.dirs > 0;
-                    entry.unreadable = st.errors;
-                }
-                Err(_) => entry.unreadable = 1,
-            });
-        entries.sort_by_key(|x| Reverse(x.size));
-        let sum: u64 = entries.iter().map(|x| x.size).sum();
+        const SAMPLE: usize = 1024;
+        let interactive = !c.json && crate::interactive();
+        let mut children = std::fs::read_dir(&dir)?.flatten();
+        // Keep the in-place pass for full listings and small directories.
+        let mut prefix = Vec::new();
+        if !interactive && !c.json && (1..=SAMPLE).contains(&top) {
+            prefix.extend(children.by_ref().take(SAMPLE));
+        }
+        let wide = prefix.len() == SAMPLE;
+        let children = prefix.into_iter().chain(children);
+        let (entries, sum) = if wide {
+            largest_children(children, &g, top)
+        } else {
+            let mut entries: Vec<_> = children
+                .filter_map(|e| AnalysisEntry::child(e, &g))
+                .collect();
+            entries.par_iter_mut().for_each(AnalysisEntry::measure);
+            entries.sort_by_key(|x| Reverse(x.size));
+            let sum = entries.iter().map(|x| x.size).sum();
+            (entries, sum)
+        };
         if c.json {
             #[derive(Serialize)]
             struct Analysis<'a> {
@@ -457,7 +522,7 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
                 total: sum,
             });
         }
-        if crate::interactive() {
+        if interactive {
             if let Some(next) = crate::ui::explore(&dir, &entries, c.no_color)? {
                 dir = next;
                 continue;
