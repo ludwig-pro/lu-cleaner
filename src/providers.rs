@@ -320,6 +320,25 @@ fn simulators(s: &Settings, g: &Guard) -> Vec<Item> {
     }
     items
 }
+struct VerifiedDevices(HashSet<PathBuf>);
+
+impl VerifiedDevices {
+    fn new(devices: &[Item]) -> Self {
+        Self(
+            devices
+                .iter()
+                .filter(|d| d.cleanable)
+                .map(|d| d.first().to_owned())
+                .collect(),
+        )
+    }
+
+    fn containing<'a>(&self, path: &'a Path) -> Option<&'a Path> {
+        // Device roots are siblings, so at most one ancestor can match.
+        path.ancestors().find(|p| self.0.contains(*p))
+    }
+}
+
 pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     if !s.kinds.is_empty() && s.kinds.iter().all(|k| crate::artifacts::known(k, &s.cfg)) {
         return vec![];
@@ -328,7 +347,7 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
     // Inventory scans can query CoreSimulator in parallel. For file-only
     // scans, defer the same live check until a matching file needs it.
     let inventory = s.kind("ios-simulator", "apple") || s.kind("ios-simulator-orphan", "apple");
-    let (mut items, mut devices) = rayon::join(
+    let (mut items, mut rows) = rayon::join(
         || {
             let pins = pins(s);
             // collect checks every target against the guard before measurement.
@@ -341,30 +360,25 @@ pub fn scan(s: &Settings, g: &Guard, now: i64) -> Vec<Item> {
         },
         || inventory.then(|| simulators(s, g)),
     );
-    let mut verified = None;
+    let mut devices = None;
     for item in &mut items {
         if matches!(
             item.kind.as_str(),
             "ios-simulator-attachments" | "ios-simulator-logs" | "ios-simulator-caches"
         ) {
-            // All device roots are siblings. Match whole path components
-            // against verified devices once per ancestor, not once per device.
-            let roots = verified.get_or_insert_with(|| {
-                devices
-                    .get_or_insert_with(|| simulators(s, g))
-                    .iter()
-                    .filter(|device| device.cleanable)
-                    .map(|device| device.first().to_owned())
-                    .collect::<HashSet<_>>()
-            });
-            if let Some(device) = item.first().ancestors().find(|p| roots.contains(*p)) {
+            if let Some(device) = devices
+                .get_or_insert_with(|| {
+                    VerifiedDevices::new(rows.get_or_insert_with(|| simulators(s, g)))
+                })
+                .containing(item.first())
+            {
                 item.meta.insert("udid".into(), label(device));
             } else {
                 item.report("simulator state unavailable or device running")
             }
         }
     }
-    items.extend(devices.unwrap_or_default());
+    items.extend(rows.unwrap_or_default());
     items
 }
 
