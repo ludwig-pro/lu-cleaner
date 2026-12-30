@@ -14,6 +14,16 @@ use std::{
 
 const SAMPLE: u64 = 8192;
 const SMALL: u64 = 3 * SAMPLE;
+// The extra 16 KiB is at most 0.2% of the file at this threshold.
+const REFINE_MIN: u64 = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+enum Pass {
+    Sample,
+    Interior,
+    Full,
+}
+
 // A worker can hash many small groups. Reuse one buffer across jobs.
 thread_local! { static BUF: RefCell<Vec<u8>> = RefCell::new(vec![0; 256 * 1024]); }
 
@@ -40,12 +50,15 @@ impl Candidate<'_> {
         self.path.symlink_metadata().is_ok_and(|m| self.matches(&m))
     }
 
-    fn digest(&self, sample: bool) -> Option<[u8; 32]> {
-        BUF.with_borrow_mut(|buf| self.digest_into(sample, buf))
+    fn digest(&self, pass: Pass) -> Option<[u8; 32]> {
+        BUF.with_borrow_mut(|buf| self.digest_into(pass, buf))
     }
 
-    fn digest_into(&self, sample: bool, buf: &mut [u8]) -> Option<[u8; 32]> {
-        if crate::cancelled() || (!sample && !no_links(self.path)) || !self.unchanged() {
+    fn digest_into(&self, pass: Pass, buf: &mut [u8]) -> Option<[u8; 32]> {
+        if crate::cancelled()
+            || (!matches!(pass, Pass::Sample) && !no_links(self.path))
+            || !self.unchanged()
+        {
             return None;
         }
         #[cfg(target_os = "macos")]
@@ -62,8 +75,13 @@ impl Candidate<'_> {
         }
         let mut hash = Sha256::new();
         let len = self.meta.len();
-        if sample && len > SMALL {
-            for offset in [0, (len - SAMPLE) / 2, len - SAMPLE] {
+        let offsets: &[u64] = match pass {
+            Pass::Sample if len > SMALL => &[0, (len - SAMPLE) / 2, len - SAMPLE],
+            Pass::Interior if len >= REFINE_MIN => &[len / 4, len - len / 4 - SAMPLE],
+            _ => &[],
+        };
+        if !offsets.is_empty() {
+            for &offset in offsets {
                 let part = &mut buf[..SAMPLE as usize];
                 file.read_exact_at(part, offset).ok()?;
                 hash.update(part);
@@ -139,7 +157,7 @@ fn find_group(group: &[(PathBuf, u64)], unreadable: &mut u64) -> Vec<Finding> {
                     continue;
                 }
                 if file.meta.len() == len {
-                    if let Some(hash) = file.digest(true) {
+                    if let Some(hash) = file.digest(Pass::Sample) {
                         return (Some((hash, file)), errors);
                     }
                 }
@@ -162,6 +180,9 @@ fn find_group(group: &[(PathBuf, u64)], unreadable: &mut u64) -> Vec<Finding> {
         if files.len() < 2 {
             continue;
         }
+        if len >= REFINE_MIN {
+            files = refine(files, unreadable);
+        }
         // Preserve the first unchanged original independently of hash order.
         files.sort_unstable_by_key(|f| f.path);
         let verified: Vec<_> = files
@@ -170,7 +191,7 @@ fn find_group(group: &[(PathBuf, u64)], unreadable: &mut u64) -> Vec<Finding> {
                 let hash = if len <= SMALL {
                     Some(sample)
                 } else {
-                    file.digest(false)
+                    file.digest(Pass::Full)
                 };
                 (file, hash)
             })
@@ -209,6 +230,28 @@ fn find_group(group: &[(PathBuf, u64)], unreadable: &mut u64) -> Vec<Finding> {
         }
     }
     out
+}
+
+// Shared headers and padding can hide differences from the initial sample.
+// Keep only files with a possible peer. Every survivor still needs a full hash.
+fn refine<'a>(files: Vec<Candidate<'a>>, unreadable: &mut u64) -> Vec<Candidate<'a>> {
+    let checked: Vec<_> = files
+        .into_par_iter()
+        .map(|file| (file.digest(Pass::Interior), file))
+        .collect();
+    let mut groups = HashMap::<_, Vec<_>>::new();
+    for (sample, file) in checked {
+        if let Some(key) = sample {
+            groups.entry(key).or_default().push(file);
+        } else {
+            *unreadable += 1;
+        }
+    }
+    groups
+        .into_values()
+        .filter(|g| g.len() > 1)
+        .flatten()
+        .collect()
 }
 
 #[cfg(test)]
@@ -277,6 +320,49 @@ mod tests {
     }
 
     #[test]
+    fn refines_large_matches_and_still_verifies_unsampled_bytes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let len = REFINE_MIN + 1;
+        let paths = ["a", "b", "c", "d", "e"].map(|name| dir.join(name));
+        let offsets = [
+            None,
+            None,
+            Some(len / 4),
+            Some(len - len / 4 - 1),
+            Some(len / 8),
+        ];
+        let mut files = Vec::new();
+        for (path, offset) in paths.iter().zip(offsets) {
+            let file = File::create(path).unwrap();
+            file.set_len(len).unwrap();
+            if let Some(offset) = offset {
+                file.write_all_at(&[1], offset).unwrap();
+            }
+            files.push(Candidate {
+                path,
+                meta: file.metadata().unwrap(),
+            });
+        }
+
+        let mut errors = 0;
+        let mut retained: Vec<_> = refine(files, &mut errors)
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        retained.sort_unstable();
+        assert_eq!(retained, [&paths[0], &paths[1], &paths[4]]);
+        let hits = find(
+            paths.iter().map(|p| (p.clone(), len)).collect(),
+            &mut errors,
+        );
+        assert_eq!(errors, 0);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, paths[1]);
+        assert!(hits[0].note.contains(paths[0].to_str().unwrap()));
+    }
+
+    #[test]
     fn rejects_replacement_between_sample_and_full_read() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().canonicalize().unwrap();
@@ -289,7 +375,8 @@ mod tests {
         };
         fs::write(&b, b"def").unwrap();
         fs::rename(&b, &a).unwrap();
-        assert!(old.digest(false).is_none());
+        assert!(old.digest(Pass::Interior).is_none());
+        assert!(old.digest(Pass::Full).is_none());
         fs::write(&b, b"def").unwrap();
         let mut errors = 1;
         assert!(find(vec![(a, 9), (b, 9), (dir.join("missing"), 9)], &mut errors).is_empty());
