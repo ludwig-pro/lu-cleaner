@@ -12,7 +12,7 @@ use anyhow::{ensure, Result};
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -262,10 +262,6 @@ impl Candidates {
         use status::Status;
         let mut accepted = Vec::new();
         for (mut it, rule) in self.choices {
-            if it.kind == "ignored-dir" {
-                accepted.push(it);
-                break;
-            }
             let state = it.git.as_ref().map(|repo| {
                 states
                     .get(repo)
@@ -327,9 +323,66 @@ impl Candidates {
     }
 }
 
+// Reserve the fallback's place until all roots have been walked. Ordering
+// matters if Git returns a path that also matches a more specific rule.
+enum Group {
+    Rules(Candidates),
+    Ignored(PathBuf),
+}
+
+impl Group {
+    fn choices(&self) -> &[(Item, Option<&'static Rule>)] {
+        match self {
+            Self::Rules(candidates) => &candidates.choices,
+            Self::Ignored(_) => &[],
+        }
+    }
+}
+
+fn ignored_dirs(dir: &Path, guard: &Guard) -> Vec<Item> {
+    let mut items = Vec::new();
+    if let Ok(ignored) = git(
+        dir,
+        &[
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ],
+    ) {
+        for rel in ignored.split('\0').filter_map(|v| v.strip_suffix('/')) {
+            let p = dir.join(rel);
+            if rel.starts_with('.')
+                || !p.starts_with(dir)
+                || !real_dir(&p)
+                || checkout(&p)
+                || guard.protected(&p)
+            {
+                continue;
+            }
+            let mut it = Item::new(
+                "artifacts",
+                "artifacts",
+                "ignored-dir",
+                &format!("{} › {rel}", label(dir)),
+                p,
+                Risk::Caution,
+            );
+            it.ignored = true;
+            it.git = Some(dir.to_owned());
+            it.project = Some(dir.to_owned());
+            it.warn = "unrecognized ignored directory".into();
+            items.push(it);
+        }
+    }
+    items
+}
+
 #[derive(Default)]
 struct Discovery {
-    groups: Vec<Candidates>,
+    groups: Vec<Group>,
     // Direct candidates precede Git's generic ignored directories. In the
     // parallel walk, completed child searches also precede those fallbacks.
     // Count deferred searches when reconstructing this order after batching.
@@ -423,7 +476,7 @@ fn discover(
                 ..Default::default()
             };
             if let Some(it) = project.candidate(&dir, &rule) {
-                out.groups.push(Candidates::single(it));
+                out.groups.push(Group::Rules(Candidates::single(it)));
                 continue;
             }
         }
@@ -470,7 +523,8 @@ fn discover(
             if choices.is_empty() {
                 stack.extend(descend);
             } else {
-                out.groups.push(Candidates { choices, descend });
+                out.groups
+                    .push(Group::Rules(Candidates { choices, descend }));
             }
         }
         // Divide a single projects root among the same bounded pool as sizing.
@@ -490,45 +544,10 @@ fn discover(
             && !extra
             && s.kind("ignored-dir", "artifacts")
         {
-            if let Ok(ignored) = git(
-                &dir,
-                &[
-                    "ls-files",
-                    "--others",
-                    "--ignored",
-                    "--exclude-standard",
-                    "--directory",
-                    "-z",
-                ],
-            ) {
-                if parallel && !ignored.is_empty() {
-                    out.children.insert(dir.clone(), children);
-                }
-                for rel in ignored.split('\0').filter_map(|v| v.strip_suffix('/')) {
-                    let p = dir.join(rel);
-                    if rel.starts_with('.')
-                        || !p.starts_with(&dir)
-                        || !real_dir(&p)
-                        || checkout(&p)
-                        || guard.protected(&p)
-                    {
-                        continue;
-                    }
-                    let mut it = Item::new(
-                        "artifacts",
-                        "artifacts",
-                        "ignored-dir",
-                        &format!("{} › {rel}", label(&dir)),
-                        p,
-                        Risk::Caution,
-                    );
-                    it.ignored = true;
-                    it.git = repo.clone();
-                    it.project = repo.clone();
-                    it.warn = "unrecognized ignored directory".into();
-                    out.groups.push(Candidates::single(it))
-                }
+            if parallel {
+                out.children.insert(dir.clone(), children);
             }
+            out.groups.push(Group::Ignored(dir));
         }
     }
     out
@@ -554,12 +573,36 @@ impl Search {
             })
     }
 
-    fn resolve(&mut self, found: Discovery, states: &status::Index) {
+    fn resolve(
+        &mut self,
+        found: Discovery,
+        states: &status::Index,
+        guard: &Guard,
+        projects: Option<&BTreeSet<PathBuf>>,
+    ) {
         let Discovery {
             groups,
             mut children,
         } = found;
-        let resolved: Vec<_> = groups.into_par_iter().map(|g| g.resolve(states)).collect();
+        let resolved: Vec<_> = groups
+            .into_par_iter()
+            .map(|g| match g {
+                Group::Rules(c) => c.resolve(states),
+                Group::Ignored(dir) => {
+                    if projects.is_some_and(|paths| {
+                        !dir.ancestors().any(|p| paths.contains(p))
+                            && !paths
+                                .range::<PathBuf, _>(&dir..)
+                                .next()
+                                .is_some_and(|p| p.starts_with(&dir))
+                    }) {
+                        (Vec::new(), None)
+                    } else {
+                        (ignored_dirs(&dir, guard), None)
+                    }
+                }
+            })
+            .collect();
         for (accepted, descend) in resolved {
             if let Some((p, _, _)) = &descend {
                 if let Some(count) = p.parent().and_then(|dir| children.get_mut(dir)) {
@@ -614,23 +657,36 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
             }
         })
         .collect();
+    let mut filtered = s.recommended_only || s.risk < Risk::Caution;
     while searches.iter().any(|q| !q.pending.is_empty()) && !crate::cancelled() {
         let found: Vec<_> = searches
             .par_iter_mut()
             .map(|q| q.discover(s, guard))
             .collect();
+        // A filtered-out ignored directory can still win a duplicate path
+        // or exclude recent files from a project's source activity. Keep
+        // probes for both ancestor and descendant projects across all roots.
+        // Later passes only descend into candidates from this first walk.
+        let groups = || found.iter().flat_map(|d| &d.groups);
+        let projects = (filtered && groups().any(|g| matches!(g, Group::Ignored(_)))).then(|| {
+            groups()
+                .flat_map(Group::choices)
+                .filter_map(|(it, _)| it.project.clone())
+                .collect()
+        });
+        filtered = false;
         let states = status::check(
             found
                 .iter()
                 .flat_map(|d| &d.groups)
-                .flat_map(|g| &g.choices)
+                .flat_map(Group::choices)
                 .filter(|(it, _)| it.kind != "ignored-dir")
                 .filter_map(|(it, _)| Some((it.git.as_deref()?, it.first()))),
         );
         searches
             .par_iter_mut()
             .zip(found)
-            .for_each(|(q, d)| q.resolve(d, &states));
+            .for_each(|(q, d)| q.resolve(d, &states, guard, projects.as_ref()));
     }
     let mut items: Vec<_> = searches
         .into_iter()
