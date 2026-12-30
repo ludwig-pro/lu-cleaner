@@ -46,6 +46,52 @@ fn poll_key() -> Result<Option<KeyCode>> {
         }
     }
 }
+
+// Discovery runs in raw mode before crossterm starts reading events. Read
+// whole chunks here so a paste larger than its event buffer cannot spill
+// into the picker. Ctrl-C (ETX) is the only input we act on during a scan.
+fn discard_scan_input() -> Result<()> {
+    use std::io::{self, Read};
+
+    let mut input = io::stdin().lock();
+    let mut fd = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut bytes = [0; 8192];
+    while !crate::cancelled() {
+        // SAFETY: fd is a valid, writable array of one pollfd.
+        if unsafe { libc::poll(&mut fd, 1, 0) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error.into());
+        }
+        if fd.revents == 0 {
+            break;
+        }
+        // A hangup or EOF must cancel discovery before the picker starts.
+        let signal = if fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            libc::SIGHUP
+        } else {
+            match input.read(&mut bytes) {
+                Ok(0) => libc::SIGHUP,
+                Ok(n) if bytes[..n].contains(&3) => libc::SIGINT,
+                Ok(_) => {
+                    std::thread::yield_now();
+                    continue;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        crate::SIGNAL.store(signal as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
     let end = len.saturating_sub(1);
     *pos = match k {
@@ -455,21 +501,37 @@ pub fn run(c: &Cli, s: &Settings, reporter: Option<&crate::state::Reporter>) -> 
     let mut screen = Screen::begin(c.no_color)?;
     let start = std::time::Instant::now();
     let report = std::thread::scope(|scope| -> Result<Report> {
-        let worker = scope.spawn(|| crate::scan::collect(c, s));
+        // Wake the renderer on completion, even between progress frames.
+        let (notify, finished) = std::sync::mpsc::channel();
+        let worker = scope.spawn(move || {
+            let report = crate::scan::collect(c, s);
+            let _ = notify.send(());
+            report
+        });
         loop {
-            let (w, h) = screen.size()?;
-            screen.paint(view::scanning(
-                w,
-                h,
-                s,
-                &s.progress.snapshot(),
-                start.elapsed(),
-            ))?;
-            if worker.is_finished() || crate::cancelled() {
+            let frame = screen.size().and_then(|(w, h)| {
+                screen.paint(view::scanning(
+                    w,
+                    h,
+                    s,
+                    &s.progress.snapshot(),
+                    start.elapsed(),
+                ))
+            });
+            if let Err(error) = frame {
+                // A disconnect may first surface while painting. Detect the
+                // hangup before the scoped thread waits on a slow scan.
+                discard_scan_input()?;
+                return Err(error);
+            }
+            let wake = finished.recv_timeout(Duration::from_millis(100));
+            // Discard queued input even on the final frame. Ctrl-C still cancels.
+            discard_scan_input()?;
+            if crate::cancelled()
+                || !matches!(wake, Err(std::sync::mpsc::RecvTimeoutError::Timeout))
+            {
                 break;
             }
-            // Discard input during discovery so it cannot change the selection.
-            poll_key()?;
         }
         worker.join().unwrap()
     })?;
