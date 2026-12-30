@@ -340,6 +340,50 @@ fn ignored_directory_probe_requires_a_possible_visible_directory() {
 }
 
 #[test]
+fn filtered_ignored_probes_keep_projects_on_either_side_of_a_repo() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let h = Home::new();
+    for dir in ["empty", "ancestor", "project/nested"] {
+        h.write(&format!("dev/{dir}/src/main.py"), "pass");
+        h.git(&h.path(&format!("dev/{dir}")), &["init", "-q"]);
+    }
+    h.project();
+    h.write("dev/ancestor/app/package.json", "{}");
+    h.write("dev/ancestor/app/node_modules/pkg/file.js", "hello");
+    let wrapper = h.write(
+        "bin/git",
+        r#"#!/bin/sh
+case "$*" in *--others*--ignored*) echo "$PWD" >> "$HOME/calls";; esac
+PATH="$REAL_PATH" exec git "$@"
+"#,
+    );
+    fs::set_permissions(wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    for flags in [&["--risk", "safe"][..], &["--smart"][..], &[]] {
+        fs::write(h.path("calls"), "").unwrap();
+        let out = h
+            .command()
+            .env("REAL_PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", h.path("bin"))
+            .args(["scan", "--min-size", "0", "--json"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let calls = fs::read_to_string(h.path("calls")).unwrap();
+        assert!(calls.lines().any(|d| d.ends_with("/ancestor")), "{calls}");
+        assert!(
+            calls.lines().any(|d| d.ends_with("/project/nested")),
+            "{calls}"
+        );
+        assert_eq!(
+            calls.lines().any(|d| d.ends_with("/empty")),
+            flags.is_empty()
+        );
+    }
+}
+
+#[test]
 fn git_tracked_content_is_never_removed() {
     let h = Home::new();
     let p = h.project();
