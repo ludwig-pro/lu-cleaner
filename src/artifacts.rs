@@ -909,19 +909,20 @@ pub fn scan(s: &Settings, guard: &Guard, now: i64) -> Vec<Item> {
     // Keep all discovered artifacts out of source activity, even when
     // only a subset of projects needs an activity timestamp.
     items.retain(|it| it.risk <= s.risk && s.kind(&it.kind, &it.provider));
-    let projects: HashSet<_> = items.iter().filter_map(|it| it.project.clone()).collect();
-    // Every artifact in a project shares this lower bound on its activity.
-    // The smart picker still shows recent items for manual selection.
-    let minimum = if s.recommended_only {
-        s.age.max(Item::MIN_RECOMMENDED_ARTIFACT_AGE)
-    } else {
-        s.age
-    };
-    let cutoff = source_cutoff(now, minimum);
+    // A project can contain both a safe build and moderate dependencies.
+    // Only stop once the source is too recent for every artifact in it.
+    let mut projects = HashMap::new();
+    for it in &items {
+        if let Some(p) = &it.project {
+            let age = it.artifact_minimum_age(s.age, s.stale, s.recommended_only);
+            let minimum = projects.entry(p.clone()).or_insert(age);
+            *minimum = (*minimum).min(age);
+        }
+    }
     let activity: HashMap<_, _> = projects
         .into_par_iter()
-        .map(|p| {
-            let newest = source_time(&p, &seen, guard, cutoff);
+        .map(|(p, minimum)| {
+            let newest = source_time(&p, &seen, guard, source_cutoff(now, minimum));
             (p, newest)
         })
         .collect();
@@ -979,6 +980,31 @@ mod activity_tests {
     use crate::cli::Cli;
     use clap::Parser;
     use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn mixed_project_keeps_the_latest_source_for_safe_builds() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let project = root.join("dev/app");
+        for dir in ["node_modules", "target/debug", "src"] {
+            fs::create_dir_all(project.join(dir)).unwrap();
+        }
+        let day = 86_400;
+        for (name, days) in [("package.json", 10), ("Cargo.toml", 10), ("src/lib.rs", 12)] {
+            fs::File::create(project.join(name))
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(days * day))
+                .unwrap();
+        }
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "--smart"]);
+        let s = Settings::new(&cli, root).unwrap();
+        let guard = Guard::new(&s).unwrap();
+        let now = 15 * day as i64 * 1_000_000_000;
+        let items = scan(&s, &guard, now);
+        assert!(items.iter().any(|it| it.kind == "node_modules"));
+        let build = items.iter().find(|it| it.kind == "rust-target").unwrap();
+        assert_eq!(build.activity, 12 * day as i64 * 1_000_000_000);
+    }
 
     #[test]
     fn only_a_strictly_recent_source_can_end_the_walk() {
