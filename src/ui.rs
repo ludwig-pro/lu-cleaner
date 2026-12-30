@@ -141,6 +141,24 @@ enum Action {
     Quit,
 }
 
+// A duplicate ID can select rows outside the cleanable set whose paths
+// were checked. Fall back to the full overlap calculation for those rows.
+fn subset_totals<'a>(
+    items: impl Iterator<Item = &'a Item> + Clone,
+    cleanable_disjoint: bool,
+) -> (usize, u64) {
+    if cleanable_disjoint {
+        let totals = items.clone().try_fold((0, 0), |(count, bytes), item| {
+            item.cleanable
+                .then(|| (count + 1, bytes + item.disjoint_freed()))
+        });
+        if let Some(totals) = totals {
+            return totals;
+        }
+    }
+    (items.clone().count(), total(items))
+}
+
 impl<'a> Picker<'a> {
     fn new(c: &Cli, s: &'a Settings, report: &'a Report) -> Self {
         let items = report.items.as_slice();
@@ -171,7 +189,7 @@ impl<'a> Picker<'a> {
             reclaimable,
             disjoint,
             unique_ids,
-            recommended: total(items.iter().filter(|x| x.recommended)),
+            recommended: subset_totals(items.iter().filter(|x| x.recommended), disjoint).1,
             disk: crate::system::disk(&s.home),
             issues: report
                 .errors
@@ -251,14 +269,31 @@ impl<'a> Picker<'a> {
     }
 
     fn select_recommended(&mut self) {
-        let ids: Vec<_> = self
+        if self.selection.items.len() == self.items.len() {
+            return;
+        }
+        let additions: Vec<_> = self
             .visible()
             .iter()
-            .filter(|x| x.recommended)
-            .map(|x| x.id.clone())
+            .copied()
+            .filter(|x| x.recommended && !self.selection.ids.contains(&x.id))
             .collect();
-        self.selection.ids.extend(ids);
-        self.refresh_selection()
+        if additions.is_empty() {
+            return;
+        }
+
+        // Every view preserves report order. With unique IDs these rows
+        // are the entire selection when starting from empty.
+        let fresh = self.unique_ids && self.selection.ids.is_empty();
+        self.selection
+            .ids
+            .extend(additions.iter().map(|x| x.id.clone()));
+        if fresh {
+            self.selection.items = additions;
+            self.refresh_totals()
+        } else {
+            self.refresh_selection()
+        }
     }
 
     // Only recalculate de-duplicated estimates when the user changes a
@@ -270,15 +305,19 @@ impl<'a> Picker<'a> {
             .iter()
             .filter(|x| selection.ids.contains(&x.id))
             .collect();
-        selection.estimate = total(selection.items.iter().copied());
+        self.refresh_totals()
+    }
+
+    fn refresh_totals(&mut self) {
+        let selection = &mut self.selection;
+        selection.estimate = subset_totals(selection.items.iter().copied(), self.disjoint).1;
         for group in &mut self.groups {
-            let selected = group
+            let selected = selection
                 .items
                 .iter()
                 .copied()
-                .filter(|x| selection.ids.contains(&x.id));
-            group.selected = selected.clone().count();
-            group.selected_size = total(selected);
+                .filter(|x| x.category == group.id);
+            (group.selected, group.selected_size) = subset_totals(selected, self.disjoint);
         }
     }
 
@@ -304,7 +343,7 @@ impl<'a> Picker<'a> {
 
         let group = self.groups.iter_mut().find(|g| g.id == item.category);
         if self.disjoint {
-            let bytes = total(std::iter::once(item));
+            let bytes = item.disjoint_freed();
             if remove {
                 selection.estimate -= bytes;
                 if let Some(g) = group {

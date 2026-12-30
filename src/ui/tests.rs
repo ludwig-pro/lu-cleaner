@@ -424,6 +424,70 @@ fn toggles_match_full_refresh_in_report_order() {
 }
 
 #[test]
+fn bulk_selection_uses_target_stats_and_checks_duplicate_id_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let cli = Cli::parse_from(["lu-cleaner"]);
+    let settings = Settings::new(&cli, dir.path().to_owned()).unwrap();
+    let bundle = Item {
+        id: "bundle".into(),
+        category: "artifacts".into(),
+        path: Some("/a".into()),
+        paths: vec!["/b".into(), "/c".into()],
+        // The last target has no stats and must use the item estimate.
+        stats: [17, 29]
+            .map(|freed| crate::walk::Stats {
+                freed,
+                ..Default::default()
+            })
+            .into(),
+        freed: 13,
+        cleanable: true,
+        recommended: true,
+        ..Item::default()
+    };
+    let command = Item {
+        id: "command".into(),
+        category: "worktrees".into(),
+        freed: 7,
+        cleanable: true,
+        recommended: true,
+        ..Item::default()
+    };
+    let mut report = Report {
+        items: vec![bundle, command],
+        ms: 0,
+        errors: Default::default(),
+        timing: Default::default(),
+        deep: None,
+    };
+    // Exercise both the fast path and a non-cleanable row selected via
+    // a duplicate ID. The latter was outside the disjointness check.
+    for duplicate in [false, true] {
+        if duplicate {
+            report.items.push(Item {
+                id: "bundle".into(),
+                category: "artifacts".into(),
+                path: Some("/a/cache".into()),
+                freed: 1000,
+                risk: Risk::Never,
+                ..Item::default()
+            });
+        }
+        let mut p = Picker::new(&cli, &settings, &report);
+        assert!(p.disjoint);
+        assert_eq!(p.recommended, 66);
+        keys(&mut p, &[Char('a'), Char('a')]);
+        assert_eq!(p.selection.items.len(), report.items.len());
+        assert_eq!(p.selection.estimate, 66);
+        assert_eq!(p.groups[0].selected_size, 7);
+        assert_eq!(p.groups[1].selected_size, 59);
+        assert_eq!(p.groups[1].selected, report.items.len() - 1);
+        keys(&mut p, &[Char('d')]);
+        assert!(matches!(p.input, Input::Review { caution, .. } if caution == duplicate));
+    }
+}
+
+#[test]
 fn review_recovers_missing_rows_and_requires_full_confirmation() {
     with_picker(&[], |p| {
         keys(p, &[Char('a'), Enter, Char(' ')]);
