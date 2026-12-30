@@ -584,7 +584,7 @@ mod tests {
         fs::write(settings.home.join("Downloads/archive.zip"), "data").unwrap();
         let guard = Guard::new(&settings).unwrap();
         let kinds = |s: &Settings| {
-            let mut kinds: Vec<_> = scan(s, &guard, crate::now())
+            let mut kinds: Vec<_> = scan(s, &guard, crate::now() + 15 * 86_400_000_000_000)
                 .into_iter()
                 .map(|item| item.kind)
                 .collect();
