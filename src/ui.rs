@@ -46,6 +46,52 @@ fn poll_key() -> Result<Option<KeyCode>> {
         }
     }
 }
+
+// Discovery runs in raw mode before crossterm starts reading events. Read
+// whole chunks here so a paste larger than its event buffer cannot spill
+// into the picker. Ctrl-C (ETX) is the only input we act on during a scan.
+fn discard_scan_input() -> Result<()> {
+    use std::io::{self, Read};
+
+    let mut input = io::stdin().lock();
+    let mut fd = libc::pollfd {
+        fd: libc::STDIN_FILENO,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let mut bytes = [0; 8192];
+    while !crate::cancelled() {
+        // SAFETY: fd is a valid, writable array of one pollfd.
+        if unsafe { libc::poll(&mut fd, 1, 0) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error.into());
+        }
+        if fd.revents == 0 {
+            break;
+        }
+        // A hangup or EOF must cancel discovery before the picker starts.
+        let signal = if fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+            libc::SIGHUP
+        } else {
+            match input.read(&mut bytes) {
+                Ok(0) => libc::SIGHUP,
+                Ok(n) if bytes[..n].contains(&3) => libc::SIGINT,
+                Ok(_) => {
+                    std::thread::yield_now();
+                    continue;
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        crate::SIGNAL.store(signal as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+    Ok(())
+}
+
 fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
     let end = len.saturating_sub(1);
     *pos = match k {
@@ -60,7 +106,7 @@ fn movement(k: KeyCode, pos: &mut usize, len: usize, page: usize) {
 }
 pub fn explore(
     dir: &Path,
-    entries: &[serde_json::Value],
+    entries: &[crate::scan::AnalysisEntry],
     no_color: bool,
 ) -> Result<Option<PathBuf>> {
     let mut screen = Screen::begin(no_color)?;
@@ -71,10 +117,8 @@ pub fn explore(
         screen.paint(lines)?;
         match key()? {
             KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
-            KeyCode::Enter | KeyCode::Right
-                if entries.get(pos).is_some_and(|x| x["dir"] == true) =>
-            {
-                return Ok(entries[pos]["path"].as_str().map(PathBuf::from))
+            KeyCode::Enter | KeyCode::Right if entries.get(pos).is_some_and(|x| x.dir) => {
+                return Ok(Some(entries[pos].path.clone()))
             }
             KeyCode::Left | KeyCode::Backspace => return Ok(dir.parent().map(Path::to_owned)),
             k => movement(k, &mut pos, entries.len(), page),
@@ -87,6 +131,7 @@ struct Group<'a> {
     title: &'static str,
     items: Vec<&'a Item>,
     size: u64,
+    view_only: bool,
     selected: usize,
     selected_size: u64,
 }
@@ -96,7 +141,6 @@ struct Selection<'a> {
     ids: HashSet<String>,
     items: Vec<&'a Item>,
     estimate: u64,
-    caution: bool,
 }
 
 #[derive(Default)]
@@ -107,8 +151,16 @@ enum Input {
     Help,
     Review {
         answer: String,
+        caution: bool,
         pos: usize,
     },
+}
+
+struct Search {
+    text: Vec<Option<String>>,
+    hits: Vec<usize>,
+    category: Option<usize>,
+    prefix: String,
 }
 
 struct Picker<'a> {
@@ -116,6 +168,8 @@ struct Picker<'a> {
     groups: Vec<Group<'a>>,
     selection: Selection<'a>,
     reclaimable: u64,
+    disjoint: bool,
+    unique_ids: bool,
     recommended: u64,
     disk: serde_json::Value,
     issues: Vec<String>,
@@ -129,7 +183,7 @@ struct Picker<'a> {
     input: Input,
     details: bool,
     query: String,
-    search: Option<Vec<String>>,
+    search: Option<Search>,
     matches: Vec<&'a Item>,
 }
 
@@ -139,6 +193,24 @@ enum Action {
     Quit,
 }
 
+// A duplicate ID can select rows outside the cleanable set whose paths
+// were checked. Fall back to the full overlap calculation for those rows.
+fn subset_totals<'a>(
+    items: impl Iterator<Item = &'a Item> + Clone,
+    cleanable_disjoint: bool,
+) -> (usize, u64) {
+    if cleanable_disjoint {
+        let totals = items.clone().try_fold((0, 0), |(count, bytes), item| {
+            item.cleanable
+                .then(|| (count + 1, bytes + item.disjoint_freed()))
+        });
+        if let Some(totals) = totals {
+            return totals;
+        }
+    }
+    (items.clone().count(), total(items))
+}
+
 impl<'a> Picker<'a> {
     fn new(c: &Cli, s: &'a Settings, report: &'a Report) -> Self {
         let items = report.items.as_slice();
@@ -146,22 +218,32 @@ impl<'a> Picker<'a> {
         for (id, title) in CATEGORIES {
             let group: Vec<_> = items.iter().filter(|x| x.category == id).collect();
             if !group.is_empty() {
+                let mut cleanable = group.iter().copied().filter(|x| x.cleanable).peekable();
                 groups.push(Group {
                     id,
                     title,
-                    size: total(group.iter().copied().filter(|x| x.cleanable)),
+                    view_only: cleanable.peek().is_none(),
+                    size: total(cleanable),
                     items: group,
                     selected: 0,
                     selected_size: 0,
                 });
             }
         }
+        let (reclaimable, disjoint) =
+            crate::model::total_and_disjoint(items.iter().filter(|x| x.cleanable));
+        let unique_ids = {
+            let mut ids = HashSet::with_capacity(items.len());
+            items.iter().all(|x| ids.insert(&x.id))
+        };
         let mut picker = Self {
             items,
             groups,
             selection: Selection::default(),
-            reclaimable: total(items.iter().filter(|x| x.cleanable)),
-            recommended: total(items.iter().filter(|x| x.recommended)),
+            reclaimable,
+            disjoint,
+            unique_ids,
+            recommended: subset_totals(items.iter().filter(|x| x.recommended), disjoint).1,
             disk: crate::system::disk(&s.home),
             issues: report
                 .errors
@@ -216,39 +298,87 @@ impl<'a> Picker<'a> {
             self.matches.extend(self.items);
             return;
         }
-        // Most sessions never search. Build the index only on first input.
-        let search = self.search.get_or_insert_with(|| {
-            self.items
-                .iter()
-                .map(|x| {
-                    format!(
-                        "{} {} {} {}",
-                        x.name,
-                        x.kind,
-                        x.category,
-                        x.first().display()
-                    )
-                    .to_lowercase()
-                })
-                .collect()
-        });
         let needle = self.query.to_lowercase();
-        let category = self.category.map(|i| self.groups[i].id);
-        self.matches
-            .extend(self.items.iter().zip(search).filter_map(|(x, q)| {
-                (category.is_none_or(|id| id == x.category) && q.contains(&needle)).then_some(x)
+        let search = self.search.get_or_insert_with(|| Search {
+            text: vec![None; self.items.len()],
+            hits: Vec::new(),
+            category: None,
+            prefix: String::new(),
+        });
+
+        // A lowercase prefix remains useful when the user types more or
+        // backspaces to that prefix. Compare after lowercasing because adding
+        // a letter can change a previous character (e.g. Greek final sigma).
+        if search.category == self.category
+            && !search.prefix.is_empty()
+            && needle.starts_with(&search.prefix)
+        {
+            self.matches.extend(search.hits.iter().filter_map(|&i| {
+                let text = search.text[i].as_ref()?;
+                text.contains(&needle).then_some(&self.items[i])
             }));
+            return;
+        }
+
+        // Retain one selective prefix, capped at 8 KiB of indices on 64-bit.
+        const MAX_HITS: usize = 1024;
+        search.category = self.category;
+        search.hits.clear();
+        search.prefix.clear();
+        let category = self.category.map(|i| self.groups[i].id);
+        for (i, item) in self.items.iter().enumerate() {
+            if category.is_some_and(|id| id != item.category) {
+                continue;
+            }
+            // A category search only needs text for that group's rows.
+            let text = search.text[i].get_or_insert_with(|| {
+                format!(
+                    "{} {} {} {}",
+                    item.name,
+                    item.kind,
+                    item.category,
+                    item.first().display()
+                )
+                .to_lowercase()
+            });
+            if text.contains(&needle) {
+                self.matches.push(item);
+                if search.hits.len() < MAX_HITS {
+                    search.hits.push(i);
+                }
+            }
+        }
+        if self.matches.len() == search.hits.len() {
+            search.prefix = needle;
+        }
     }
 
     fn select_recommended(&mut self) {
-        let ids: Vec<_> = self
+        if self.selection.items.len() == self.items.len() {
+            return;
+        }
+        let additions: Vec<_> = self
             .visible()
             .iter()
-            .filter(|x| x.recommended)
-            .map(|x| x.id.clone())
+            .copied()
+            .filter(|x| x.recommended && !self.selection.ids.contains(&x.id))
             .collect();
-        self.selection.ids.extend(ids);
-        self.refresh_selection()
+        if additions.is_empty() {
+            return;
+        }
+
+        // Every view preserves report order. With unique IDs these rows
+        // are the entire selection when starting from empty.
+        let fresh = self.unique_ids && self.selection.ids.is_empty();
+        self.selection
+            .ids
+            .extend(additions.iter().map(|x| x.id.clone()));
+        if fresh {
+            self.selection.items = additions;
+            self.refresh_totals()
+        } else {
+            self.refresh_selection()
+        }
     }
 
     // Only recalculate de-duplicated estimates when the user changes a
@@ -260,28 +390,82 @@ impl<'a> Picker<'a> {
             .iter()
             .filter(|x| selection.ids.contains(&x.id))
             .collect();
-        selection.estimate = total(selection.items.iter().copied());
-        selection.caution = selection
-            .items
-            .iter()
-            .any(|x| x.risk >= Risk::Caution || !x.warn.is_empty() || x.require_force);
+        self.refresh_totals()
+    }
+
+    fn refresh_totals(&mut self) {
+        let selection = &mut self.selection;
+        selection.estimate = subset_totals(selection.items.iter().copied(), self.disjoint).1;
         for group in &mut self.groups {
-            let selected = group
+            let selected = selection
                 .items
                 .iter()
                 .copied()
-                .filter(|x| selection.ids.contains(&x.id));
-            group.selected = selected.clone().count();
-            group.selected_size = total(selected);
+                .filter(|x| x.category == group.id);
+            (group.selected, group.selected_size) = subset_totals(selected, self.disjoint);
+        }
+    }
+
+    fn toggle(&mut self, item: &'a Item) {
+        let selection = &mut self.selection;
+        let remove = selection.ids.remove(&item.id);
+        if !remove {
+            selection.ids.insert(item.id.clone());
+        }
+        // A single ID can represent several rows. Keep cleanup and review in sync.
+        if !self.unique_ids {
+            return self.refresh_selection();
+        }
+        // References always point into the same report slice, in report order.
+        let pos = selection
+            .items
+            .partition_point(|&x| std::ptr::from_ref(x) < std::ptr::from_ref(item));
+        if remove {
+            selection.items.remove(pos);
+        } else {
+            selection.items.insert(pos, item);
+        }
+
+        let group = self.groups.iter_mut().find(|g| g.id == item.category);
+        if self.disjoint {
+            let bytes = item.disjoint_freed();
+            if remove {
+                selection.estimate -= bytes;
+                if let Some(g) = group {
+                    g.selected -= 1;
+                    g.selected_size -= bytes;
+                }
+            } else {
+                selection.estimate += bytes;
+                if let Some(g) = group {
+                    g.selected += 1;
+                    g.selected_size += bytes;
+                }
+            }
+        } else {
+            selection.estimate = total(selection.items.iter().copied());
+            if let Some(g) = group {
+                let rows = selection
+                    .items
+                    .iter()
+                    .copied()
+                    .filter(|x| x.category == g.id);
+                g.selected = rows.clone().count();
+                g.selected_size = total(rows);
+            }
         }
     }
 
     fn handle(&mut self, k: KeyCode, page: usize) -> Action {
         use KeyCode::*;
         match &mut self.input {
-            Input::Review { answer, pos } => {
+            Input::Review {
+                answer,
+                pos,
+                caution,
+            } => {
                 match k {
-                    Enter if answer == "yes" || (!self.selection.caution && answer == "y") => {
+                    Enter if answer == "yes" || (!*caution && answer == "y") => {
                         return Action::Confirm
                     }
                     Esc | Enter => self.input = Input::Browse,
@@ -343,11 +527,30 @@ impl<'a> Picker<'a> {
                 self.refresh_selection()
             }
             Char('a') => self.select_recommended(),
-            Char('d') if !self.selection.items.is_empty() => {
-                self.input = Input::Review {
-                    answer: String::new(),
-                    pos: 0,
+            Char('d') if !self.selection.ids.is_empty() => {
+                // Check the preview against exactly the IDs that cleanup receives.
+                // Confirmation strength is derived only when entering review.
+                let selected = self
+                    .items
+                    .iter()
+                    .filter(|x| self.selection.ids.contains(&x.id));
+                if !selected.map(std::ptr::from_ref).eq(self
+                    .selection
+                    .items
+                    .iter()
+                    .copied()
+                    .map(std::ptr::from_ref))
+                {
+                    self.refresh_selection();
                 }
+                self.input =
+                    Input::Review {
+                        answer: String::new(),
+                        pos: 0,
+                        caution: self.selection.items.iter().any(|x| {
+                            x.risk >= Risk::Caution || !x.warn.is_empty() || x.require_force
+                        }),
+                    }
             }
             Enter | Right if grouped && self.pos < self.groups.len() => {
                 self.category = Some(self.pos);
@@ -357,10 +560,7 @@ impl<'a> Picker<'a> {
             Char(' ') if !grouped => {
                 if let Some(&x) = self.visible().get(self.pos) {
                     if x.cleanable {
-                        if !self.selection.ids.remove(&x.id) {
-                            self.selection.ids.insert(x.id.clone());
-                        }
-                        self.refresh_selection()
+                        self.toggle(x)
                     }
                 }
             }
@@ -381,21 +581,37 @@ pub fn run(c: &Cli, s: &Settings, reporter: Option<&crate::state::Reporter>) -> 
     let mut screen = Screen::begin(c.no_color)?;
     let start = std::time::Instant::now();
     let report = std::thread::scope(|scope| -> Result<Report> {
-        let worker = scope.spawn(|| crate::scan::collect(c, s));
+        // Wake the renderer on completion, even between progress frames.
+        let (notify, finished) = std::sync::mpsc::channel();
+        let worker = scope.spawn(move || {
+            let report = crate::scan::collect(c, s);
+            let _ = notify.send(());
+            report
+        });
         loop {
-            let (w, h) = screen.size()?;
-            screen.paint(view::scanning(
-                w,
-                h,
-                s,
-                &s.progress.snapshot(),
-                start.elapsed(),
-            ))?;
-            if worker.is_finished() || crate::cancelled() {
+            let frame = screen.size().and_then(|(w, h)| {
+                screen.paint(view::scanning(
+                    w,
+                    h,
+                    s,
+                    &s.progress.snapshot(),
+                    start.elapsed(),
+                ))
+            });
+            if let Err(error) = frame {
+                // A disconnect may first surface while painting. Detect the
+                // hangup before the scoped thread waits on a slow scan.
+                discard_scan_input()?;
+                return Err(error);
+            }
+            let wake = finished.recv_timeout(Duration::from_millis(100));
+            // Discard queued input even on the final frame. Ctrl-C still cancels.
+            discard_scan_input()?;
+            if crate::cancelled()
+                || !matches!(wake, Err(std::sync::mpsc::RecvTimeoutError::Timeout))
+            {
                 break;
             }
-            // Discard input during discovery so it cannot change the selection.
-            poll_key()?;
         }
         worker.join().unwrap()
     })?;

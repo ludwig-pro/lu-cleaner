@@ -3,6 +3,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
+    collections::HashSet,
     env, fs,
     io::Write,
     os::unix::fs::OpenOptionsExt,
@@ -241,10 +242,13 @@ impl Settings {
             |v: &Vec<PathBuf>| v.iter().map(|p| resolve(p, &home)).collect::<Vec<_>>();
         let exclude = resolve_all(&cfg.exclude);
         let protect = resolve_all(&cfg.protect);
+        // Keep the resolved list intact for reporting and snapshot scope. Match
+        // whole path components without scanning every exclusion for each root.
+        let excluded: HashSet<_> = exclude.iter().map(PathBuf::as_path).collect();
+        let is_excluded =
+            |p: &Path| !excluded.is_empty() && p.ancestors().any(|a| excluded.contains(a));
         let dirs = |mut v: Vec<PathBuf>| {
-            v.retain(|p| {
-                p.parent().is_some() && p.is_dir() && !exclude.iter().any(|x| p.starts_with(x))
-            });
+            v.retain(|p| p.parent().is_some() && p.is_dir() && !is_excluded(p));
             v.sort();
             v.dedup();
             v
@@ -283,7 +287,7 @@ impl Settings {
             let r = resolve_all(requested);
             for p in &r {
                 ensure!(
-                    p.is_dir() && p.parent().is_some() && !exclude.iter().any(|x| p.starts_with(x)),
+                    p.is_dir() && p.parent().is_some() && !is_excluded(p),
                     "invalid or excluded root {}",
                     p.display()
                 );

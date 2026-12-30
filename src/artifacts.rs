@@ -181,9 +181,94 @@ fn valid_extra(s: &str) -> bool {
             | "android"
     ) && !s.contains(['/', '\0'])
 }
+
+// Keep one entry per matching marker, regardless of the number of files.
+// Some markers are consulted directly for repository and package metadata.
+static MARKERS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    RULES
+        .iter()
+        .flat_map(|r| r.markers.iter().map(String::as_str))
+        .chain([
+            ".git",
+            "pyvenv.cfg",
+            "CACHEDIR.TAG",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "bun.lockb",
+            "bun.lock",
+            "package-lock.json",
+        ])
+        .collect()
+});
+struct MarkerPattern {
+    prefix: &'static str,
+    suffix: &'static str,
+    pattern: glob::Pattern,
+}
+static MARKER_PATTERNS: LazyLock<Vec<MarkerPattern>> = LazyLock::new(|| {
+    MARKERS
+        .iter()
+        .filter(|m| m.contains(['*', '?', '[']))
+        .map(|m| {
+            // Avoid walking every character of a long filename for e.g. *.xcodeproj.
+            // More complex patterns still go through the full matcher.
+            let (prefix, suffix) = m
+                .split_once('*')
+                .filter(|(p, s)| !p.contains(['?', '[']) && !s.contains(['*', '?', '[']))
+                .unwrap_or(("", ""));
+            MarkerPattern {
+                prefix,
+                suffix,
+                pattern: glob::Pattern::new(m).expect("built-in marker"),
+            }
+        })
+        .collect()
+});
+
+fn record_markers(found: &mut HashSet<&'static str>, name: &str) {
+    if let Some(&key) = MARKERS.get(name) {
+        found.insert(key);
+    }
+    for pat in MARKER_PATTERNS.iter() {
+        if name.starts_with(pat.prefix) && name.ends_with(pat.suffix) && pat.pattern.matches(name) {
+            found.insert(pat.pattern.as_str());
+        }
+    }
+}
+
+#[test]
+fn project_marker_index_matches_directory_name_checks() {
+    for name in MARKERS.iter().flat_map(|m| {
+        [
+            m.to_string(),
+            m.replace('*', ""),
+            m.replace('*', "試験"),
+            format!("{m}.bak"),
+        ]
+    }) {
+        let names = HashSet::from([name.clone()]);
+        let mut matched = HashSet::new();
+        record_markers(&mut matched, &name);
+        for &marker in MARKERS.iter() {
+            assert_eq!(
+                matched.contains(marker),
+                any(&[marker.to_owned()], &names),
+                "{name:?} against {marker:?}"
+            );
+        }
+    }
+
+    let mut matched = HashSet::new();
+    for i in 0..10000 {
+        record_markers(&mut matched, &format!("project-{i}.xcodeproj"));
+        record_markers(&mut matched, &format!("other-{i}.txt"));
+    }
+    assert_eq!(matched, HashSet::from(["*.xcodeproj"]));
+}
+
 struct Project<'a> {
     dir: &'a Path,
-    markers: HashSet<String>,
+    markers: HashSet<&'static str>,
     repo: Option<PathBuf>,
     activity: i64,
     extra: bool,
@@ -372,14 +457,24 @@ fn discover(
         let mut markers = HashSet::new();
         let mut dirs = Vec::new();
         let mut activity = 0;
-        for e in entries.flatten() {
+        // The ignored-directory fallback only accepts paths whose first
+        // component is visible. An incomplete listing must still ask Git.
+        let mut may_have_ignored_dirs = false;
+        for entry in entries {
             if crate::cancelled() {
                 return out;
             }
-            let Ok(t) = e.file_type() else { continue };
-            let Ok(n) = e.file_name().into_string() else {
+            let Ok((e, t)) = entry.and_then(|e| e.file_type().map(|t| (e, t))) else {
+                may_have_ignored_dirs = true;
                 continue;
             };
+            let Ok(n) = e.file_name().into_string() else {
+                may_have_ignored_dirs = true;
+                continue;
+            };
+            if !t.is_file() && !n.starts_with('.') {
+                may_have_ignored_dirs = true;
+            }
             if t.is_symlink() {
                 continue;
             }
@@ -387,10 +482,10 @@ fn discover(
                 repo = Some(dir.clone());
                 activity = activity.max(modified(&e.path().join("index")))
             }
+            record_markers(&mut markers, &n);
             if t.is_dir() {
-                dirs.push(n.clone())
+                dirs.push(n)
             }
-            markers.insert(n);
         }
         let project = Project {
             dir: &dir,
@@ -430,7 +525,12 @@ fn discover(
             }
             let mut choices = Vec::new();
             for r in matching(&n) {
-                if !r.markers.is_empty() && !any(&r.markers, &project.markers) {
+                if !r.markers.is_empty()
+                    && !r
+                        .markers
+                        .iter()
+                        .any(|m| project.markers.contains(m.as_str()))
+                {
                     continue;
                 }
                 let path = if r.sub.is_empty() {
@@ -475,7 +575,11 @@ fn discover(
                 out.extend(search);
             }
         }
-        if repo.as_ref() == Some(&dir) && !extra && s.kind("ignored-dir", "artifacts") {
+        if may_have_ignored_dirs
+            && repo.as_ref() == Some(&dir)
+            && !extra
+            && s.kind("ignored-dir", "artifacts")
+        {
             if let Ok(ignored) = git(
                 &dir,
                 &[
@@ -570,7 +674,7 @@ impl Search {
     }
 }
 
-pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
+pub fn scan(s: &Settings, guard: &Guard, now: i64) -> Vec<Item> {
     if !s.kinds.is_empty() && !s.kinds.iter().any(|k| k == "artifacts" || known(k, &s.cfg)) {
         return vec![];
     }
@@ -611,7 +715,16 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
                 .flat_map(|d| &d.groups)
                 .flat_map(|g| &g.choices)
                 .filter(|(it, _)| it.kind != "ignored-dir")
-                .filter_map(|(it, _)| Some((it.git.as_deref()?, it.first()))),
+                .filter_map(|(it, rule)| {
+                    let repo = it.git.as_deref()?;
+                    // Simple built-in rules always accept the path, even if Git
+                    // is unavailable. Keep those paths in discovery and source
+                    // activity exclusions, but only probe when their status can
+                    // affect the report, rule precedence or further descent.
+                    let needed = s.kind(&it.kind, &it.provider)
+                        || rule.is_none_or(|r| r.generic || r.need_content);
+                    Some((repo, it.first(), needed))
+                }),
         );
         searches
             .par_iter_mut()
@@ -629,10 +742,18 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     // only a subset of projects needs an activity timestamp.
     items.retain(|it| s.kind(&it.kind, &it.provider));
     let projects: HashSet<_> = items.iter().filter_map(|it| it.project.clone()).collect();
+    // Every artifact in a project shares this lower bound on its activity.
+    // The smart picker still shows recent items for manual selection.
+    let minimum = if s.recommended_only {
+        s.age.max(Item::MIN_RECOMMENDED_ARTIFACT_AGE)
+    } else {
+        s.age
+    };
+    let cutoff = source_cutoff(now, minimum);
     let activity: HashMap<_, _> = projects
         .into_par_iter()
         .map(|p| {
-            let newest = source_time(&p, &seen, guard);
+            let newest = source_time(&p, &seen, guard, cutoff);
             (p, newest)
         })
         .collect();
@@ -643,7 +764,16 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     }
     items
 }
-fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
+
+fn source_cutoff(now: i64, minimum_seconds: u64) -> i64 {
+    if minimum_seconds == 0 {
+        return i64::MAX;
+    }
+    // A very large requested duration may not fit in i64 nanoseconds.
+    (i128::from(now) - i128::from(minimum_seconds) * 1_000_000_000).max(0) as i64
+}
+
+fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard, cutoff: i64) -> i64 {
     let mut stack = vec![p.to_owned()];
     let mut newest = 0;
     let mut remaining = 10000;
@@ -658,7 +788,12 @@ fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
             remaining -= 1;
             let Ok(t) = e.file_type() else { continue };
             if t.is_file() {
-                newest = newest.max(e.metadata().map_or(0, |m| crate::walk::nanos(&m)))
+                newest = newest.max(e.metadata().map_or(0, |m| crate::walk::nanos(&m)));
+                // A later file can only make the project even more recent.
+                // Keep walking at equality: the age filter is inclusive.
+                if newest > cutoff {
+                    return newest;
+                }
             } else if t.is_dir() && !e.file_name().to_string_lossy().starts_with('.') {
                 let path = e.path();
                 if !skip.contains(&path) && !guard.skipped(&path) && guard.local_dir(&path) {
@@ -668,4 +803,38 @@ fn source_time(p: &Path, skip: &HashSet<PathBuf>, guard: &Guard) -> i64 {
         }
     }
     newest
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+    use crate::cli::Cli;
+    use clap::Parser;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn only_a_strictly_recent_source_can_end_the_walk() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().canonicalize().unwrap();
+        let project = root.join("dev");
+        fs::create_dir_all(project.join("src")).unwrap();
+        for (name, seconds) in [("package.json", 100), ("src/newer.js", 200)] {
+            fs::File::create(project.join(name))
+                .unwrap()
+                .set_modified(UNIX_EPOCH + Duration::from_secs(seconds))
+                .unwrap();
+        }
+        let cli = Cli::parse_from(["lu-cleaner", "scan"]);
+        let s = Settings::new(&cli, root).unwrap();
+        let guard = Guard::new(&s).unwrap();
+        let skip = HashSet::new();
+        let second = 1_000_000_000;
+        let latest = |now, age| source_time(&project, &skip, &guard, source_cutoff(now, age));
+        // At the exact cutoff, keep looking for a newer file in a child.
+        assert_eq!(latest(101 * second, 1), 200 * second);
+        assert_eq!(latest(101 * second - 1, 1), 100 * second);
+        assert_eq!(latest(101 * second, 0), 200 * second);
+        assert_eq!(latest(101 * second, u64::MAX), 100 * second);
+        assert_eq!(latest(201 * second, 1), 200 * second);
+    }
 }

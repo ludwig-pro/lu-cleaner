@@ -14,7 +14,8 @@ use anyhow::{ensure, Result};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    cmp::Reverse,
+    collections::{BTreeMap, BinaryHeap, HashMap, HashSet},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
@@ -35,6 +36,48 @@ pub struct Inventory {
     pub files: u64,
     pub unreadable: u64,
     pub findings: Vec<Finding>,
+    #[serde(skip)]
+    large_file_totals: Option<(u64, usize)>,
+}
+
+const LARGE_FILE_NOTE: &str = "Check the contents and backups before removing this file.";
+
+// Only for bounded text reports. A file outside its subtree's top N cannot
+// enter the global top N. The heap root is the smallest, last path on ties.
+struct FilePreview {
+    limit: usize,
+    bytes: u64,
+    count: usize,
+    rows: BinaryHeap<(Reverse<u64>, PathBuf)>,
+}
+
+impl FilePreview {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            bytes: 0,
+            count: 0,
+            rows: BinaryHeap::new(),
+        }
+    }
+
+    fn keep(&mut self, size: u64, path: &Path) {
+        if self.rows.len() < self.limit {
+            self.rows.push((Reverse(size), path.to_owned()));
+        } else if let Some(mut worst) = self.rows.peek_mut() {
+            if (Reverse(size), path) < (worst.0, worst.1.as_path()) {
+                *worst = (Reverse(size), path.to_owned());
+            }
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        self.bytes += other.bytes;
+        self.count += other.count;
+        for (Reverse(size), path) in other.rows {
+            self.keep(size, &path);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -44,6 +87,7 @@ struct Tree {
     files: u64,
     errors: u64,
     findings: Vec<Finding>,
+    preview: Option<Box<FilePreview>>,
     candidates: Vec<(PathBuf, u64)>,
     links: HashMap<(u64, u64), u64>,
 }
@@ -64,6 +108,12 @@ impl Tree {
         self.newest = self.newest.max(other.newest);
         self.files += other.files;
         self.errors += other.errors;
+        if let Some(preview) = other.preview {
+            match &mut self.preview {
+                Some(ours) => ours.merge(*preview),
+                None => self.preview = Some(preview),
+            }
+        }
         self.findings.extend(other.findings);
         self.candidates.extend(other.candidates);
     }
@@ -82,6 +132,7 @@ struct Search<'a> {
     settings: &'a Settings,
     blocked: HashSet<PathBuf>,
     parents: HashSet<PathBuf>,
+    file_limit: Option<usize>,
     file_min: u64,
     duplicate_min: u64,
     inactive_before: i64,
@@ -155,7 +206,11 @@ impl Search<'_> {
                     | "__pycache__"
             );
         let mut project = false;
-        let mut children = Vec::new();
+        // The Darwin bulk reader owns thread-local scratch space until the
+        // directory is exhausted. Queue just the UTF-8 names, separated by
+        // NUL (impossible in a filename), then recurse after entries returns.
+        let mut children = String::new();
+        let mut child_count = 0;
         // Normalize file names only in directories containing protected
         // entries. Roots are checked independently, including all ancestors.
         let check_children = self.parents.contains(&key(dir));
@@ -174,7 +229,9 @@ impl Search<'_> {
             }
             project |= !generated && !opaque && manifest(name);
             if entry.dir {
-                children.push(dir.join(os));
+                children.push_str(name);
+                children.push('\0');
+                child_count += 1;
                 return;
             }
             if entry.nlink <= 1
@@ -200,12 +257,16 @@ impl Search<'_> {
                     tree.add(kind, &path, entry.alloc, note);
                 }
             } else if entry.alloc >= self.file_min {
-                tree.add(
-                    "large-file",
-                    &path,
-                    entry.alloc,
-                    "Check the contents and backups before removing this file.",
-                );
+                if let Some(limit) = self.file_limit {
+                    let preview = tree
+                        .preview
+                        .get_or_insert_with(|| Box::new(FilePreview::new(limit)));
+                    preview.bytes += entry.alloc;
+                    preview.count += 1;
+                    preview.keep(entry.alloc, &path);
+                } else {
+                    tree.add("large-file", &path, entry.alloc, LARGE_FILE_NOTE);
+                }
             }
             if entry.alloc >= self.duplicate_min
                 && entry.logical >= self.duplicate_min
@@ -218,25 +279,39 @@ impl Search<'_> {
             }
         });
         tree.errors += result.unwrap_or(1);
-        let child = |p: &PathBuf| self.visit(p, dev, depth + 1, opaque, generated);
+        let child = |name: &str| self.visit(&dir.join(name), dev, depth + 1, opaque, generated);
         let mut has_large_child = false;
-        let mut absorb = |sub: Tree| {
-            has_large_child |= sub.size >= self.file_min;
-            tree.merge(sub);
-        };
-        if (depth < 3 && children.len() > 1) || (depth < 12 && children.len() >= 64) {
-            children
-                .par_iter()
+        if (depth < 3 && child_count > 1) || (depth < 12 && child_count >= 64) {
+            // Merge worker-local results as each branch completes. Compare
+            // each immediate child with the threshold before adding siblings.
+            let (descendants, large) = children
+                .par_split_terminator('\0')
                 .map(child)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .for_each(absorb);
+                .fold(
+                    || (Tree::default(), false),
+                    |(mut acc, mut large), sub| {
+                        large |= sub.size >= self.file_min;
+                        acc.merge(sub);
+                        (acc, large)
+                    },
+                )
+                .reduce(
+                    || (Tree::default(), false),
+                    |(mut left, a), (right, b)| {
+                        left.merge(right);
+                        (left, a || b)
+                    },
+                );
+            has_large_child = large;
+            tree.merge(descendants);
         } else {
-            for p in &children {
+            for name in children.split_terminator('\0') {
                 if crate::cancelled() {
                     break;
                 }
-                absorb(child(p));
+                let sub = child(name);
+                has_large_child |= sub.size >= self.file_min;
+                tree.merge(sub);
             }
         }
         if tree.size > 0 && tree.size >= self.settings.min {
@@ -292,6 +367,24 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
         settings: s,
         blocked,
         parents,
+        // JSON and snapshots consume the full inventory regardless of text flags.
+        file_limit: match cli.cmd {
+            Some(crate::cli::Cmd::Scan {
+                save: None,
+                compare: None,
+                summary,
+                top,
+                all,
+                ..
+            }) if !cli.json => {
+                if summary {
+                    Some(0)
+                } else {
+                    (!all && top != 0).then_some(top)
+                }
+            }
+            _ => None,
+        },
         file_min: threshold.unwrap_or(1_000_000_000),
         duplicate_min: threshold.unwrap_or(100_000_000),
         leftover_before: now.saturating_sub(90 * 86400 * 1_000_000_000),
@@ -321,7 +414,12 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
     roots.sort();
     let mut included = Vec::new();
     for root in roots {
-        if included.iter().any(|p: &PathBuf| root.starts_with(p)) {
+        // Paths sort by component, so descendants form a contiguous run
+        // after their parent. Only the last accepted root can cover this one.
+        if included
+            .last()
+            .is_some_and(|p: &PathBuf| root.starts_with(p))
+        {
             continue;
         }
         let allowed = !key(&root).ancestors().any(|p| search.blocked.contains(p))
@@ -345,6 +443,12 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
         tree.merge(sub);
     }
     ensure!(!crate::cancelled(), "interrupted");
+    let large_file_totals = tree.preview.take().map(|preview| {
+        for (Reverse(size), path) in preview.rows {
+            tree.add("large-file", &path, size, LARGE_FILE_NOTE);
+        }
+        (preview.bytes, preview.count)
+    });
     mac::retain_leftovers(s, &included, &mut tree.findings);
     tree.findings.extend(
         mac::extra(s, &included)
@@ -367,6 +471,7 @@ pub fn inspect(cli: &Cli, s: &Settings, guard: &Guard, now: i64) -> Result<Inven
         files: tree.files,
         unreadable: tree.errors,
         findings: tree.findings,
+        large_file_totals,
     })
 }
 
@@ -377,7 +482,10 @@ impl Inventory {
             self.files,
             if self.files == 1 { "file" } else { "files" }
         );
-        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        let mut groups = BTreeMap::<&str, Vec<_>>::new();
+        if self.large_file_totals.is_some() {
+            groups.entry("large-file").or_default();
+        }
         for f in &self.findings {
             groups.entry(&f.kind).or_default().push(f);
         }
@@ -387,18 +495,17 @@ impl Inventory {
         let mut ranked: Vec<_> = groups
             .into_iter()
             .map(|(kind, group)| {
-                let bytes: u64 = group.iter().map(|f| f.size).sum();
-                (bytes, kind, group)
+                let (bytes, count) = self
+                    .large_file_totals
+                    .filter(|_| kind == "large-file")
+                    .unwrap_or_else(|| (group.iter().map(|f| f.size).sum(), group.len()));
+                (bytes, kind, count, group)
             })
             .collect();
-        ranked.sort_by_key(|(bytes, _, _)| std::cmp::Reverse(*bytes));
-        for (size, kind, group) in ranked {
-            let unit = if group.len() == 1 {
-                "finding"
-            } else {
-                "findings"
-            };
-            println!("{kind:<24} {:>12}   {} {unit}", human(size), group.len());
+        ranked.sort_by_key(|(bytes, ..)| std::cmp::Reverse(*bytes));
+        for (size, kind, count, group) in ranked {
+            let unit = if count == 1 { "finding" } else { "findings" };
+            println!("{kind:<24} {:>12}   {} {unit}", human(size), count);
             if !summary {
                 for f in group.iter().take(if top == 0 { usize::MAX } else { top }) {
                     println!(
@@ -408,8 +515,8 @@ impl Inventory {
                         crate::safe(&f.note)
                     );
                 }
-                if top > 0 && group.len() > top {
-                    println!("  … {} more (--all)", group.len() - top);
+                if top > 0 && count > top {
+                    println!("  … {} more (--all)", count - top);
                 }
             }
         }

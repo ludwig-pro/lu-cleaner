@@ -29,6 +29,7 @@ fn discover(
     s: &Settings,
     g: &Guard,
     now: i64,
+    artifact_age: u64,
     timing: &mut BTreeMap<&'static str, u64>,
 ) -> Vec<Item> {
     let tools = s.cats.is_empty()
@@ -42,7 +43,7 @@ fn discover(
         .map(|name| {
             let t = Instant::now();
             let data = match name {
-                "artifacts" if s.category("artifacts") => artifacts::scan(s, g),
+                "artifacts" if s.category("artifacts") => artifacts::scan(s, g, now),
                 "catalog" if tools => catalog::scan(s, g, now),
                 "worktrees" => worktrees::scan(s, g),
                 "tools" if tools => providers::scan(s, g, now),
@@ -58,9 +59,15 @@ fn discover(
             items.extend(data)
         }
     }
+    // Discovery has resolved risk, including Git and content evidence.
+    // Sizing can change warnings and eligibility, but never lowers risk.
     items.retain(|it| {
-        s.category(&it.category)
+        it.risk <= s.risk
+            && s.category(&it.category)
             && s.kind(&it.kind, &it.provider)
+            // Artifact activity comes from project sources. Other categories
+            // may still need the newest timestamp from the measured tree.
+            && (it.category != "artifacts" || it.matches_age(artifact_age, now))
             && it.targets().all(|p| !g.protected(p))
     });
     items
@@ -69,7 +76,11 @@ fn discover(
 pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
     let start = Instant::now();
     let now = crate::now();
-    let g = Guard::new(s)?;
+    let g = if matches!(c.cmd, Some(Cmd::Scan { deep: true, .. })) || c.cleaning() || c.picker() {
+        Guard::new(s)?
+    } else {
+        Guard::for_scan(s)?
+    };
     let mut timing = BTreeMap::new();
     // Start replay before discovery. The initial handoff only waits for
     // the on-disk index. Each possible cache hit waits for validation
@@ -84,7 +95,13 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
     // Docker reports engine usage directly. Do not hold up local sizing
     // while an independent CLI waits for the daemon.
     let local = || {
-        let items = discover(s, &g, now, &mut timing);
+        // The smart picker still shows recent artifacts for manual selection.
+        let artifact_age = if s.smart && !c.picker() {
+            s.age.max(Item::MIN_RECOMMENDED_ARTIFACT_AGE)
+        } else {
+            s.age
+        };
+        let items = discover(s, &g, now, artifact_age, &mut timing);
         let paths = items.iter().flat_map(|it| it.targets().cloned()).collect();
         #[cfg(target_os = "macos")]
         let cache = replay.and_then(|ready| ready());
@@ -111,9 +128,13 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         }
         (items, stats)
     };
+    let recommended_only = s.smart && !c.picker();
     let ((mut items, stats), (docker, elapsed)) = rayon::join(local, || {
         let start = Instant::now();
-        (crate::docker::scan(s), start.elapsed().as_millis() as u64)
+        (
+            crate::docker::scan(s, recommended_only),
+            start.elapsed().as_millis() as u64,
+        )
     });
     ensure!(!crate::cancelled(), "interrupted");
     if !docker.is_empty() {
@@ -179,7 +200,7 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         if it.provider == "catalog" && it.size < catalog::minimum(&it.kind) {
             return false;
         }
-        it.matches(s, now) && (!s.smart || c.picker() || it.recommended)
+        it.matches(s, now) && (!recommended_only || it.recommended)
     });
     let order = match &c.cmd {
         Some(Cmd::Scan { sort, .. }) => sort.as_str(),
@@ -222,8 +243,131 @@ pub fn collect(c: &Cli, s: &Settings) -> Result<Report> {
         timing,
     })
 }
+
+// Each independent item contributes the same bytes to every subset containing
+// it. Leave equal and nested paths to model::total in their original order,
+// even when only one target in a multi-path item overlaps.
+fn independent_bytes(items: &[Item]) -> Vec<Option<u64>> {
+    let mut bytes = Vec::with_capacity(items.len());
+    let mut paths = std::collections::HashMap::with_capacity(items.len());
+    let mut shallowest = usize::MAX;
+    let mut depths = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if !item.cleanable && !item.recommended {
+            bytes.push(None);
+            continue;
+        }
+        bytes.push(Some(total(std::iter::once(item))));
+        for path in item.targets() {
+            let depth = path.components().count();
+            if depth == 0 {
+                // An empty path prefixes even absolute paths.
+                return vec![None; items.len()];
+            }
+            shallowest = shallowest.min(depth);
+            if depth >= depths.len() {
+                depths.resize(depth + 1, false);
+            }
+            depths[depth] = true;
+            if let Some((other, _)) = paths.insert(path.as_path(), (i, depth)) {
+                bytes[i] = None;
+                bytes[other] = None;
+            }
+        }
+    }
+    // Stop at the nearest matching ancestor. Its own lookup covers the
+    // rest of the chain. Only hash ancestors at depths with actual targets,
+    // so one shallow outlier doesn't force hashing every deep prefix.
+    for (path, &(i, depth)) in &paths {
+        let mut ancestor = path.components();
+        for &present in depths[shallowest..depth].iter().rev() {
+            ancestor.next_back();
+            if !present {
+                continue;
+            }
+            if let Some(&(parent, _)) = paths.get(ancestor.as_path()) {
+                bytes[i] = None;
+                bytes[parent] = None;
+                break;
+            }
+        }
+    }
+    bytes
+}
+
+fn subtotal<'a>(rows: impl Iterator<Item = (&'a Item, Option<u64>)>) -> u64 {
+    let mut independent = 0;
+    let shared = total(rows.filter_map(|(item, bytes)| {
+        if let Some(n) = bytes {
+            independent += n;
+            None
+        } else {
+            Some(item)
+        }
+    }));
+    independent + shared
+}
+
+#[test]
+fn report_totals_keep_shared_targets_in_order() {
+    let row = |category: &str, path: &str, freed| Item {
+        category: category.into(),
+        path: Some(path.into()),
+        freed,
+        cleanable: true,
+        recommended: true,
+        ..Item::default()
+    };
+    let mut parent = row("worktrees", "/repo", 100);
+    parent.recommended = false;
+    let mut group = row("js", "/repo/lib", 24);
+    group.paths.push("/separate".into());
+    group.stats = [20, 4]
+        .map(|freed| walk::Stats {
+            freed,
+            ..Default::default()
+        })
+        .into();
+    let mut command = row("containers", "", 6);
+    command.path = None;
+    let review = Item {
+        category: "system".into(),
+        path: Some("/repo/seen".into()),
+        size: 9,
+        ..Item::default()
+    };
+    let report = Report {
+        items: vec![
+            parent,
+            row("artifacts", "/repo/build", 40),
+            row("artifacts", "/repo/build/intermediate/dirs/sub", 7),
+            row("artifacts", "/repo/./build", 999),
+            group,
+            command,
+            review,
+            row("android", "/repo-extra", 5),
+        ],
+        ms: 0,
+        errors: BTreeMap::new(),
+        timing: BTreeMap::new(),
+        deep: None,
+    };
+    assert_eq!(
+        report.totals(),
+        json!({
+            "size": 115, "recommended": 75, "items": 8,
+            "by_category": {"worktrees":100,"artifacts":40,"js":24,"containers":6,"android":5},
+            "recommended_by_category": {"worktrees":0,"artifacts":40,"js":24,"containers":6,"android":5},
+            "shared_by_category": {"artifacts":40,"js":20},
+            "review_by_category": {"system":9}
+        })
+    );
+}
+
 impl Report {
     pub fn totals(&self) -> Value {
+        let independent = independent_bytes(&self.items);
+        let rows = self.items.iter().zip(independent.iter().copied());
         let mut cats = BTreeMap::new();
         let mut shared = BTreeMap::new();
         let mut recommended = BTreeMap::new();
@@ -231,10 +375,9 @@ impl Report {
         let mut all = Vec::new();
         let mut size = 0;
         for (cat, _) in CATEGORIES {
-            let v: Vec<_> = self
-                .items
-                .iter()
-                .filter(|x| x.cleanable && x.category == cat)
+            let v: Vec<_> = rows
+                .clone()
+                .filter(|(x, _)| x.cleanable && x.category == cat)
                 .collect();
             let observed = model::observed(
                 self.items
@@ -247,14 +390,17 @@ impl Report {
             if v.is_empty() {
                 continue;
             }
-            let bytes = total(v.iter().copied());
-            recommended.insert(cat, total(v.iter().copied().filter(|it| it.recommended)));
+            let bytes = subtotal(v.iter().copied());
+            recommended.insert(
+                cat,
+                subtotal(v.iter().copied().filter(|(it, _)| it.recommended)),
+            );
             let prior = size;
             all.extend(v);
             size = if cats.is_empty() {
                 bytes
             } else {
-                total(all.iter().copied())
+                subtotal(all.iter().copied())
             };
             let overlap = (bytes + prior).saturating_sub(size).min(bytes);
             cats.insert(cat, bytes);
@@ -262,7 +408,16 @@ impl Report {
                 shared.insert(cat, overlap);
             }
         }
-        json!({"size":size,"recommended":total(self.items.iter().filter(|x|x.recommended)),"items":self.items.len(),"by_category":cats,"shared_by_category":shared,"recommended_by_category":recommended,"review_by_category":review})
+        let recommended_total = subtotal(rows.filter(|(it, _)| it.recommended));
+        json!({
+            "size": size,
+            "recommended": recommended_total,
+            "items": self.items.len(),
+            "by_category": cats,
+            "shared_by_category": shared,
+            "recommended_by_category": recommended,
+            "review_by_category": review,
+        })
     }
     pub fn display(&self, c: &Cli, s: &Settings) -> Result<()> {
         let totals = self.totals();
@@ -379,27 +534,83 @@ impl Report {
         Ok(())
     }
 }
+#[derive(Default)]
+pub struct AnalysisEntry {
+    pub path: std::path::PathBuf,
+    pub size: u64,
+    pub files: u64,
+    pub dir: bool,
+    pub unreadable: u64,
+}
+
+impl AnalysisEntry {
+    pub fn name(&self) -> std::borrow::Cow<'_, str> {
+        self.path.file_name().unwrap_or_default().to_string_lossy()
+    }
+}
+
+// Borrow the name from the path instead of retaining a second copy per row.
+// Keep the field order of the previous JSON map.
+impl Serialize for AnalysisEntry {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut row = serializer.serialize_struct("AnalysisEntry", 6)?;
+        row.serialize_field("dir", &self.dir)?;
+        row.serialize_field("files", &self.files)?;
+        row.serialize_field("name", &self.name())?;
+        row.serialize_field("path", &self.path)?;
+        row.serialize_field("size", &self.size)?;
+        row.serialize_field("unreadable", &self.unreadable)?;
+        row.end()
+    }
+}
+
 pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Result<()> {
-    let g = Guard::new(s)?;
+    let g = Guard::for_scan(s)?;
     let mut dir = root.canonicalize()?;
     loop {
         ensure!(
             !g.skipped(&dir) && crate::guard::real_dir(&dir),
             "excluded or unreadable directory"
         );
-        let files: Vec<_> = std::fs::read_dir(&dir)?
+        let mut entries: Vec<_> = std::fs::read_dir(&dir)?
             .flatten()
             .map(|e| e.path())
             .filter(|p| !g.skipped(p))
+            .map(|path| AnalysisEntry {
+                path,
+                ..Default::default()
+            })
             .collect();
-        let mut entries:Vec<_>=files.par_iter().map(|p|{
-            let st=walk::measure(p).unwrap_or(walk::Stats{errors:1,..Default::default()});
-            json!({"name":model::label(p),"path":p,"size":st.size,"files":st.files,"dir":st.dirs>0,"unreadable":st.errors})
-        }).collect();
-        entries.sort_by_key(|x| Reverse(x["size"].as_u64()));
-        let sum: u64 = entries.iter().filter_map(|x| x["size"].as_u64()).sum();
+        entries
+            .par_iter_mut()
+            .for_each(|entry| match walk::measure(&entry.path) {
+                Ok(st) => {
+                    entry.size = st.size;
+                    entry.files = st.files;
+                    entry.dir = st.dirs > 0;
+                    entry.unreadable = st.errors;
+                }
+                Err(_) => entry.unreadable = 1,
+            });
+        entries.sort_by_key(|x| Reverse(x.size));
+        let sum: u64 = entries.iter().map(|x| x.size).sum();
         if c.json {
-            return crate::output(&json!({"root":dir,"entries":entries,"total":sum}));
+            #[derive(Serialize)]
+            struct Analysis<'a> {
+                entries: &'a [AnalysisEntry],
+                root: &'a std::path::Path,
+                total: u64,
+            }
+            ensure!(
+                dir.to_str().is_some() && entries.iter().all(|e| e.path.to_str().is_some()),
+                "non-UTF-8 path in analysis"
+            );
+            return crate::output(&Analysis {
+                entries: &entries,
+                root: &dir,
+                total: sum,
+            });
         }
         if crate::interactive() {
             if let Some(next) = crate::ui::explore(&dir, &entries, c.no_color)? {
@@ -411,10 +622,10 @@ pub fn analyze(c: &Cli, s: &Settings, root: &std::path::Path, top: usize) -> Res
         println!("{}  {}", dir.display(), human(sum));
         for x in entries.iter().take(if top == 0 { usize::MAX } else { top }) {
             println!(
-                "{:>10} {:>8}  {}",
-                human(x["size"].as_u64().unwrap()),
-                x["files"],
-                crate::safe(x["name"].as_str().unwrap_or_default())
+                "{:>10} {}  {}",
+                human(x.size),
+                x.files,
+                crate::safe(&x.name())
             )
         }
         return Ok(());

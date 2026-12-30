@@ -86,6 +86,8 @@ pub struct Item {
     pub require_force: bool,
 }
 impl Item {
+    pub const MIN_RECOMMENDED_ARTIFACT_AGE: u64 = 86_400;
+
     pub fn new(provider: &str, cat: &str, kind: &str, name: &str, p: PathBuf, risk: Risk) -> Self {
         Self {
             id: format!("{provider}:{kind}:{}", p.display()),
@@ -104,6 +106,19 @@ impl Item {
     pub fn targets(&self) -> impl Iterator<Item = &PathBuf> {
         self.path.iter().chain(&self.paths)
     }
+    fn target_freed(&self, index: usize) -> u64 {
+        self.stats.get(index).map_or(self.freed, |s| s.freed)
+    }
+    // Only additive when the caller has ruled out overlapping targets.
+    pub fn disjoint_freed(&self) -> u64 {
+        if self.targets().next().is_none() {
+            return self.freed;
+        }
+        self.targets()
+            .enumerate()
+            .map(|(i, _)| self.target_freed(i))
+            .sum()
+    }
     pub fn first(&self) -> &Path {
         self.targets().next().map_or(Path::new(""), |p| p.as_path())
     }
@@ -111,6 +126,9 @@ impl Item {
         self.cleanable = false;
         self.method = "report".into();
         self.warn = why.into()
+    }
+    pub fn can_recommend(risk: Risk, veto: bool) -> bool {
+        risk <= Risk::Moderate && !veto
     }
     pub fn finish(&mut self, s: &Settings, now: i64) {
         if self.activity <= 0 && self.category != "artifacts" {
@@ -124,11 +142,10 @@ impl Item {
         };
         self.age_days = age / 86400;
         self.recommended = self.cleanable
-            && self.risk <= Risk::Moderate
-            && !self.veto
+            && Self::can_recommend(self.risk, self.veto)
             && !self.require_force
             && self.warn.is_empty()
-            && (self.category != "artifacts" || age >= 86400)
+            && (self.category != "artifacts" || age >= Self::MIN_RECOMMENDED_ARTIFACT_AGE)
             && (self.strong
                 || (self.risk == Risk::Safe && self.size >= 1 << 20)
                 || (self.risk == Risk::Moderate && age >= s.stale && age > 0));
@@ -138,9 +155,12 @@ impl Item {
             && s.kind(&self.kind, &self.provider)
             && self.risk <= s.risk
             && (self.size >= s.min || self.method == "command")
-            && (s.age == 0
-                || (self.activity > 0
-                    && (now - self.activity).max(0) as u64 / 1_000_000_000 >= s.age))
+            && self.matches_age(s.age, now)
+    }
+
+    pub fn matches_age(&self, minimum: u64, now: i64) -> bool {
+        minimum == 0
+            || (self.activity > 0 && (now - self.activity).max(0) as u64 / 1_000_000_000 >= minimum)
     }
 }
 pub fn label(p: &Path) -> String {
@@ -167,14 +187,18 @@ pub fn human(n: u64) -> String {
     unreachable!()
 }
 pub fn total<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
-    without_overlap(items, false)
+    without_overlap(items, false).0
 }
 
 pub fn observed<'a>(items: impl Iterator<Item = &'a Item>) -> u64 {
-    without_overlap(items, true)
+    without_overlap(items, true).0
 }
 
-fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> u64 {
+pub fn total_and_disjoint<'a>(items: impl Iterator<Item = &'a Item>) -> (u64, bool) {
+    without_overlap(items, false)
+}
+
+fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -> (u64, bool) {
     let mut paths = Vec::new();
     let mut sum = 0;
     for it in items {
@@ -184,24 +208,28 @@ fn without_overlap<'a>(items: impl Iterator<Item = &'a Item>, allocated: bool) -
             continue;
         }
         for (i, p) in it.targets().enumerate() {
-            let size = it
-                .stats
-                .get(i)
-                .map_or(bytes, |x| if allocated { x.size } else { x.freed });
+            let size = if allocated {
+                it.stats.get(i).map_or(it.size, |s| s.size)
+            } else {
+                it.target_freed(i)
+            };
             paths.push((p.as_path(), size));
         }
     }
     // Path sorts by component. Descendants immediately follow their parent,
     // and a stable sort keeps the first measurement of each identical path.
     paths.sort_by_key(|&(path, _)| path);
+    let mut disjoint = true;
     let mut previous: Option<&Path> = None;
     for (path, size) in paths {
         if !previous.is_some_and(|p| path.starts_with(p)) {
             sum += size;
             previous = Some(path);
+        } else {
+            disjoint = false;
         }
     }
-    sum
+    (sum, disjoint)
 }
 
 #[test]
@@ -239,5 +267,29 @@ fn overlap_totals_include_commands_and_disjoint_parts_of_groups() {
     ] {
         assert_eq!(total(items.into_iter()), 94);
         assert_eq!(observed(items.into_iter()), 117);
+    }
+}
+
+#[test]
+fn artifact_age_cutoff_is_inclusive() {
+    let now = 1_700_000_000_000_000_000;
+    let cutoff = now - 86_400_000_000_000;
+    for (activity, old_enough) in [
+        (0, false),
+        (i64::MAX, false),
+        (now + 1, false),
+        (cutoff + 1, false),
+        (cutoff, true),
+        (cutoff - 1, true),
+    ] {
+        let it = Item {
+            activity,
+            ..Item::default()
+        };
+        assert_eq!(
+            it.matches_age(Item::MIN_RECOMMENDED_ARTIFACT_AGE, now),
+            old_enough
+        );
+        assert!(it.matches_age(0, now));
     }
 }

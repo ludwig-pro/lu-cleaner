@@ -119,6 +119,27 @@ fn overlapping_roots_are_visited_once() {
     ]);
     assert_eq!(single["deep"]["files"], 2);
     assert_eq!(multiple["deep"], single["deep"]);
+
+    // Skipped descendants must not hide their parent from later siblings.
+    // A name sharing only a text prefix is still an independent root.
+    h.file("dev/other/third.bin", &[4; 8192]);
+    h.file("dev-extra/child/fourth.bin", &[5; 8192]);
+    let expected = h.scan(&["--deep", "--root", "dev", "--root", "dev-extra"]);
+    let mixed = h.scan(&[
+        "--deep",
+        "--root",
+        "dev-extra/child",
+        "--root",
+        "dev/other",
+        "--root",
+        "dev-extra",
+        "--root",
+        "dev/nested",
+        "--root",
+        "dev",
+    ]);
+    assert_eq!(mixed["deep"]["files"], 4);
+    assert_eq!(mixed["deep"], expected["deep"]);
 }
 
 #[test]
@@ -172,6 +193,26 @@ fn duplicate_detection_compares_contents_and_ignores_aliases() {
     assert!(findings(&report)
         .iter()
         .all(|f| !path(f).ends_with("soft-link")));
+}
+
+#[test]
+fn wide_bundle_merges_hard_links_across_child_directories() {
+    use std::os::unix::fs::MetadataExt;
+
+    let h = Home::new();
+    let bundle = h.dir.join("dev/Demo.app");
+    let source = h.file("dev/Demo.app/first/asset", &[42; 8192]);
+    for i in 1..513 {
+        let dir = bundle.join(format!("资源-{i}\n"));
+        fs::create_dir(&dir).unwrap();
+        fs::hard_link(&source, dir.join("asset")).unwrap();
+    }
+    let report = h.scan(&["--deep", "--root", "dev"]);
+    assert_eq!(report["deep"]["files"], 513);
+    let rows = findings(&report);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(path(&rows[0]), bundle);
+    assert_eq!(rows[0]["size"], source.metadata().unwrap().blocks() * 512);
 }
 
 #[test]
@@ -353,4 +394,45 @@ fn shared_package_links_are_only_charged_once_to_the_parent() {
     let expected = (source.metadata().unwrap().blocks() + data.metadata().unwrap().blocks()) * 512;
     assert_eq!(project["size"], expected);
     assert!(!findings(&report).iter().any(|f| f["kind"] == "duplicate"));
+}
+
+#[test]
+fn bounded_text_preserves_file_totals_and_path_ties_across_subtrees() {
+    let h = Home::new();
+    for dir in ["z", "a", "m"] {
+        for name in ["last", "first"] {
+            h.file(&format!("dev/{dir}/{name}"), b"small");
+        }
+    }
+    h.file("dev/z/bigger", &[4; 65536]);
+    let text = |flags: &[&str]| {
+        let args = [&["scan", "--deep", "--root", "dev"][..], flags].concat();
+        let output = h.run(&args);
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        stdout.split_once("Deep scan").unwrap().1.to_owned()
+    };
+    let full = text(&["--all"]);
+    assert_eq!(full, text(&["--top", "0"]));
+    let limited = text(&["--top", "2"]);
+    let summary = text(&["--summary"]);
+    let total = full
+        .lines()
+        .find(|line| line.starts_with("large-file "))
+        .unwrap();
+    assert!(total.ends_with("7 findings"));
+    assert!(limited.contains(total));
+    assert!(summary.contains(total));
+    assert!(!summary.contains("dev/"));
+    assert!(limited.contains("… 5 more (--all)"));
+    assert!(limited.find("dev/z/bigger").unwrap() < limited.find("dev/a/first").unwrap());
+    assert!(!limited.contains("dev/a/last"));
+    let json = h.scan(&["--deep", "--root", "dev", "--summary", "--top", "2"]);
+    assert_eq!(
+        findings(&json)
+            .iter()
+            .filter(|row| row["kind"] == "large-file")
+            .count(),
+        7
+    );
 }
