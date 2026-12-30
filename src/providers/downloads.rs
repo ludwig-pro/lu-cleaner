@@ -1,6 +1,6 @@
 //! Download candidates share one directory and differ only by filename suffix.
 use super::{items, Item, Risk, Settings, Source};
-use std::{fs, os::unix::fs::MetadataExt};
+use std::{fs, os::unix::fs::MetadataExt, path::PathBuf};
 
 const RULES: &[Source] = sources! {
     "system" "system" "" {
@@ -21,7 +21,13 @@ fn matches(name: &[u8], suffix: &str) -> bool {
     }
 }
 
-pub(super) fn scan(s: &Settings) -> Vec<Item> {
+struct Group {
+    rule: &'static Source,
+    suffix: &'static str,
+    paths: Vec<PathBuf>,
+}
+
+fn groups(s: &Settings) -> Vec<Group> {
     // All download rules are caution-only. The smart picker still allows
     // manual choices even when a recommendation-only report would omit them.
     if s.recommended_only || s.risk < Risk::Caution || !s.category("system") {
@@ -30,7 +36,14 @@ pub(super) fn scan(s: &Settings) -> Vec<Item> {
     let mut groups: Vec<_> = RULES
         .iter()
         .filter(|rule| s.kind(rule.kind, rule.provider))
-        .map(|r| (r, r.path.strip_prefix("Downloads/*").unwrap(), Vec::new()))
+        .map(|rule| Group {
+            rule,
+            suffix: rule
+                .path
+                .strip_prefix("Downloads/*")
+                .expect("download rule"),
+            paths: Vec::new(),
+        })
         .collect();
     if groups.is_empty() {
         return Vec::new();
@@ -45,24 +58,27 @@ pub(super) fn scan(s: &Settings) -> Vec<Item> {
                 break;
             }
             let name = entry.file_name();
-            for (_, tail, paths) in &mut groups {
-                if matches(name.as_encoded_bytes(), tail)
+            for group in &mut groups {
+                if matches(name.as_encoded_bytes(), group.suffix)
                     && entry.metadata().is_ok_and(|m| {
                         !m.is_symlink()
                             && !crate::walk::dataless(&m)
                             && (!m.is_file() || m.blocks() * 512 >= s.min)
                     })
                 {
-                    paths.push(entry.path());
+                    group.paths.push(entry.path());
                 }
             }
         }
     }
-    // Group by rule to preserve the original order of paths.
     groups
+}
+
+pub(super) fn scan(s: &Settings) -> impl Iterator<Item = Item> + '_ {
+    // Emit one group at a time in rule order, without a second list of items.
+    groups(s)
         .into_iter()
-        .flat_map(|(rule, _, paths)| items(rule, s, paths))
-        .collect()
+        .flat_map(move |g| items(g.rule, s, g.paths))
 }
 
 #[cfg(test)]
@@ -138,7 +154,7 @@ mod tests {
                     .map(|it| (it.kind, it.path))
                     .collect::<Vec<_>>()
             };
-            assert_eq!(paths(scan(&s)), paths(expected));
+            assert_eq!(paths(scan(&s).collect()), paths(expected));
         }
     }
 }
