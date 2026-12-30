@@ -184,6 +184,54 @@ fn tool_age_filter_skips_recent_roots_but_keeps_all_versions_for_retention() {
     let items = scan(&s, &guard, threshold);
     assert!(items.iter().any(|it| it.first() == app));
 }
+
+#[test]
+fn version_age_uses_the_retained_set_and_includes_exact_cutoff() {
+    use clap::Parser;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let home = tempfile::tempdir().unwrap();
+    let cli = crate::cli::Cli::parse_from([
+        "lu-cleaner",
+        "scan",
+        "-k",
+        "node-version",
+        "--older-than",
+        "1d",
+    ]);
+    let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+    s.cfg.keep_latest = 1;
+    let root = s.home.join(".nvm/versions/node");
+    // The highest version and most recent installation are different.
+    let now = 1_600_000_000_u64;
+    for (name, age) in [
+        ("v24", 100000),
+        ("v22", 0),
+        ("v21", 86399),
+        ("v20", 86400),
+        ("v18", 90000),
+    ] {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        fs::File::open(&dir)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(now - age))
+            .unwrap();
+    }
+    fs::create_dir_all(s.home.join(".nvm/alias")).unwrap();
+    fs::write(s.home.join(".nvm/alias/default"), "v18").unwrap();
+    let guard = Guard::new(&s).unwrap();
+    let items = scan(&s, &guard, now as i64 * 1_000_000_000);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].first(), root.join("v20"));
+    s.age = 0;
+    let all = scan(&s, &guard, now as i64 * 1_000_000_000);
+    assert_eq!(
+        all.iter().map(|it| it.first()).collect::<Vec<_>>(),
+        [root.join("v21"), root.join("v20")]
+    );
+}
+
 fn pins(s: &Settings) -> HashSet<String> {
     let mut pins = HashSet::new();
     for p in [
@@ -231,11 +279,28 @@ fn candidates(rule: &Source, s: &Settings, pins: &HashSet<String>, now: i64) -> 
     });
     if rule.keep {
         paths.retain(|p| !label(p).starts_with('.') && !version(p).is_empty());
+        if paths.len() <= s.cfg.keep_latest {
+            return vec![];
+        }
         paths.sort_by_cached_key(|p| std::cmp::Reverse((version(p), modified(p))));
-        let mut keep: HashSet<PathBuf> = paths.iter().take(s.cfg.keep_latest).cloned().collect();
-        paths.sort_by_cached_key(|p| std::cmp::Reverse(modified(p)));
-        keep.extend(paths.iter().take(s.cfg.keep_latest).cloned());
-        paths.retain(|p| !keep.contains(p) && !pins.contains(&label(p)));
+        let keep: HashSet<PathBuf> = paths.iter().take(s.cfg.keep_latest).cloned().collect();
+        // Keep the timestamps used to rank installations. Every version
+        // still participates in both stable sorts before age can exclude it.
+        let mut dated: Vec<_> = paths.into_iter().map(|p| (modified(&p), p)).collect();
+        dated.sort_by_key(|(mt, _)| std::cmp::Reverse(*mt));
+        paths = dated
+            .into_iter()
+            .skip(s.cfg.keep_latest)
+            .filter(|(_, p)| !keep.contains(p) && !pins.contains(&label(p)))
+            // A recent root is sufficient to reject the whole tree. A missing
+            // timestamp (zero) or an older root still needs measurement.
+            .filter(|(mt, _)| {
+                s.age == 0
+                    || *mt == 0
+                    || now.saturating_sub(*mt).max(0) as u64 / 1_000_000_000 >= s.age
+            })
+            .map(|(_, p)| p)
+            .collect();
     }
     paths
         .into_iter()
