@@ -181,9 +181,94 @@ fn valid_extra(s: &str) -> bool {
             | "android"
     ) && !s.contains(['/', '\0'])
 }
+
+// Keep one entry per matching marker, regardless of the number of files.
+// Some markers are consulted directly for repository and package metadata.
+static MARKERS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    RULES
+        .iter()
+        .flat_map(|r| r.markers.iter().map(String::as_str))
+        .chain([
+            ".git",
+            "pyvenv.cfg",
+            "CACHEDIR.TAG",
+            "pnpm-lock.yaml",
+            "yarn.lock",
+            "bun.lockb",
+            "bun.lock",
+            "package-lock.json",
+        ])
+        .collect()
+});
+struct MarkerPattern {
+    prefix: &'static str,
+    suffix: &'static str,
+    pattern: glob::Pattern,
+}
+static MARKER_PATTERNS: LazyLock<Vec<MarkerPattern>> = LazyLock::new(|| {
+    MARKERS
+        .iter()
+        .filter(|m| m.contains(['*', '?', '[']))
+        .map(|m| {
+            // Avoid walking every character of a long filename for e.g. *.xcodeproj.
+            // More complex patterns still go through the full matcher.
+            let (prefix, suffix) = m
+                .split_once('*')
+                .filter(|(p, s)| !p.contains(['?', '[']) && !s.contains(['*', '?', '[']))
+                .unwrap_or(("", ""));
+            MarkerPattern {
+                prefix,
+                suffix,
+                pattern: glob::Pattern::new(m).expect("built-in marker"),
+            }
+        })
+        .collect()
+});
+
+fn record_markers(found: &mut HashSet<&'static str>, name: &str) {
+    if let Some(&key) = MARKERS.get(name) {
+        found.insert(key);
+    }
+    for pat in MARKER_PATTERNS.iter() {
+        if name.starts_with(pat.prefix) && name.ends_with(pat.suffix) && pat.pattern.matches(name) {
+            found.insert(pat.pattern.as_str());
+        }
+    }
+}
+
+#[test]
+fn project_marker_index_matches_directory_name_checks() {
+    for name in MARKERS.iter().flat_map(|m| {
+        [
+            m.to_string(),
+            m.replace('*', ""),
+            m.replace('*', "試験"),
+            format!("{m}.bak"),
+        ]
+    }) {
+        let names = HashSet::from([name.clone()]);
+        let mut matched = HashSet::new();
+        record_markers(&mut matched, &name);
+        for &marker in MARKERS.iter() {
+            assert_eq!(
+                matched.contains(marker),
+                any(&[marker.to_owned()], &names),
+                "{name:?} against {marker:?}"
+            );
+        }
+    }
+
+    let mut matched = HashSet::new();
+    for i in 0..10000 {
+        record_markers(&mut matched, &format!("project-{i}.xcodeproj"));
+        record_markers(&mut matched, &format!("other-{i}.txt"));
+    }
+    assert_eq!(matched, HashSet::from(["*.xcodeproj"]));
+}
+
 struct Project<'a> {
     dir: &'a Path,
-    markers: HashSet<String>,
+    markers: HashSet<&'static str>,
     repo: Option<PathBuf>,
     activity: i64,
     extra: bool,
@@ -387,10 +472,10 @@ fn discover(
                 repo = Some(dir.clone());
                 activity = activity.max(modified(&e.path().join("index")))
             }
+            record_markers(&mut markers, &n);
             if t.is_dir() {
-                dirs.push(n.clone())
+                dirs.push(n)
             }
-            markers.insert(n);
         }
         let project = Project {
             dir: &dir,
@@ -430,7 +515,12 @@ fn discover(
             }
             let mut choices = Vec::new();
             for r in matching(&n) {
-                if !r.markers.is_empty() && !any(&r.markers, &project.markers) {
+                if !r.markers.is_empty()
+                    && !r
+                        .markers
+                        .iter()
+                        .any(|m| project.markers.contains(m.as_str()))
+                {
                     continue;
                 }
                 let path = if r.sub.is_empty() {
