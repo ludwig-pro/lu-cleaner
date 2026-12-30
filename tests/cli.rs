@@ -684,6 +684,39 @@ fn avd_requires_matching_registration_and_preserves_active_image() {
 }
 
 #[test]
+fn risk_filtered_dependencies_are_not_project_sources() {
+    let h = Home::new();
+    h.project();
+    h.write("dev/project/Cargo.toml", "[package]");
+    h.write("dev/project/target/debug/app", "binary");
+    for name in ["dev/project/package.json", "dev/project/Cargo.toml"] {
+        fs::File::open(h.path(name))
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000))
+            .unwrap();
+    }
+    let scan = || {
+        h.json(&[
+            "scan",
+            "-c",
+            "artifacts",
+            "--risk",
+            "safe",
+            "--older-than",
+            "1d",
+            "--min-size",
+            "0",
+        ])
+    };
+    // Recent node_modules files must stay excluded from the Rust source walk.
+    let old = scan();
+    assert_eq!(old["items"].as_array().unwrap().len(), 1);
+    assert_eq!(old["items"][0]["kind"], "rust-target");
+    h.write("dev/project/src/main.rs", "fn main() {}");
+    assert!(scan()["items"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn scoped_plan_and_excluded_projects() {
     let h = Home::new();
     h.project();

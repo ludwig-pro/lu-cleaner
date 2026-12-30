@@ -627,7 +627,7 @@ pub fn scan(s: &Settings, guard: &Guard) -> Vec<Item> {
     items.retain(|it| seen.insert(it.first().to_owned()));
     // Keep all discovered artifacts out of source activity, even when
     // only a subset of projects needs an activity timestamp.
-    items.retain(|it| s.kind(&it.kind, &it.provider));
+    items.retain(|it| it.risk <= s.risk && s.kind(&it.kind, &it.provider));
     let projects: HashSet<_> = items.iter().filter_map(|it| it.project.clone()).collect();
     let activity: HashMap<_, _> = projects
         .into_par_iter()
