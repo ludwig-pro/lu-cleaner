@@ -76,12 +76,14 @@ pub fn verify(it: &Item) -> Result<()> {
     Ok(())
 }
 fn needs_inventory(s: &Settings, items: &[Item]) -> bool {
-    // Image-only scans and cleanup rechecks still need every AVD registration,
-    // even when the device and snapshot kinds themselves are filtered out.
-    s.category("android")
-        && (s.kind("android-avd", "android")
-            || s.kind("android-avd-snapshots", "android")
-            || items.iter().any(|it| it.kind == "android-system-image"))
+    // Devices and snapshots are caution items with a recommendation veto.
+    // The smart picker still allows manual selection within its risk limit.
+    let devices = s.category("android")
+        && s.risk >= crate::cli::Risk::Caution
+        && !s.recommended_only
+        && (s.kind("android-avd", "android") || s.kind("android-avd-snapshots", "android"));
+    // Always check image references, including during cleanup revalidation.
+    devices || items.iter().any(|it| it.kind == "android-system-image")
 }
 pub fn devices(s: &Settings, g: &Guard, items: &mut Vec<Item>) {
     if !needs_inventory(s, items) {
@@ -177,6 +179,28 @@ mod tests {
     use super::*;
     use crate::cli::Cli;
     use clap::Parser;
+
+    #[test]
+    fn device_filters_never_disable_image_rechecks() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = Cli::parse_from(["lu-cleaner", "scan", "--smart", "--risk", "caution"]);
+        let mut s = Settings::new(&cli, home.path().canonicalize().unwrap()).unwrap();
+        let images = [Item {
+            kind: "android-system-image".into(),
+            ..Item::default()
+        }];
+        assert!(!needs_inventory(&s, &[]));
+        assert!(needs_inventory(&s, &images));
+
+        // The interactive smart picker can include manual choices.
+        s.recommended_only = false;
+        assert!(needs_inventory(&s, &[]));
+        s.risk = crate::cli::Risk::Moderate;
+        assert!(!needs_inventory(&s, &[]));
+        assert!(needs_inventory(&s, &images));
+        s.cats = vec!["system".into()];
+        assert!(needs_inventory(&s, &images));
+    }
 
     #[test]
     fn inventory_requires_a_device_kind_or_an_image_to_check() {
